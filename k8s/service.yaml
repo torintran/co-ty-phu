@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: co-ty-phu
+  namespace: co-ty-phu
+  labels:
+    app.kubernetes.io/name: co-ty-phu
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: co-ty-phu
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: 8081
+      nodePort: 30081
