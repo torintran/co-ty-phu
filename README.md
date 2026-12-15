@@ -1,62 +1,161 @@
-# 🌆 Cờ Tỷ Phú 3D · Đế Chế Kinh Doanh AI (Tycoon Empire 3D)
+<div align="center">
 
-Trò chơi **Cờ Tỷ Phú 3D** trên trình duyệt xây dựng bằng **Three.js + Vite + WebSocket**, hỗ trợ **song ngữ thuần Việt / Tiếng Anh (VI / EN)**, chơi mượt **2–8 người cùng bạn bè**, hệ thống **Map Pack theo quốc gia** (Việt Nam Du Ký, Nhật Bản, Châu Âu, Đế Chế Kinh Doanh) và đối thủ **DeepSeek AI**.
+# 🌆 CỜ TỶ PHÚ 3D · TYCOON EMPIRE 3D
 
-> Forked from [hencter/monopoly-3d-ai](https://github.com/hencter/monopoly-3d-ai) (MIT License © 2026 hencter).
+**Game Cờ Tỷ Phú 3D tương tác trên trình duyệt · Song ngữ Việt / Anh (VI / EN) · Đấu trực tuyến 2–8 người · Hệ thống Map Pack theo quốc gia · Đối thủ DeepSeek AI**
 
-## ✨ Tính năng nổi bật
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Three.js](https://img.shields.io/badge/Three.js-0.182-000000?logo=threedotjs&logoColor=white)](https://threejs.org/)
+[![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white)](https://vitejs.dev/)
+[![Node.js](https://img.shields.io/badge/Node.js-22+-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![K3s / Docker](https://img.shields.io/badge/Deploy-Docker_%7C_K3s_%7C_Cloudflare-2496ED?logo=kubernetes&logoColor=white)](docs/DEPLOY-K8S.md)
+[![Languages](https://img.shields.io/badge/i18n-Ti%E1%BA%BFng_Vi%E1%BB%87t_%7C_English-f0c75e)](#)
 
-- **Song ngữ VI / EN trực tiếp**: Mặc định Tiếng Việt với font **Be Vietnam Pro**, đổi ngôn ngữ tức thì bằng nút `🇻🇳 VI | EN` ở góc trên phải (cập nhật cả giao diện, bàn cờ 3D, tiền tệ và hội thoại AI).
-- **Hệ thống Modular Map Pack & Tiền tệ theo quốc gia**:
-  - 🇻🇳 **Việt Nam Du Ký** (`₫` VNĐ): 40 ô địa danh (Sa Pa, Hạ Long, Hà Nội, Huế–Hội An, Đà Nẵng, Nha Trang–Đà Lạt, TP.HCM, Phú Quốc; Ga Hà Nội, Nội Bài, Cảng Hải Phòng, Tân Sơn Nhất).
-  - 🇯🇵 **Nhật Bản Du Ký** (`¥` JPY) · 🇪🇺 **Châu Âu Cổ Điển** (`€` EUR) · 💼 **Đế Chế Kinh Doanh** (`Ŧ`).
-  - Dễ dàng mở rộng thêm bản đồ các nước khác dưới `src/maps/`.
-- **2 Chế độ chơi linh hoạt**:
-  - 🎉 **Party Mode (Chơi nhanh cùng bạn bè)**: Giao diện gọn nhẹ, tập trung mua đất – xây nhà – đấu giá – thẻ chiến thuật, giới hạn 45s/lượt chống AFK.
-  - 💼 **Tycoon Mode (Kinh tế nâng cao)**: Đầy đủ Chứng khoán (biểu đồ nến Canvas 2D tự viết, không phụ thuộc thư viện bên thứ 3), Lập công ty IPO, Chu kỳ ngành, Ngân hàng, Chợ đen.
-- **Đấu trực tuyến 2–8 người (Single-port HTTP + WebSocket)**:
-  - Tạo phòng 4 ký tự, **Copy link mời (`?room=XXXX`)**, nút Sẵn sàng (Ready), chọn Map & Chế độ ở sảnh, tự động kết nối lại (`sessionToken`) và animation di chuyển song song cho 8 người.
-- **Đồ họa 3D mượt mà**:
-  - 8 màu tương phản cao + 8 quân cờ 3D riêng biệt (hỗ trợ nạp model `.glb` tùy chỉnh tại `public/models/`), ánh sáng PBR (`ACESFilmicToneMapping` + `RoomEnvironment`), nhãn ô in phẳng 512×512 trực tiếp lên mặt bàn không che khuất, kỳ quan 3D cho công trình cấp 5.
+[🚀 Chơi ngay / Cài đặt](#-chạy-nhanh-quick-start) · [🗺️ Bản đồ (Map Packs)](#%EF%B8%8F-hệ-thống-bản-đồ-modular-map-packs) · [🌐 Đấu trực tuyến](#-chơi-cùng-bạn-bè-28-người) · [☸️ Deploy K3s / K8s](docs/DEPLOY-K8S.md) · [📄 Giấy phép](#-giấy-phép--ghi-nhận-bản-gốc)
 
-## 🚀 Chạy dự án
+</div>
+
+---
+
+## ✨ Điểm nổi bật
+
+| Tính năng | Mô tả |
+|---|---|
+| 🇻🇳 **Thuần Việt & Song ngữ VI / EN** | Mặc định Tiếng Việt với font **Be Vietnam Pro**, nút **`🇻🇳 VI \| EN`** chuyển ngôn ngữ tức thì giữa ván (cập nhật toàn bộ UI, bàn cờ 3D, tiền tệ và hội thoại AI). |
+| 🗺️ **Modular Map Packs** | Kiến trúc bản đồ dạng plugin theo quốc gia, tự đổi tiền tệ, bảng màu, bộ thẻ Cơ Hội / Khí Vận và kỳ quan 3D. Dễ dàng thêm bản đồ nước mới chỉ với 1 file dữ liệu. |
+| 🎉 **2 Chế độ: Party & Tycoon** | **Party Mode** (chơi nhanh cùng bạn bè: mua đất, xây nhà, đấu giá, thẻ chiến thuật, giới hạn 45s/lượt) và **Tycoon Mode** (kinh tế chuyên sâu: Chứng khoán, IPO công ty, Chu kỳ ngành, Ngân hàng, Chợ đen). |
+| 🌐 **Multiplayer 2–8 người** | Kiến trúc **1-port HTTP + WebSocket**, tạo phòng 4 ký tự, **Copy Link Mời (`?room=XXXX`)**, nút Sẵn sàng, tự động kết nối lại (`sessionToken`) và animation di chuyển song song cho 8 người. |
+| 🎨 **Đồ họa 3D PBR mượt mà** | Three.js với `ACESFilmicToneMapping` + `RoomEnvironment`, 8 màu tương phản cao + 8 quân cờ 3D riêng biệt (hỗ trợ nạp model `.glb`), nhãn ô in phẳng 512×512 trực tiếp lên mặt bàn không che khuất, kỳ quan 3D cho công trình cấp 5. |
+| 📈 **Biểu đồ Chứng khoán 0-dependency** | Biểu đồ nến Nhật (Candlestick) tự viết 100% bằng HTML5 Canvas 2D HiDPI (crosshair, OHLC, watermark riêng), không phụ thuộc thư viện biểu đồ bên thứ 3. |
+| 🤖 **DeepSeek AI (tùy chọn)** | Hỗ trợ nối DeepSeek API để AI tự ra quyết định mua đất, thương lượng, bình luận theo ngôn ngữ đang chọn; tự động dùng chiến thuật nội bộ khi không nhập API Key. |
+
+---
+
+## 🗺️ Hệ thống bản đồ (Modular Map Packs)
+
+| Bản đồ | Mã | Tiền tệ | Địa danh / Chủ đề tiêu biểu |
+|---|---|---|---|
+| 🇻🇳 **Việt Nam Du Ký** *(mặc định)* | `vietnam` | `₫` (VNĐ) | Sa Pa – Fansipan, Vịnh Hạ Long, Phố Cổ Hà Nội, Huế – Hội An, Cầu Rồng – Cầu Vàng Đà Nẵng, Nha Trang – Đà Lạt, Chợ Bến Thành – Landmark 81, Phú Quốc; Ga Hà Nội, Nội Bài, Cảng Hải Phòng, Tân Sơn Nhất |
+| 🇯🇵 **Nhật Bản Du Ký** | `japan` | `¥` (JPY) | Hokkaido, Hakone, Kyoto, Nara, Osaka, Hiroshima, Núi Phú Sĩ, Shibuya – Ginza – Shinjuku, Okinawa |
+| 🇪🇺 **Châu Âu Cổ Điển** | `europe` | `€` (EUR) | Prague, Vienna, Amsterdam, Barcelona, Rome, Zurich, London, Paris |
+| 💼 **Đế Chế Kinh Doanh** | `classic-biz` | `Ŧ` (Đồng Tỷ Phú) | Nông nghiệp, TMĐT, Giải trí, Năng lượng mới, Sinh học, Bán dẫn, Trí tuệ Nhân tạo, FinTech |
+
+> **Mở rộng thêm bản đồ nước khác**: tạo file mới trong `src/maps/world/<country>.js` theo mẫu `src/maps/schema.js` và đăng ký 1 dòng trong `src/maps/registry.js`.
+
+---
+
+## 🏗️ Kiến trúc hệ thống
+
+```mermaid
+flowchart LR
+  subgraph Client["Trình duyệt (Vite + Three.js 0.182)"]
+    UI["UI / Lobby / HUD (VI-EN)"]
+    Stock["Canvas 2D Candlestick Chart"]
+    World["3D World (PBR + GLTFLoader + Flat-baked Tiles)"]
+    Net["Online Client (Auto-reconnect + Parallel Queues)"]
+  end
+
+  subgraph Core["Shared Core (Headless ESM)"]
+    Maps["Map Pack Registry (VN / JP / EU / Biz)"]
+    State["GameState & Rules Engine"]
+    AI["AI Brain (Local + DeepSeek)"]
+  end
+
+  subgraph Server["Single-Port Server (:8081)"]
+    HTTP["Static dist/ + GET /health"]
+    WS["WebSocket Rooms (/ws) + 45s Anti-AFK"]
+  end
+
+  Client --> Core
+  Server --> Core
+  Net <-->|WSS / WS| WS
+  HTTP -->|HTTPS via Cloudflare Tunnel| Client
+```
+
+```text
+co-ty-phu/
+├─ src/
+│  ├─ i18n/        # Bộ từ điển & chuyển ngôn ngữ trực tiếp VI / EN
+│  ├─ maps/        # Hệ thống Map Pack (vietnam, classic-biz, world/japan, world/europe)
+│  ├─ core/        # GameState, Engine, GameClock (chạy độc lập cả Browser & Node.js)
+│  ├─ three/       # world.js (3D PBR, 8 token, kỳ quan) & assetLoader.js (GLB loader)
+│  ├─ ui/          # HUD, Lobby, Modal, Chợ đen, Biểu đồ chứng khoán Canvas 2D
+│  ├─ net/         # WebSocket client, invite link ?room=, auto-reconnect
+│  └─ llm/         # DeepSeek API client & AI nhân cách song ngữ
+├─ server/         # Single-port HTTP + WebSocket authoritative server (:8081)
+├─ k8s/            # Manifests Kubernetes / K3s (Namespace, Deployment, Service, Ingress)
+├─ scripts/        # deploy-k8s.sh (build image local + tự import k3s/containerd + deploy)
+└─ docs/           # Tài liệu hướng dẫn deploy K3s + Cloudflare Tunnel
+```
+
+---
+
+## 🚀 Chạy nhanh (Quick Start)
 
 ```bash
+git clone https://github.com/torintran/co-ty-phu.git
+cd co-ty-phu
 npm install
 ```
 
 ### 1. Chế độ phát triển (Dev)
 ```bash
-npm run server   # Terminal 1: WebSocket + HTTP server (:8081)
+npm run server   # Terminal 1: HTTP + WebSocket server (:8081)
 npm run dev      # Terminal 2: Vite dev server (http://localhost:5173)
 ```
 
-### 2. Chế độ Production 1-port (Chơi ngay với bạn bè qua mạng)
+### 2. Chế độ Production 1-port (Khuyên dùng)
 ```bash
 npm run build
-npm run server   # Mở http://localhost:8081 (phục vụ cả web + /ws trên 1 port)
+npm run server   # Mở http://localhost:8081 (phục vụ cả UI + WebSocket /ws)
 ```
 
-Để mời bạn bè ngoài mạng LAN trong 30 giây:
-```bash
-cloudflared tunnel --url http://localhost:8081
-```
-Sau đó gửi link HTTPS được tạo kèm nút **Copy Link Mời** trong phòng cho bạn bè.
+---
 
-### 3. Deploy nhanh lên K3s / Kubernetes + Cloudflare Tunnel
-Xem hướng dẫn chi tiết tại **[docs/DEPLOY-K8S.md](docs/DEPLOY-K8S.md)** (build image local + 1 lệnh `bash scripts/deploy-k8s.sh`).
+## 🌐 Chơi cùng bạn bè (2–8 người)
+
+- **Cách 1 — Chạy nhanh từ máy cá nhân (30 giây)**:
+  ```bash
+  npm run build && npm run server
+  # Terminal khác:
+  cloudflared tunnel --url http://localhost:8081
+  ```
+  Gửi link HTTPS cho bạn bè hoặc bấm **Copy Link Mời (`?room=XXXX`)** ngay trong phòng chờ.
+
+- **Cách 2 — Deploy lên K3s / Kubernetes + Cloudflare Tunnel (1 lệnh)**:
+  ```bash
+  bash scripts/deploy-k8s.sh
+  ```
+  Trỏ Cloudflare Tunnel về `http://co-ty-phu.co-ty-phu.svc.cluster.local:80`.  
+  Xem hướng dẫn chi tiết tại **[docs/DEPLOY-K8S.md](docs/DEPLOY-K8S.md)**.
+
+---
+
+## ⌨️ Phím tắt & Điều khiển
+
+| Thao tác | Chức năng |
+|---|---|
+| **Kéo chuột / Cuộn** | Xoay góc nhìn 3D / Thu phóng bàn cờ |
+| **`W` `A` `S` `D`** (+ `Shift`) | Di chuyển camera tự do (giữ `Shift` tăng tốc) |
+| **Nhấp đúp màn hình** | Chế độ góc nhìn tự do (`Esc` để thoát) |
+| **`F`** | Đổi chế độ camera (Theo dõi / Toàn bàn / Tự do) |
+| **`Space`** | Tung xúc xắc |
+| **`M`** | Bật / tắt âm thanh |
+
+---
 
 ## 🧪 Kiểm thử
 
 ```bash
-npm run build    # Build production
-npm run sim      # 300 ván mô phỏng không giao diện (kiểm tra luật & cân bằng)
+npm run build    # Kiểm tra đóng gói production (Vite)
+npm run sim      # Chạy mô phỏng 300 ván không giao diện (kiểm tra luật & invariant)
 ```
 
-## 📄 Giấy phép (License)
+---
 
-Copyright 2026 **Torin**.
+## 📄 Giấy phép & Ghi nhận bản gốc
 
-Dự án được phát hành theo giấy phép **Apache License 2.0** — xem chi tiết tại [LICENSE](LICENSE) và [NOTICE](NOTICE).
+Copyright © 2026 **Torin**.  
+Phát hành theo giấy phép **Apache License 2.0** — xem chi tiết tại [LICENSE](LICENSE) và [NOTICE](NOTICE).
 
-Bản gốc (Upstream): [https://github.com/hencter/monopoly-3d-ai](https://github.com/hencter/monopoly-3d-ai) (MIT License, Copyright © 2026 hencter).
+Dự án này là bản fork và phát triển mở rộng từ **[hencter/monopoly-3d-ai](https://github.com/hencter/monopoly-3d-ai)** (MIT License, Copyright © 2026 hencter).
