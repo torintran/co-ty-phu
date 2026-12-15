@@ -43,6 +43,9 @@ cloudflared tunnel --url http://localhost:8081
 ```
 Sau đó gửi link HTTPS được tạo kèm nút **Copy Link Mời** trong phòng cho bạn bè.
 
+### 3. Deploy nhanh lên K3s / Kubernetes + Cloudflare Tunnel
+Xem hướng dẫn chi tiết tại **[docs/DEPLOY-K8S.md](docs/DEPLOY-K8S.md)** (build image local + 1 lệnh `bash scripts/deploy-k8s.sh`).
+
 ## 🧪 Kiểm thử
 
 ```bash
