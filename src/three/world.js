@@ -2,9 +2,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TILES, INDUSTRIES, LIVING_ZONES, JAIL_INDEX, formatMoney } from '../data/tiles.js';
+import { setActiveCurrency } from '../data/currency.js';
+import { L } from '../i18n/index.js';
 import { soundManager } from '../audio.js';
 import { handUI, preloadCardTextures } from '../ui/handUI.js';
+import { loadNormalizedGLB } from './assetLoader.js';
 
 export { preloadCardTextures };
 
@@ -119,9 +123,18 @@ export function preloadTileArt() {
   ));
 }
 
-function tileArtKey(t) {
+function resolveGroup(colorKey, groups = INDUSTRIES) {
+  if (!colorKey) return null;
+  return groups?.[colorKey] || INDUSTRIES[colorKey] || null;
+}
+
+function tileArtKey(t, groups = INDUSTRIES) {
   if (!t) return null;
-  if (t.type === 'property') return t.color || null;
+  if (t.type === 'property') {
+    const grp = resolveGroup(t.color, groups);
+    const key = grp?.facadeKey || t.color;
+    return TILE_ART_FILES[key] ? key : null;
+  }
   if (t.type === 'railroad') return 'railroad';
   if (t.type === 'utility') return 'utility';
   return TILE_ART_FILES[t.type] ? t.type : null;
@@ -177,7 +190,9 @@ function stdMat(key, {
  * @param {{ landmark?: boolean }} [opts]
  */
 function towerMat(rows, litRatio = 0.55, industry = null, opts = {}) {
-  const indKey = industry && BLD_TEX_KEY[industry];
+  const grp = resolveGroup(industry, opts.groups);
+  const facadeKey = grp?.facadeKey || industry;
+  const indKey = facadeKey && BLD_TEX_KEY[facadeKey];
   const prefer = opts.landmark
     ? (TEX.bld_landmark ? 'bld_landmark' : indKey)
     : indKey;
@@ -188,7 +203,7 @@ function towerMat(rows, litRatio = 0.55, industry = null, opts = {}) {
     map = texClone(k, 1, Math.max(0.55, rows / 8), Math.random() * 0.2, Math.random() * 0.15);
     if (map) { usedKey = k; break; }
   }
-  const accent = INDUSTRIES[industry]?.hex ?? 0xffc766;
+  const accent = grp?.hex ?? 0xffc766;
   if (map) {
     return new THREE.MeshStandardMaterial({
       map,
@@ -200,7 +215,7 @@ function towerMat(rows, litRatio = 0.55, industry = null, opts = {}) {
       metalness: usedKey?.startsWith('bld_') ? 0.28 : 0.4,
     });
   }
-  const tex = towerTexture(rows, litRatio, industry);
+  const tex = towerTexture(rows, litRatio, industry, opts.groups);
   return new THREE.MeshStandardMaterial({
     map: tex,
     emissive: accent,
@@ -212,9 +227,9 @@ function towerMat(rows, litRatio = 0.55, industry = null, opts = {}) {
 }
 
 /** 屋顶材质 */
-function roofMat(industry = null) {
+function roofMat(industry = null, groups = INDUSTRIES) {
   const map = texClone('bld_roof', 1, 1, 0, 0) || texClone('mat_panel', 2, 2, 0, 0);
-  const col = INDUSTRIES[industry]?.hex ?? 0x555555;
+  const col = resolveGroup(industry, groups)?.hex ?? 0x555555;
   return new THREE.MeshStandardMaterial({
     map: map || undefined,
     color: map ? 0xffffff : col,
@@ -225,13 +240,14 @@ function roofMat(industry = null) {
   });
 }
 
-/** 释放 Group 内全部几何体/材质/贴图，防止 GPU 显存泄漏（共享贴图不释放） */
+/** 释放 Group 内全部几何体/材质/贴图，防止 GPU 显存泄漏（共享资源不释放） */
 function disposeGroup(g) {
   if (!g) return;
   g.traverse(o => {
-    if (o.geometry) o.geometry.dispose();
+    if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
     if (o.material) {
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (m.userData?.shared) continue;
         if (m.map && !m.map.userData?.shared) m.map.dispose();
         if (m.emissiveMap && m.emissiveMap !== m.map && !m.emissiveMap.userData?.shared) m.emissiveMap.dispose();
         m.dispose();
@@ -242,9 +258,18 @@ function disposeGroup(g) {
 
 export const MAX_PLAYERS = 34;
 
-// 34 色：前 6 色固定（辨识度高），其余按黄金角 hue 生成
+// 34 色：前 8 色高对比度固定（2~8 人好友局辨识度极佳），其余按黄金角 hue 生成
 function buildColors() {
-  const fixed = [[0xe74c3c, '#e74c3c'], [0x3498db, '#3498db'], [0xf1c40f, '#f1c40f'], [0x2ecc71, '#2ecc71'], [0x9b59b6, '#9b59b6'], [0x1abc9c, '#1abc9c']];
+  const fixed = [
+    [0xef4444, '#ef4444'], // Red
+    [0x3b82f6, '#3b82f6'], // Blue
+    [0xeab308, '#eab308'], // Gold
+    [0x22c55e, '#22c55e'], // Green
+    [0xa855f7, '#a855f7'], // Purple
+    [0x06b6d4, '#06b6d4'], // Cyan
+    [0xf97316, '#f97316'], // Orange
+    [0xec4899, '#ec4899'], // Pink
+  ];
   const hex = [], css = [];
   for (let i = 0; i < MAX_PLAYERS; i++) {
     if (i < fixed.length) { hex.push(fixed[i][0]); css.push(fixed[i][1]); continue; }
@@ -258,7 +283,28 @@ function buildColors() {
 const _colors = buildColors();
 export const PLAYER_COLORS = _colors.hex;
 export const PLAYER_COLORS_CSS = _colors.css;
-export const TOKEN_NAMES = ['汽车', '礼帽', '小狗', '帆船', '火箭', '机器人'];
+const TOKEN_LABELS = [
+  ['Xe Máy', 'Motorbike'],
+  ['Siêu Xe', 'Sports Car'],
+  ['Nón Lá', 'Conical Hat'],
+  ['Thuyền Rồng', 'Dragon Boat'],
+  ['Tàu Cao Tốc', 'Bullet Train'],
+  ['Máy Bay', 'Jet Plane'],
+  ['Robot AI', 'AI Robot'],
+  ['Cún Cưng', 'Shiba Pup'],
+];
+export const TOKEN_NAMES = new Proxy(TOKEN_LABELS, {
+  get(target, prop) {
+    if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+      const pair = target[Number(prop)];
+      return pair ? L(pair[0], pair[1]) : undefined;
+    }
+    if (prop === 'map') {
+      return (fn) => target.map((pair, i) => fn(L(pair[0], pair[1]), i));
+    }
+    return Reflect.get(target, prop);
+  },
+});
 
 const HALF = 10;
 const TILE = 2;
@@ -274,9 +320,10 @@ export function tilePosition(i) {
   return new THREE.Vector3(HALF, TILE_H, -HALF + TILE * (i - 30));
 }
 
-/** 棋子槽位：≤6 人用 2×3 网格；更多人用动态网格（人数越多越密、棋子越小） */
+/** 棋子槽位：≤6 人用 2×3；7~8 人用紧凑 2×4；更多人用动态网格 */
 function slotLayout(count) {
   if (count <= 6) return { cols: 2, rows: 3, span: 0.95 };
+  if (count <= 8) return { cols: 2, rows: 4, span: 1.05 };
   const cols = Math.ceil(Math.sqrt(count));
   const rows = Math.ceil(count / cols);
   return { cols, rows, span: 1.62 };
@@ -293,9 +340,10 @@ function tokenSlot(i, playerId, count = 6) {
   return p;
 }
 
-/** 人数对应的棋子缩放（34 人时约 0.5 倍） */
+/** 人数对应的棋子缩放（7~8 人 0.86 倍，34 人约 0.5 倍） */
 function tokenScale(count) {
   if (count <= 6) return 1;
+  if (count <= 8) return 0.86;
   return Math.max(0.45, Math.min(1, 3.4 / slotLayout(count).cols));
 }
 
@@ -312,99 +360,173 @@ function makeCanvas(w = 256, h = 256) {
   return [c, c.getContext('2d')];
 }
 
+const CANVAS_FONT = '"Be Vietnam Pro", "Segoe UI", system-ui, sans-serif';
+
+function resolveTileIcon(t, idx = -1, groups = INDUSTRIES) {
+  const name = t?.name || '';
+  if (t.type === 'property') return resolveGroup(t.color, groups)?.icon || '🏢';
+  if (t.type === 'railroad') {
+    if (/vũ trụ|space/i.test(name)) return '🚀';
+    if (idx === 15 || idx === 35 || /sân bay|airport|nội bài|tân sơn nhất|narita|kansai|heathrow|cdg/i.test(name)) return '✈️';
+    if (idx === 25 || /cảng|port|hải phòng|rotterdam|haneda/i.test(name)) return '🚢';
+    return '🚄';
+  }
+  if (t.type === 'utility') {
+    if (/điện lực|evn|power|grid/i.test(name)) return '⚡';
+    return (idx === 12 || /đám mây|cloud|5g/i.test(name)) ? '☁️' : '⚡';
+  }
+  return ({
+    go: '💰', jail: '⚖️', parking: '🏝️', gotojail: '🚨',
+    chance: '🌪️', chest: '⚠️', tax: '💸', lottery: '🎰', hospital: '🏥',
+  })[t.type] || '⬜';
+}
+
+function wrapCanvasText(ctx, text, maxWidth, maxLines = 2) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [''];
+  const lines = [];
+  let cur = words[0];
+  for (let i = 1; i < words.length; i++) {
+    const next = `${cur} ${words[i]}`;
+    if (ctx.measureText(next).width <= maxWidth) {
+      cur = next;
+    } else {
+      lines.push(cur);
+      cur = words[i];
+      if (lines.length >= maxLines - 1) {
+        if (i < words.length - 1) cur = [cur, ...words.slice(i + 1)].join(' ');
+        break;
+      }
+    }
+  }
+  lines.push(cur);
+  return lines.slice(0, maxLines);
+}
+
 /**
- * 地砖顶面：纯艺术贴图（文字改由 CSS2D 悬浮标签）
- * @param {object} t TILES[i]
+ * 地砖顶面贴图（512×512 高清烘焙：艺术底图 + 区域色顶栏 + 底部渐变遮罩 + 清晰越南语/英语名称与价格）
+ * @param {object} t
+ * @param {number} [idx=-1]
+ * @param {object} [groups=INDUSTRIES]
  */
-function tileTexture(t) {
+function makeTileTopTexture(t, idx = -1, groups = INDUSTRIES) {
   const S = 512;
   const [c, ctx] = makeCanvas(S);
-  const key = tileArtKey(t);
+  const key = tileArtKey(t, groups);
   const art = key ? TILE_ART[key] : null;
   const img = art?.image;
+  const grp = t?.type === 'property' ? resolveGroup(t.color, groups) : null;
+  const icon = resolveTileIcon(t, idx, groups);
+  const name = t?.name || '';
 
+  let sub = '';
+  if (t?.type === 'property' || t?.type === 'railroad' || t?.type === 'utility') {
+    sub = formatMoney(t.price);
+  } else if (t?.type === 'tax') {
+    sub = formatMoney(t.amount);
+  }
+
+  // 1. Base art or clean fallback
   if (img && img.width) {
     ctx.drawImage(img, 0, 0, S, S);
   } else {
-    // 无艺术图兜底
-    ctx.fillStyle = '#f8f3e6';
+    ctx.fillStyle = '#1b2c42';
     ctx.fillRect(0, 0, S, S);
-    ctx.strokeStyle = '#b9a67a';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(6, 6, S - 12, S - 12);
-    if (t.type === 'property' && INDUSTRIES[t.color]) {
-      ctx.fillStyle = INDUSTRIES[t.color].css;
-      ctx.fillRect(12, 12, S - 24, 96);
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 48px "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(INDUSTRIES[t.color].icon, S / 2, 60);
-    } else {
-      const icon = ({
-        go: '💰', jail: '⚖️', parking: '🏝️', gotojail: '🚨',
-        chance: '🌪️', chest: '⚠️', tax: '💸', railroad: '🚄', utility: '🔌',
-      })[t.type] || '⬜';
-      ctx.font = '72px "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(icon, S / 2, S / 2);
-    }
   }
 
-  // 细金边
-  ctx.strokeStyle = 'rgba(240, 199, 94, 0.4)';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(10, 10, S - 20, S - 20);
+  // 2. Top color header bar (properties) or subtle icon medallion (special tiles)
+  if (grp) {
+    ctx.fillStyle = grp.css || '#556677';
+    ctx.fillRect(10, 10, S - 20, 88);
+    // Subtle top sheen
+    const sheen = ctx.createLinearGradient(0, 10, 0, 98);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.22)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0.18)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(10, 10, S - 20, 88);
+    // Divider line
+    ctx.fillStyle = 'rgba(248, 212, 108, 0.75)';
+    ctx.fillRect(10, 96, S - 20, 4);
+    // Group icon in header
+    ctx.font = '52px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(icon, S / 2, 56);
+  } else {
+    // Dark translucent medallion for special tile icon
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 18, 32, 0.72)';
+    ctx.strokeStyle = 'rgba(248, 212, 108, 0.7)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(S / 2, 118, 56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = '60px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(icon, S / 2, 122);
+    ctx.restore();
+  }
+
+  // 3. Bottom dark gradient scrim for crisp Vietnamese/English readability
+  const scrimTop = sub ? 215 : 250;
+  const grad = ctx.createLinearGradient(0, scrimTop, 0, S - 8);
+  grad.addColorStop(0, 'rgba(8, 16, 28, 0)');
+  grad.addColorStop(0.32, 'rgba(8, 16, 28, 0.78)');
+  grad.addColorStop(1, 'rgba(8, 16, 28, 0.94)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(10, scrimTop, S - 20, S - 10 - scrimTop);
+
+  // 4. Tile name (auto-wrapped up to 2 lines, dynamically sized for long names)
+  const maxTextW = S - 52;
+  let fontSize = name.length > 18 ? 36 : 42;
+  ctx.font = `800 ${fontSize}px ${CANVAS_FONT}`;
+  let lines = wrapCanvasText(ctx, name, maxTextW, 2);
+  if (lines.some((ln) => ctx.measureText(ln).width > maxTextW)) {
+    fontSize = 32;
+    ctx.font = `800 ${fontSize}px ${CANVAS_FONT}`;
+    lines = wrapCanvasText(ctx, name, maxTextW, 2);
+  }
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(4, 10, 20, 0.85)';
+  ctx.lineWidth = 8;
+  ctx.fillStyle = '#ffffff';
+
+  const lineH = Math.round(fontSize * 1.18);
+  const blockCenterY = sub
+    ? (lines.length === 1 ? 378 : 356)
+    : (lines.length === 1 ? 416 : 394);
+  const startY = blockCenterY - ((lines.length - 1) * lineH) / 2;
+
+  lines.forEach((ln, li) => {
+    const y = startY + li * lineH;
+    ctx.strokeText(ln, S / 2, y, maxTextW);
+    ctx.fillText(ln, S / 2, y, maxTextW);
+  });
+
+  // 5. Price / Tax badge at bottom
+  if (sub) {
+    ctx.font = `800 40px ${CANVAS_FONT}`;
+    ctx.strokeStyle = 'rgba(4, 10, 20, 0.9)';
+    ctx.lineWidth = 7;
+    ctx.fillStyle = '#f8d46c';
+    ctx.strokeText(sub, S / 2, 456, maxTextW);
+    ctx.fillText(sub, S / 2, 456, maxTextW);
+  }
+
+  // 6. Crisp gold outer border
+  ctx.strokeStyle = 'rgba(240, 199, 94, 0.55)';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(8, 8, S - 16, S - 16);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
-}
-
-/**
- * 地砖悬浮文字 DOM（CSS2D，始终朝向屏幕）
- * @param {object} t
- */
-function makeTileFloatLabel(t) {
-  const el = document.createElement('div');
-  el.className = `tile-float-label tfl-${t.type || 'other'}`;
-  if (t.type === 'property' && t.color) el.classList.add(`tfl-ind-${t.color}`);
-
-  let icon = '';
-  let sub = '';
-  if (t.type === 'property') {
-    icon = INDUSTRIES[t.color]?.icon || '🏢';
-    sub = formatMoney(t.price);
-  } else if (t.type === 'railroad') {
-    icon = t.name?.includes('航天') ? '🚀' : t.name?.includes('机场') ? '✈️' : t.name?.includes('港') ? '🚢' : '🚄';
-    sub = formatMoney(t.price);
-  } else if (t.type === 'utility') {
-    icon = t.name?.includes('云') ? '☁️' : '🔌';
-    sub = formatMoney(t.price);
-  } else if (t.type === 'chance') {
-    icon = '🌪️';
-  } else if (t.type === 'chest') {
-    icon = '⚠️';
-  } else if (t.type === 'tax') {
-    icon = '💸';
-    sub = formatMoney(t.amount);
-  } else if (t.type === 'go') {
-    icon = '💰';
-  } else if (t.type === 'jail') {
-    icon = '⚖️';
-  } else if (t.type === 'parking') {
-    icon = '🏝️';
-  } else if (t.type === 'gotojail') {
-    icon = '🚨';
-  }
-
-  el.innerHTML = `
-    <span class="tfl-icon">${icon}</span>
-    <span class="tfl-name">${t.name || ''}</span>
-    ${sub ? `<span class="tfl-sub">${sub}</span>` : ''}`;
-  return el;
 }
 
 function diceFaceTexture(v) {
@@ -435,9 +557,9 @@ function diceQuaternionFor(v) {
 }
 
 /** 程序化幕墙（无外部贴图时）；可带行业主色 */
-function towerTexture(rows, litRatio = 0.55, industry = null) {
+function towerTexture(rows, litRatio = 0.55, industry = null, groups = INDUSTRIES) {
   const [c, ctx] = makeCanvas(64, 32 * rows);
-  const hex = INDUSTRIES[industry]?.hex ?? 0x223549;
+  const hex = resolveGroup(industry, groups)?.hex ?? 0x223549;
   const r0 = (hex >> 16) & 255;
   const g0 = (hex >> 8) & 255;
   const b0 = hex & 255;
@@ -458,15 +580,16 @@ function towerTexture(rows, litRatio = 0.55, industry = null) {
 }
 
 /**
- * 按行业生成建筑几何（等级 1~4 普通楼；5 地标）
+ * 按行业/区域生成建筑几何（等级 1~4 普通楼；5 地标，支持 landmarkKind 定制轮廓）
  * @returns {THREE.Group}
  */
-function buildIndustryHouse(industry, level, cx, cz) {
+function buildIndustryHouse(industry, level, cx, cz, { groups = INDUSTRIES, landmarkKind = null } = {}) {
   const g = new THREE.Group();
-  const ind = industry || 'fintech';
-  const body = towerMat(3 + level * 2, 0.5 + level * 0.05, ind, { landmark: level >= 5 });
-  const roof = roofMat(ind);
-  const accent = INDUSTRIES[ind]?.hex ?? 0x888888;
+  const grp = resolveGroup(industry, groups);
+  const ind = grp?.facadeKey || industry || 'fintech';
+  const body = towerMat(3 + level * 2, 0.5 + level * 0.05, industry || ind, { landmark: level >= 5, groups });
+  const roof = roofMat(industry || ind, groups);
+  const accent = grp?.hex ?? INDUSTRIES[ind]?.hex ?? 0x888888;
 
   const addBox = (w, h, d, y, mat, ox = 0, oz = 0) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -477,14 +600,130 @@ function buildIndustryHouse(industry, level, cx, cz) {
   };
 
   if (level >= 5) {
-    // 地标：主塔 + 副楼 + 行业特色顶饰
-    addBox(0.62, 1.9, 0.62, 0.95, body);
-    addBox(0.34, 0.95, 0.34, 0.48, towerMat(8, 0.55, ind), 0.4, 0.28);
-    addBox(0.68, 0.07, 0.68, 1.94, roof);
-    // 尖顶 / 天线
     const spireMat = new THREE.MeshStandardMaterial({
       color: accent, emissive: accent, emissiveIntensity: 0.85, metalness: 0.6, roughness: 0.25,
     });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xf0c75e, emissive: 0xc9962a, emissiveIntensity: 0.45, metalness: 0.72, roughness: 0.22,
+    });
+
+    if (landmarkKind === 'spire') {
+      // Landmark 81: clustered tapered glass skyscraper with luminous crown spire
+      addBox(0.72, 0.9, 0.72, 0.45, body);
+      addBox(0.54, 1.55, 0.54, 0.775, body);
+      addBox(0.34, 2.15, 0.34, 1.075, body);
+      addBox(0.22, 1.25, 0.22, 0.625, towerMat(8, 0.6, industry || ind, { groups }), 0.3, 0.18);
+      addBox(0.22, 1.05, 0.22, 0.525, towerMat(8, 0.6, industry || ind, { groups }), -0.28, -0.18);
+      const needle = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.72, 8), goldMat);
+      needle.position.set(cx, TILE_H + 2.5, cz);
+      g.add(needle);
+      return g;
+    }
+
+    if (landmarkKind === 'bridge') {
+      // Golden Bridge / Dragon Bridge: twin stone pillars + arched golden deck + glowing arch
+      const pillarMat = new THREE.MeshStandardMaterial({ color: 0xd8c8a8, roughness: 0.72, metalness: 0.12 });
+      addBox(0.22, 0.72, 0.28, 0.36, pillarMat, -0.42, 0);
+      addBox(0.22, 0.72, 0.28, 0.36, pillarMat, 0.42, 0);
+      addBox(1.24, 0.12, 0.36, 0.74, goldMat);
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.055, 10, 24, Math.PI), spireMat);
+      arch.position.set(cx, TILE_H + 0.78, cz);
+      g.add(arch);
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), goldMat);
+      crown.position.set(cx, TILE_H + 1.26, cz);
+      g.add(crown);
+      return g;
+    }
+
+    if (landmarkKind === 'pagoda') {
+      // Tiered Vietnamese pagoda: 3 flared roofs + golden finial
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xf4e3c1, roughness: 0.7, metalness: 0.08 });
+      const tileRoofMat = new THREE.MeshStandardMaterial({
+        color: 0xa82828, emissive: 0x3b0c0c, emissiveIntensity: 0.25, roughness: 0.48, metalness: 0.2,
+      });
+      const tiers = [
+        { w: 0.78, h: 0.36, rw: 0.68, y: 0.18 },
+        { w: 0.58, h: 0.32, rw: 0.52, y: 0.64 },
+        { w: 0.4, h: 0.28, rw: 0.38, y: 1.06 },
+      ];
+      for (const tier of tiers) {
+        addBox(tier.w, tier.h, tier.w, tier.y, wallMat);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(tier.rw, 0.22, 4), tileRoofMat);
+        cap.position.set(cx, TILE_H + tier.y + tier.h / 2 + 0.1, cz);
+        cap.rotation.y = Math.PI / 4;
+        cap.castShadow = true;
+        g.add(cap);
+      }
+      const finial = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.32, 8), goldMat);
+      finial.position.set(cx, TILE_H + 1.54, cz);
+      g.add(finial);
+      return g;
+    }
+
+    if (landmarkKind === 'mountain') {
+      // Fansipan peak: layered stone mountain + mist cap + summit beacon
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0x4b634e, roughness: 0.85, metalness: 0.05 });
+      const snowMat = new THREE.MeshStandardMaterial({ color: 0xeaf4ff, roughness: 0.5, metalness: 0.05 });
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(0.68, 1.55, 7), rockMat);
+      peak.position.set(cx, TILE_H + 0.78, cz);
+      peak.castShadow = true;
+      g.add(peak);
+      const subPeak = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.95, 6), rockMat);
+      subPeak.position.set(cx + 0.34, TILE_H + 0.48, cz + 0.22);
+      subPeak.castShadow = true;
+      g.add(subPeak);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.52, 7), snowMat);
+      cap.position.set(cx, TILE_H + 1.32, cz);
+      g.add(cap);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.38, 6), goldMat);
+      pole.position.set(cx, TILE_H + 1.72, cz);
+      g.add(pole);
+      return g;
+    }
+
+    if (landmarkKind === 'bay' || landmarkKind === 'resort') {
+      // Coastal resort / Ha Long Bay landmark: turquoise lagoon plinth + twin curved towers + glowing crown
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: 0x16a3b8, emissive: 0x0a4d5c, emissiveIntensity: 0.35, roughness: 0.2, metalness: 0.4,
+      });
+      const lagoon = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.7, 0.12, 20), waterMat);
+      lagoon.position.set(cx, TILE_H + 0.06, cz);
+      g.add(lagoon);
+      const t1 = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.45, 14), body);
+      t1.position.set(cx - 0.18, TILE_H + 0.82, cz - 0.08);
+      t1.castShadow = true;
+      g.add(t1);
+      const t2 = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.05, 14), body);
+      t2.position.set(cx + 0.24, TILE_H + 0.62, cz + 0.14);
+      t2.castShadow = true;
+      g.add(t2);
+      const crown = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 8, 20), goldMat);
+      crown.rotation.x = Math.PI / 2;
+      crown.position.set(cx - 0.18, TILE_H + 1.6, cz - 0.08);
+      g.add(crown);
+      return g;
+    }
+
+    if (landmarkKind === 'lantern') {
+      // Hoi An heritage pavilion + glowing lantern orb
+      addBox(0.7, 0.9, 0.7, 0.45, body);
+      const eaves = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.35, 4), roof);
+      eaves.position.set(cx, TILE_H + 1.08, cz);
+      eaves.rotation.y = Math.PI / 4;
+      g.add(eaves);
+      const lantern = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 14, 12),
+        new THREE.MeshStandardMaterial({ color: 0xff9f1c, emissive: 0xff6b00, emissiveIntensity: 1.15, roughness: 0.3 })
+      );
+      lantern.position.set(cx, TILE_H + 1.52, cz);
+      g.add(lantern);
+      return g;
+    }
+
+    // 默认地标：主塔 + 副楼 + 行业特色顶饰
+    addBox(0.62, 1.9, 0.62, 0.95, body);
+    addBox(0.34, 0.95, 0.34, 0.48, towerMat(8, 0.55, industry || ind, { groups }), 0.4, 0.28);
+    addBox(0.68, 0.07, 0.68, 1.94, roof);
     if (ind === 'energy') {
       // 风机式顶
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.55, 8), spireMat);
@@ -641,6 +880,8 @@ export class World {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
 
     // CSS2D：地砖悬浮名 + 生活区标签 + 场景内 3D 弹幕
     this.labelRenderer = new CSS2DRenderer();
@@ -655,6 +896,14 @@ export class World {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x101c2e);
     this.scene.fog = new THREE.Fog(0x101c2e, 50, 100);
+
+    // Lightweight PBR environment reflections without extra lights
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this._envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+      this.scene.environment = this._envRT.texture;
+      pmrem.dispose();
+    } catch { /* fallback if headless/unsupported */ }
 
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
     this.camera.position.set(0, 24, 30);
@@ -717,18 +966,32 @@ export class World {
     this.tokens = [];
     this.houseGroups = new Array(40).fill(null);
     this.ownerPlates = new Array(40).fill(null);
+    this.tileStrips = new Array(40).fill(null);
     this.hqs = [];
     this.activeToken = -1;
     this.playerCount = 6;
     this.time = 0;
 
+    // Active MapPack state (defaults to classic TILES / INDUSTRIES for 100% backward compatibility)
+    this.activeMap = null;
+    this._mapId = 'classic-biz';
+    this._tiles = TILES;
+    this._groups = INDUSTRIES;
+    this._theme = null;
+
     this.livingZoneRoots = Object.create(null);
     this.livingPlayerMarkers = Object.create(null); // playerId -> CSS2DObject
+    this._livingZonesVisible = true;
     this.worldDanmaku = [];
 
     this._buildBoard();
     this._buildDice();
     this._buildLivingDistricts();
+
+    // Redraw Canvas 2D Vietnamese glyphs cleanly once Google Font finishes loading
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(() => this.refreshLanguage()).catch(() => {});
+    }
 
     // 手牌改为 CSS 扇形（handUI），不再挂 3D 卡
 
@@ -770,20 +1033,20 @@ export class World {
     ];
     const metaById = Object.fromEntries(LIVING_ZONES.map(z => [z.id, z]));
 
-    for (const L of layout) {
-      const meta = metaById[L.id] || { name: L.id, icon: '🏠', mult: 1, dice: [] };
+    for (const cfg of layout) {
+      const meta = metaById[cfg.id] || { name: cfg.id, icon: '🏠', mult: 1, dice: [] };
       const root = new THREE.Group();
-      root.position.set(L.x, 0, L.z);
-      root.name = `living-${L.id}`;
+      root.position.set(cfg.x, 0, cfg.z);
+      root.name = `living-${cfg.id}`;
 
       // 底座平台
       const base = new THREE.Mesh(
         new THREE.CylinderGeometry(3.6, 3.9, 0.35, 32),
         new THREE.MeshStandardMaterial({
-          color: L.color,
+          color: cfg.color,
           roughness: 0.75,
           metalness: 0.15,
-          emissive: L.emissive,
+          emissive: cfg.emissive,
           emissiveIntensity: 0.25,
         }),
       );
@@ -811,10 +1074,10 @@ export class World {
       const tower = new THREE.Mesh(
         new THREE.BoxGeometry(1.2, 1.8, 1.2),
         new THREE.MeshStandardMaterial({
-          color: L.color,
+          color: cfg.color,
           roughness: 0.5,
           metalness: 0.25,
-          emissive: L.emissive,
+          emissive: cfg.emissive,
           emissiveIntensity: 0.35,
         }),
       );
@@ -822,23 +1085,24 @@ export class World {
       tower.castShadow = true;
       root.add(tower);
 
-      // 悬浮标签
+      // 悬浮标签（紧凑模式）
       const label = document.createElement('div');
       label.className = 'living-zone-label';
+      label.style.transform = 'scale(0.86)';
       label.innerHTML = `
         <div class="lz-icon">${meta.icon || '🏠'}</div>
         <div class="lz-name">${meta.name}</div>
-        <div class="lz-meta">骰 ${meta.dice?.join('/') || '?'} · 房租×${meta.mult ?? 1}</div>
-        <div class="lz-residents" data-zone="${L.id}"></div>`;
+        <div class="lz-meta">${L('Xúc xắc', 'Dice')} ${meta.dice?.join('/') || '?'} · ${L('Thuê', 'Rent')}×${meta.mult ?? 1}</div>
+        <div class="lz-residents" data-zone="${cfg.id}"></div>`;
       const lab = new CSS2DObject(label);
-      lab.position.set(0, 2.6, 0);
+      lab.position.set(0, 2.5, 0);
       root.add(lab);
 
       // 高亮光柱（激活时）
       const beam = new THREE.Mesh(
         new THREE.CylinderGeometry(0.15, 0.45, 6, 12),
         new THREE.MeshBasicMaterial({
-          color: L.color,
+          color: cfg.color,
           transparent: true,
           opacity: 0,
           depthWrite: false,
@@ -848,7 +1112,33 @@ export class World {
       root.add(beam);
 
       this.scene.add(root);
-      this.livingZoneRoots[L.id] = { root, label, beam, color: L.color, residentsEl: label.querySelector('.lz-residents') };
+      this.livingZoneRoots[cfg.id] = {
+        root,
+        label,
+        meta,
+        beam,
+        color: cfg.color,
+        nameEl: label.querySelector('.lz-name'),
+        metaEl: label.querySelector('.lz-meta'),
+        residentsEl: label.querySelector('.lz-residents'),
+      };
+    }
+  }
+
+  /** Show or hide outer Living Zone islands and their CSS2D labels (e.g. hidden in Party Mode) */
+  setLivingZonesVisible(visible) {
+    const show = !!visible;
+    this._livingZonesVisible = show;
+    if (this.livingZoneRoots) {
+      for (const zone of Object.values(this.livingZoneRoots)) {
+        if (zone.root) zone.root.visible = show;
+        if (zone.label) zone.label.style.display = show ? '' : 'none';
+      }
+    }
+    if (this.livingPlayerMarkers) {
+      for (const m of Object.values(this.livingPlayerMarkers)) {
+        if (m?.element) m.element.style.display = show ? '' : 'none';
+      }
     }
   }
 
@@ -883,7 +1173,7 @@ export class World {
               : '#9ab';
             return `<span class="lz-dot" style="background:${c}" title="${p.name}"></span>${p.name}`;
           }).join(' · ')
-          : '<span class="lz-empty">暂无住户</span>';
+          : `<span class="lz-empty">${L('Chưa có cư dân', 'No residents')}</span>`;
       }
       // 有住户时抬高光柱
       if (zone.beam?.material) {
@@ -901,6 +1191,7 @@ export class World {
           ? `#${(colors[p.id] >>> 0).toString(16).padStart(6, '0')}`
           : '#f0c75e';
         el.innerHTML = `<span class="lpp-dot" style="background:${hex}"></span><span class="lpp-name">${p.name}</span>`;
+        if (!this._livingZonesVisible) el.style.display = 'none';
         const obj = new CSS2DObject(el);
         obj.position.set(Math.cos(ang) * r, 1.35, Math.sin(ang) * r);
         zone.root.add(obj);
@@ -965,6 +1256,199 @@ export class World {
     this.worldDanmaku = remain;
   }
 
+  /** 中央棋盘 Logo 贴图（按当前地图主题与语言生成） */
+  _createBoardLogoTexture() {
+    const [lc, lctx] = makeCanvas(1024, 1024);
+    lctx.translate(512, 512);
+    lctx.rotate(-Math.PI / 4);
+    lctx.textAlign = 'center';
+    lctx.textBaseline = 'middle';
+    const title = this._theme?.centerTitle || L('CỜ TỶ PHÚ 3D', 'TYCOON EMPIRE 3D');
+    const sub = this._theme?.centerSubtitle || L('Đ Ế   C H Ế   K I N H   D O A N H', 'B U S I N E S S   E M P I R E');
+    lctx.fillStyle = 'rgba(130, 210, 255, 0.96)';
+    lctx.font = `800 88px ${CANVAS_FONT}`;
+    lctx.strokeStyle = 'rgba(10, 30, 60, 0.92)';
+    lctx.lineWidth = 14;
+    lctx.lineJoin = 'round';
+    lctx.strokeText(title, 0, -48, 860);
+    lctx.fillText(title, 0, -48, 860);
+    lctx.font = `700 36px ${CANVAS_FONT}`;
+    lctx.fillStyle = 'rgba(248, 212, 108, 0.94)';
+    lctx.fillText(sub, 0, 66, 820);
+    const logoTex = new THREE.CanvasTexture(lc);
+    logoTex.colorSpace = THREE.SRGBColorSpace;
+    logoTex.anisotropy = 4;
+    return logoTex;
+  }
+
+  _refreshBoardLogo() {
+    if (!this._boardLogoMesh?.material) return;
+    const oldTex = this._boardLogoMesh.material.map;
+    const newTex = this._createBoardLogoTexture();
+    this._boardLogoMesh.material.map = newTex;
+    this._boardLogoMesh.material.needsUpdate = true;
+    if (oldTex && !oldTex.userData?.shared) oldTex.dispose();
+  }
+
+  _rebakeAllTileTextures() {
+    if (!this.tileTopMeshes) return;
+    this._tiles.forEach((t, i) => {
+      const top = this.tileTopMeshes[i];
+      if (!top?.material) return;
+      const oldTex = top.material.map;
+      const newTex = makeTileTopTexture(t, i, this._groups);
+      top.material.map = newTex;
+      top.material.needsUpdate = true;
+      if (oldTex && !oldTex.userData?.shared) oldTex.dispose();
+    });
+  }
+
+  _tileSideTint(t, groups = this._groups) {
+    if (t.type === 'property') {
+      const grp = resolveGroup(t.color, groups);
+      if (grp?.hex != null) return grp.hex;
+    }
+    if (t.type === 'railroad') return 0x4a4a52;
+    if (t.type === 'utility') return 0x6a7480;
+    if (t.type === 'go' || t.type === 'gotojail') return 0xa03030;
+    if (t.type === 'jail') return 0x2a3a68;
+    if (t.type === 'chance') return 0xc06020;
+    if (t.type === 'chest') return 0x2a6a98;
+    if (t.type === 'tax') return 0x7a2838;
+    if (t.type === 'parking') return 0x2a7a78;
+    if (t.type === 'lottery') return 0xb8860b;
+    if (t.type === 'hospital') return 0x2d8a68;
+    return 0xf3ecd9;
+  }
+
+  /**
+   * 切换模块化地图包（实时更新货币、天空/雾效、中央 Logo、40 格平面高清贴图与色条，释放旧贴图无显存泄漏）
+   * @param {object|null} mapPack
+   */
+  loadMap(mapPack) {
+    if (mapPack?.currency) setActiveCurrency(mapPack.currency);
+    this.activeMap = mapPack || null;
+    this._mapId = mapPack?.id || 'classic-biz';
+    this._tiles = mapPack?.tiles || TILES;
+    this._groups = mapPack?.groups || INDUSTRIES;
+    this._theme = mapPack?.theme || null;
+
+    // 1. Sky & fog theme
+    const skyHex = this._theme?.skyHex ?? 0x101c2e;
+    const fogHex = this._theme?.fogHex ?? skyHex;
+    this.scene.background = new THREE.Color(skyHex);
+    if (this.scene.fog) this.scene.fog.color.setHex(fogHex);
+
+    // 2. Center board logo texture
+    this._refreshBoardLogo();
+
+    // 3. Refresh all 40 tile meshes, flat baked top textures, and property strips
+    this._tiles.forEach((t, i) => {
+      const sideTint = this._tileSideTint(t, this._groups);
+      const box = this.tileMeshes?.[i];
+      if (box) {
+        box.userData.baseColor = sideTint;
+        if (!this.ownerPlates?.[i]?.visible) {
+          box.material.color.setHex(sideTint);
+        }
+      }
+
+      const top = this.tileTopMeshes?.[i];
+      if (top?.material) {
+        const oldTex = top.material.map;
+        const newTex = makeTileTopTexture(t, i, this._groups);
+        top.material.map = newTex;
+        top.material.needsUpdate = true;
+        if (oldTex && !oldTex.userData?.shared) oldTex.dispose();
+      }
+
+      // Ensure owner plate exists for buyable tiles
+      if (['property', 'railroad', 'utility'].includes(t.type) && !this.ownerPlates[i]) {
+        const pos = tilePosition(i);
+        const plate = new THREE.Mesh(
+          new THREE.BoxGeometry(2.22, 0.14, 2.22),
+          new THREE.MeshStandardMaterial({
+            color: 0xffffff, roughness: 0.45, metalness: 0.25, emissive: 0x000000, emissiveIntensity: 0,
+          })
+        );
+        plate.position.set(pos.x, 0.04, pos.z);
+        plate.visible = false;
+        this.scene.add(plate);
+        this.ownerPlates[i] = plate;
+      }
+
+      // Update or lazily create property accent strip
+      let strip = this.tileStrips?.[i];
+      if (t.type === 'property') {
+        const grp = resolveGroup(t.color, this._groups);
+        const hex = grp?.hex ?? 0x888888;
+        if (!strip) {
+          const pos = tilePosition(i);
+          const { dir } = tileFrame(i);
+          strip = new THREE.Mesh(
+            new THREE.BoxGeometry(dir.x !== 0 ? 0.5 : 1.9, 0.06, dir.x !== 0 ? 1.9 : 0.5),
+            new THREE.MeshStandardMaterial({ color: hex, roughness: 0.7 })
+          );
+          strip.position.set(pos.x + dir.x * 0.68, TILE_H + 0.03, pos.z + dir.z * 0.68);
+          this.scene.add(strip);
+          this.tileStrips[i] = strip;
+        } else {
+          strip.material.color.setHex(hex);
+          strip.visible = true;
+        }
+      } else if (strip) {
+        strip.visible = false;
+      }
+    });
+  }
+
+  /**
+   * 实时刷新 3D 场景内所有双语文本与贴图（不泄漏 GPU 显存）
+   */
+  refreshLanguage() {
+    // 1. Rebake all 40 flat 3D tile top textures with current language/font/currency
+    this._rebakeAllTileTextures();
+
+    // 2. 棋盘外侧 3 个生活区标签
+    if (this.livingZoneRoots) {
+      for (const zone of Object.values(this.livingZoneRoots)) {
+        const meta = zone.meta;
+        if (zone.nameEl && meta) zone.nameEl.textContent = meta.name;
+        if (zone.metaEl && meta) {
+          zone.metaEl.textContent = `${L('Xúc xắc', 'Dice')} ${meta.dice?.join('/') || '?'} · ${L('Thuê', 'Rent')}×${meta.mult ?? 1}`;
+        }
+        const emptyEl = zone.residentsEl?.querySelector?.('.lz-empty');
+        if (emptyEl) emptyEl.textContent = L('Chưa có cư dân', 'No residents');
+      }
+    }
+
+    // 3. 中央棋盘 Logo 贴图（释放旧贴图）
+    this._refreshBoardLogo();
+
+    // 4. 活跃公司总部招牌贴图（释放旧贴图）
+    if (this.hqs) {
+      for (const g of this.hqs) {
+        const meta = g?.userData?.hqMeta;
+        if (!meta?.logoMesh?.material) continue;
+        const color = PLAYER_COLORS[meta.playerId % PLAYER_COLORS.length];
+        const ind = resolveGroup(meta.company.industry, this._groups) || { icon: '🏢', name: L('Công ty', 'Company'), hex: color, css: meta.css };
+        const oldTex = meta.logoMesh.material.map;
+        const newTex = this._makeCompanyLogoTex(meta.playerName, meta.company, ind, meta.css, meta.crowd);
+        meta.logoMesh.material.map = newTex;
+        meta.logoMesh.material.needsUpdate = true;
+        if (oldTex && !oldTex.userData?.shared) oldTex.dispose();
+      }
+    }
+
+    // 5. 若监管局特效正在播放，同步更新悬浮徽章文本
+    if (this._jailFx) {
+      this._jailFx.traverse((o) => {
+        const txt = o.element?.querySelector?.('.jfx-text');
+        if (txt) txt.textContent = L('Đang bị giám sát', 'Under Review');
+      });
+    }
+  }
+
   // ---------- 棋盘 ----------
   _buildBoard() {
     const rim = new THREE.Mesh(
@@ -992,22 +1476,7 @@ export class World {
     this.scene.add(topFace);
 
     // 中央 Logo
-    const [lc, lctx] = makeCanvas(512, 512);
-    lctx.translate(256, 256);
-    lctx.rotate(-Math.PI / 4);
-    lctx.textAlign = 'center';
-    lctx.textBaseline = 'middle';
-    lctx.fillStyle = 'rgba(120, 200, 255, 0.95)';
-    lctx.font = 'bold 88px "Microsoft YaHei", "PingFang SC", sans-serif';
-    lctx.strokeStyle = 'rgba(10, 30, 60, 0.9)';
-    lctx.lineWidth = 8;
-    lctx.strokeText('商业帝国', 0, -30);
-    lctx.fillText('商业帝国', 0, -30);
-    lctx.font = 'bold 38px Georgia, serif';
-    lctx.fillStyle = 'rgba(240, 199, 94, 0.9)';
-    lctx.fillText('B U S I N E S S   W A R', 0, 50);
-    const logoTex = new THREE.CanvasTexture(lc);
-    logoTex.colorSpace = THREE.SRGBColorSpace;
+    const logoTex = this._createBoardLogoTexture();
     const logo = new THREE.Mesh(
       new THREE.PlaneGeometry(12, 12),
       new THREE.MeshBasicMaterial({ map: logoTex, transparent: true, opacity: 0.9 })
@@ -1015,22 +1484,13 @@ export class World {
     logo.rotation.x = -Math.PI / 2;
     logo.position.y = 0.22;
     this.scene.add(logo);
+    this._boardLogoMesh = logo;
 
     this.tileMeshes = [];
-    this.tileFloatLabels = [];
-    TILES.forEach((t, i) => {
+    this.tileTopMeshes = [];
+    this._tiles.forEach((t, i) => {
       const pos = tilePosition(i);
-      // 侧面：米色陶瓷 + 行业色 tint
-      let sideTint = 0xf3ecd9;
-      if (t.type === 'property' && INDUSTRIES[t.color]) sideTint = INDUSTRIES[t.color].hex;
-      else if (t.type === 'railroad') sideTint = 0x4a4a52;
-      else if (t.type === 'utility') sideTint = 0x6a7480;
-      else if (t.type === 'go' || t.type === 'gotojail') sideTint = 0xa03030;
-      else if (t.type === 'jail') sideTint = 0x2a3a68;
-      else if (t.type === 'chance') sideTint = 0xc06020;
-      else if (t.type === 'chest') sideTint = 0x2a6a98;
-      else if (t.type === 'tax') sideTint = 0x7a2838;
-      else if (t.type === 'parking') sideTint = 0x2a7a78;
+      const sideTint = this._tileSideTint(t, this._groups);
 
       const box = new THREE.Mesh(
         new THREE.BoxGeometry(1.92, TILE_H, 1.92),
@@ -1044,7 +1504,7 @@ export class World {
 
       const top = new THREE.Mesh(
         new THREE.PlaneGeometry(1.9, 1.9),
-        new THREE.MeshBasicMaterial({ map: tileTexture(t) })
+        new THREE.MeshBasicMaterial({ map: makeTileTopTexture(t, i, this._groups) })
       );
       const g = new THREE.Group();
       top.rotation.x = -Math.PI / 2;
@@ -1054,14 +1514,7 @@ export class World {
       else if (i > 20 && i <= 30) g.rotation.y = Math.PI;
       else if (i > 30) g.rotation.y = Math.PI / 2;
       this.scene.add(g);
-
-      // 悬浮文字：CSS2D 始终朝向镜头，浮在贴图上方
-      const labEl = makeTileFloatLabel(t);
-      const lab = new CSS2DObject(labEl);
-      lab.position.set(pos.x, TILE_H + 0.72, pos.z);
-      lab.center.set(0.5, 1);
-      this.scene.add(lab);
-      this.tileFloatLabels[i] = lab;
+      this.tileTopMeshes.push(top);
 
       // 默认底座色（未占领）= 行业/类型 tint；占领时改写为玩家色
       box.userData.baseColor = sideTint;
@@ -1085,12 +1538,14 @@ export class World {
 
         if (t.type === 'property') {
           const { dir } = tileFrame(i);
+          const grp = resolveGroup(t.color, this._groups);
           const strip = new THREE.Mesh(
             new THREE.BoxGeometry(dir.x !== 0 ? 0.5 : 1.9, 0.06, dir.x !== 0 ? 1.9 : 0.5),
-            new THREE.MeshStandardMaterial({ color: INDUSTRIES[t.color].hex, roughness: 0.7 })
+            new THREE.MeshStandardMaterial({ color: grp?.hex ?? 0x888888, roughness: 0.7 })
           );
           strip.position.set(pos.x + dir.x * 0.68, TILE_H + 0.03, pos.z + dir.z * 0.68);
           this.scene.add(strip);
+          this.tileStrips[i] = strip;
         }
       }
     });
@@ -1098,91 +1553,136 @@ export class World {
 
   setPlayerCount(n) { this.playerCount = Math.max(2, n); }
 
-  // ---------- 棋子（6 种造型循环 + 34 色 + 材质贴图） ----------
+  // ---------- 棋子（8 种造型 + 8 高对比度色 + 可选 GLB 替换） ----------
   /** @param {number} playerId @param {number} [tileIndex=0] 初始所在格子（存档续玩用） */
   createToken(playerId, tileIndex = 0) {
     const color = PLAYER_COLORS[playerId % PLAYER_COLORS.length];
-    const kind = playerId % 6;
-    // 主色可 tint 的材质贴图（按造型区分材质语义）
-    const bodyKey = ['mat_metal', 'mat_felt', 'mat_plastic', 'mat_wood', 'mat_metal', 'mat_tech'][kind];
+    const kind = playerId % 8;
+    const bodyKey = ['mat_metal', 'mat_metal', 'mat_wood', 'mat_wood', 'mat_panel', 'mat_metal', 'mat_tech', 'mat_plastic'][kind];
     const mat = stdMat(bodyKey, {
-      color, roughness: kind === 1 ? 0.92 : kind === 2 ? 0.55 : 0.35,
-      metalness: kind === 0 || kind === 5 ? 0.45 : kind === 4 ? 0.35 : 0.08,
+      color,
+      roughness: kind === 2 ? 0.78 : kind === 7 ? 0.55 : 0.34,
+      metalness: (kind === 0 || kind === 1 || kind === 5 || kind === 6) ? 0.45 : 0.12,
       repeat: 2, offsetX: 0, offsetY: 0,
     });
-    const dark = stdMat(kind === 0 ? 'mat_rubber' : 'mat_metal', {
-      color: 0x222222, roughness: 0.85, metalness: kind === 0 ? 0.05 : 0.4, repeat: 2, offsetX: 0, offsetY: 0,
+    const dark = stdMat(kind <= 1 ? 'mat_rubber' : 'mat_metal', {
+      color: 0x222222, roughness: 0.82, metalness: kind <= 1 ? 0.08 : 0.42, repeat: 2, offsetX: 0, offsetY: 0,
     });
-    const white = stdMat(kind === 4 ? 'mat_panel' : 'mat_plastic', {
-      color: 0xf5f5f5, roughness: 0.45, metalness: kind === 4 ? 0.25 : 0.05, repeat: 2, offsetX: 0, offsetY: 0,
+    const white = stdMat(kind === 4 || kind === 5 ? 'mat_panel' : 'mat_plastic', {
+      color: 0xf5f5f5, roughness: 0.42, metalness: 0.15, repeat: 2, offsetX: 0, offsetY: 0,
     });
+    const gold = new THREE.MeshStandardMaterial({
+      color: 0xf0c75e, emissive: 0x8a6412, emissiveIntensity: 0.25, metalness: 0.65, roughness: 0.28,
+    });
+
     const g = new THREE.Group();
-    const add = (m, x = 0, y = 0, z = 0) => { m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+    // Glowing player-colored pedestal ring (persists even when GLB swaps in)
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.36, 0.04, 8, 24),
+      new THREE.MeshStandardMaterial({
+        color, emissive: color, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.3,
+      }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.04;
+    g.add(ring);
+
+    const bodyGroup = new THREE.Group();
+    g.add(bodyGroup);
+    const add = (m, x = 0, y = 0, z = 0) => { m.position.set(x, y, z); m.castShadow = true; bodyGroup.add(m); return m; };
 
     switch (kind) {
-      case 0: { // 汽车 — 金属漆车身 + 橡胶轮胎
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.2, 0.9), mat), 0, 0.24, 0);
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.42), mat), 0, 0.42, -0.05);
+      case 0: { // Motorbike
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.68), mat), 0, 0.28, 0);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.28), dark), 0, 0.42, -0.06);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, 0.06), dark), 0, 0.54, 0.24);
+        const wg = new THREE.CylinderGeometry(0.14, 0.14, 0.09, 14);
+        add(new THREE.Mesh(wg, dark), 0, 0.14, 0.3).rotation.z = Math.PI / 2;
+        add(new THREE.Mesh(wg, dark), 0, 0.14, -0.3).rotation.z = Math.PI / 2;
+        add(new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), gold), 0, 0.44, 0.35);
+        break;
+      }
+      case 1: { // Sports Car
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.18, 0.92), mat), 0, 0.22, 0);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.17, 0.44), mat), 0, 0.39, -0.04);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.04, 0.12), dark), 0, 0.38, -0.4);
         const wg = new THREE.CylinderGeometry(0.11, 0.11, 0.08, 14);
-        for (const [x, z] of [[-0.28, 0.28], [0.28, 0.28], [-0.28, -0.28], [0.28, -0.28]]) {
+        for (const [x, z] of [[-0.29, 0.28], [0.29, 0.28], [-0.29, -0.28], [0.29, -0.28]]) {
           add(new THREE.Mesh(wg, dark), x, 0.11, z).rotation.z = Math.PI / 2;
         }
         break;
       }
-      case 1: { // 礼帽 — 毡布 + 深色帽箍
-        add(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 24), mat), 0, 0.06, 0);
-        add(new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.45, 24), mat), 0, 0.3, 0);
-        add(new THREE.Mesh(new THREE.CylinderGeometry(0.285, 0.285, 0.1, 24), dark), 0, 0.14, 0);
+      case 2: { // Conical Hat (Nón Lá)
+        const straw = new THREE.MeshStandardMaterial({ color: 0xe6c88a, roughness: 0.75, metalness: 0.05 });
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.16, 18), mat), 0, 0.12, 0);
+        add(new THREE.Mesh(new THREE.ConeGeometry(0.48, 0.46, 24), straw), 0, 0.42, 0);
+        add(new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.03, 8, 24), mat), 0, 0.2, 0).rotation.x = Math.PI / 2;
+        add(new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), gold), 0, 0.66, 0);
         break;
       }
-      case 2: { // 小狗 — 注塑塑料
-        add(new THREE.Mesh(new THREE.SphereGeometry(0.26, 18, 14), mat), 0, 0.28, 0).scale.set(1, 0.85, 1.25);
-        add(new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 12), mat), 0, 0.48, 0.26);
-        const earG = new THREE.ConeGeometry(0.07, 0.18, 8);
-        add(new THREE.Mesh(earG, mat), -0.1, 0.64, 0.24);
-        add(new THREE.Mesh(earG, mat), 0.1, 0.64, 0.24);
-        add(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.22, 8), mat), 0, 0.42, -0.32).rotation.x = -0.8;
+      case 3: { // Dragon Boat
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.88), mat), 0, 0.14, 0);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.2, 0.34), white), 0, 0.3, -0.04);
+        add(new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.32, 8), gold), 0, 0.34, 0.46).rotation.x = 0.55;
+        add(new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.26, 8), gold), 0, 0.32, -0.46).rotation.x = -0.55;
         break;
       }
-      case 3: { // 帆船 — 木质船体 + 白帆
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.85), mat), 0, 0.12, 0);
-        add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.7, 8), dark), 0, 0.5, 0);
-        add(new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.5, 3), white), 0.02, 0.55, 0).rotation.y = Math.PI / 6;
+      case 4: { // Bullet Train
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, 0.72), white), 0, 0.24, -0.08);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.08, 0.73), mat), 0, 0.2, -0.08);
+        add(new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.36, 12), white), 0, 0.22, 0.42).rotation.x = Math.PI / 2;
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.09, 0.16), dark), 0, 0.33, 0.24);
         break;
       }
-      case 4: { // 火箭 — 面板筒身 + 金属翼 + 尾焰
-        add(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.55, 16), white), 0, 0.4, 0);
-        add(new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.3, 16), mat), 0, 0.82, 0);
-        const finG = new THREE.BoxGeometry(0.05, 0.25, 0.18);
-        for (const a of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
-          const fin = add(new THREE.Mesh(finG, mat), Math.sin(a) * 0.18, 0.18, Math.cos(a) * 0.18);
-          fin.rotation.y = a;
-        }
-        add(new THREE.Mesh(
-          new THREE.ConeGeometry(0.1, 0.25, 12),
-          new THREE.MeshStandardMaterial({ color: 0xffa500, emissive: 0xff6600, emissiveIntensity: 0.8, roughness: 0.4 })
-        ), 0, 0.05, 0).rotation.x = Math.PI;
+      case 5: { // Jet Plane
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.86, 12), white), 0, 0.36, 0).rotation.x = Math.PI / 2;
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.04, 0.24), mat), 0, 0.34, 0.02);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.14), mat), 0, 0.38, -0.34);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.18), mat), 0, 0.48, -0.34);
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 0.24, 8), dark), 0, 0.16, 0);
         break;
       }
-      case 5: { // 机器人 — 科技面板 + 金属底盘 + 霓虹眼
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.35, 0.3), mat), 0, 0.3, 0);
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.24, 0.26), mat), 0, 0.62, 0);
+      case 6: { // AI Robot
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.35, 0.3), mat), 0, 0.32, 0);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.24, 0.26), mat), 0, 0.64, 0);
         const eyeG = new THREE.SphereGeometry(0.045, 8, 8);
         const eyeMat = new THREE.MeshStandardMaterial({ color: 0x00ffff, emissive: 0x00ffff, emissiveIntensity: 1, roughness: 0.2 });
-        add(new THREE.Mesh(eyeG, eyeMat), -0.08, 0.64, 0.14);
-        add(new THREE.Mesh(eyeG, eyeMat), 0.08, 0.64, 0.14);
-        add(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 6), dark), 0, 0.82, 0);
-        add(new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), mat), 0, 0.92, 0);
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.32), dark), 0, 0.08, 0);
+        add(new THREE.Mesh(eyeG, eyeMat), -0.08, 0.66, 0.14);
+        add(new THREE.Mesh(eyeG, eyeMat), 0.08, 0.66, 0.14);
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 6), dark), 0, 0.84, 0);
+        add(new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), gold), 0, 0.94, 0);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.32), dark), 0, 0.1, 0);
+        break;
+      }
+      case 7:
+      default: { // Shiba Pup
+        add(new THREE.Mesh(new THREE.SphereGeometry(0.25, 18, 14), mat), 0, 0.28, 0).scale.set(1, 0.85, 1.25);
+        add(new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 12), mat), 0, 0.49, 0.25);
+        add(new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), white), 0, 0.45, 0.39);
+        const earG = new THREE.ConeGeometry(0.07, 0.18, 8);
+        add(new THREE.Mesh(earG, mat), -0.1, 0.66, 0.23);
+        add(new THREE.Mesh(earG, mat), 0.1, 0.66, 0.23);
+        add(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.22, 8), mat), 0, 0.44, -0.32).rotation.x = -0.8;
         break;
       }
     }
+
     const tile = ((tileIndex % 40) + 40) % 40;
     g.position.copy(tokenSlot(tile, playerId, this.playerCount));
     g.scale.setScalar(tokenScale(this.playerCount));
     g.userData.tileIndex = tile;
     this.scene.add(g);
     this.tokens[playerId] = g;
+
+    // Async optional GLB swap (silently keeps procedural silhouette if missing)
+    loadNormalizedGLB(`/models/tokens/token_${kind}.glb`, { targetHeight: 0.92 }).then((glb) => {
+      if (!glb || this.tokens[playerId] !== g) return;
+      g.remove(bodyGroup);
+      disposeGroup(bodyGroup);
+      glb.position.y = 0.06;
+      g.add(glb);
+    });
+
     return g;
   }
 
@@ -1223,10 +1723,21 @@ export class World {
 
   /**
    * 掷骰动画 + 特写镜头；d2=0 表示遥控骰子（只摇一颗，镜头更近更久）
-   * 时间线：推进特写 → 骰子翻滚停稳 → 特写停留 holdSec → 拉回
-   * 自由视角 / 通天观战：只播骰子，不抢镜头
+   * 支持 animateDice(d1, d2, { duration, holdSec, focusCamera }) 与旧签名 animateDice(d1, d2, duration, holdSec)
    */
-  animateDice(d1, d2, duration = 1.2, holdSec = 1.0) {
+  animateDice(d1, d2, durationOrOpts = 1.2, holdSecArg = 1.0) {
+    let duration = 1.2;
+    let holdSec = 1.0;
+    let focusCamera = true;
+    if (typeof durationOrOpts === 'object' && durationOrOpts !== null) {
+      duration = durationOrOpts.duration ?? 1.2;
+      holdSec = durationOrOpts.holdSec ?? 1.0;
+      focusCamera = durationOrOpts.focusCamera ?? true;
+    } else {
+      if (typeof durationOrOpts === 'number') duration = durationOrOpts;
+      if (typeof holdSecArg === 'number') holdSec = holdSecArg;
+    }
+
     soundManager.play('dice');
     const single = d2 === 0;
     // 遥控骰子：更慢翻滚 + 更长定格，方便看清点数
@@ -1245,8 +1756,8 @@ export class World {
     const pullSec = single ? 0.5 : 0.35;
     const totalSec = duration + holdSec + pullSec;
 
-    // 仅跟随模式做特写
-    const camFx = this._allowCinematicCam();
+    // 仅跟随模式且允许聚焦时做特写（多人联机其他玩家掷骰传 focusCamera: false 不抢镜）
+    const camFx = focusCamera && this._allowCinematicCam();
     const camFrom = this.camera.position.clone();
     const tgtFrom = this.controls.target.clone();
     const diceFocus = new THREE.Vector3(0, 0.55, 0);
@@ -1402,40 +1913,57 @@ export class World {
           <div class="jn-paper">
             <img class="jn-bg" alt="" draggable="false" />
             <div class="jn-content">
-              <div class="jn-org">商业帝国市场监督管理局</div>
-              <div class="jn-title">监 管 调 查 通 知 书</div>
+              <div class="jn-org" data-i18n="jail.org">${L('CỤC QUẢN LÝ THỊ TRƯỜNG CỜ TỶ PHÚ', 'TYCOON MARKET REGULATORY AUTHORITY')}</div>
+              <div class="jn-title" data-i18n="jail.title">${L('THÔNG BÁO ĐIỀU TRA GIÁM SÁT', 'REGULATORY INVESTIGATION NOTICE')}</div>
               <div class="jn-no"></div>
-              <div class="jn-to"><span class="jn-name">当事人</span>：</div>
+              <div class="jn-to"><span class="jn-name" data-i18n="jail.subject">${L('Đương sự', 'Subject')}</span>:</div>
               <div class="jn-text"></div>
               <div class="jn-sign">
-                <div class="jn-agency">商业帝国市场监督管理局</div>
+                <div class="jn-agency" data-i18n="jail.org">${L('CỤC QUẢN LÝ THỊ TRƯỜNG CỜ TỶ PHÚ', 'TYCOON MARKET REGULATORY AUTHORITY')}</div>
                 <div class="jn-date"></div>
               </div>
             </div>
-            <div class="jn-stamp">约谈中</div>
+            <div class="jn-stamp" data-i18n="jail.stamp">${L('ĐANG TẠM GIỮ', 'UNDER REVIEW')}</div>
           </div>
         </div>`;
       document.body.appendChild(el);
     }
-    const name = (playerName || `玩家${playerId + 1}`).trim() || '当事人';
+    const name = (playerName || L(`Người chơi ${playerId + 1}`, `Player ${playerId + 1}`)).trim() || L('Đương sự', 'Subject');
     const now = new Date();
     const y = now.getFullYear();
     const m = now.getMonth() + 1;
     const d = now.getDate();
     const caseNo = String(1000 + ((playerId * 37 + y + m * 13 + d) % 9000));
+    const orgEl = el.querySelector('.jn-org');
+    const titleEl = el.querySelector('.jn-title');
+    const agencyEl = el.querySelector('.jn-agency');
+    const stampEl = el.querySelector('.jn-stamp');
     const noEl = el.querySelector('.jn-no');
     const nameEl = el.querySelector('.jn-name');
     const textEl = el.querySelector('.jn-text');
     const dateEl = el.querySelector('.jn-date');
-    if (noEl) noEl.textContent = `监调字〔${y}〕第 ${caseNo} 号`;
+    if (orgEl) orgEl.textContent = L('CỤC QUẢN LÝ THỊ TRƯỜNG CỜ TỶ PHÚ', 'TYCOON MARKET REGULATORY AUTHORITY');
+    if (titleEl) titleEl.textContent = L('THÔNG BÁO ĐIỀU TRA GIÁM SÁT', 'REGULATORY INVESTIGATION NOTICE');
+    if (agencyEl) agencyEl.textContent = L('CỤC QUẢN LÝ THỊ TRƯỜNG CỜ TỶ PHÚ', 'TYCOON MARKET REGULATORY AUTHORITY');
+    if (stampEl) stampEl.textContent = L('ĐANG TẠM GIỮ', 'UNDER REVIEW');
+    if (noEl) noEl.textContent = L(`Số: ${caseNo}/${y}/QĐ-QLTT`, `Case No. REG-${y}-${caseNo}`);
     if (nameEl) nameEl.textContent = name;
     if (textEl) {
-      textEl.innerHTML =
-        `经查，你方在商业帝国棋盘内涉嫌违规经营、恶意圈地及扰乱市场秩序。` +
-        `现依法对你实施<strong>监管约谈</strong>，并暂扣至<strong>监管局</strong>接受调查。` +
-        `约谈期间不得擅自离场，违者将加重处罚。特此通知。`;
+      textEl.innerHTML = L(
+        `Qua kiểm tra, đương sự có dấu hiệu vi phạm quy định thị trường, đầu cơ thâu tóm và gây rối loạn trật tự cạnh tranh trên bàn cờ Cờ Tỷ Phú. ` +
+        `Nay áp dụng biện pháp <strong>điều tra giám sát</strong> và tạm giữ tại <strong>Cục Giám Sát</strong>. ` +
+        `Trong thời gian làm việc không được tự ý rời đi. Trân trọng thông báo.`,
+        `Following an inquiry, you are suspected of market manipulation, aggressive land hoarding, and disrupting fair competition. ` +
+        `You are hereby placed under <strong>regulatory investigation</strong> and held at the <strong>Regulator</strong>. ` +
+        `Unauthorized departure is prohibited. Notice served.`
+      );
     }
-    if (dateEl) dateEl.textContent = `${y} 年 ${m} 月 ${d} 日`;
+    if (dateEl) {
+      dateEl.textContent = L(
+        `Ngày ${d} tháng ${m} năm ${y}`,
+        `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+      );
+    }
 
     const paper = el.querySelector('.jn-paper');
     const img = el.querySelector('.jn-bg');
@@ -1508,7 +2036,7 @@ export class World {
   playJailFx(playerId, duration = 4.0, opts = {}) {
     const token = this.tokens[playerId];
     const jailPos = tilePosition(JAIL_INDEX);
-    const playerName = opts.playerName || `玩家${playerId + 1}`;
+    const playerName = opts.playerName || L(`Người chơi ${playerId + 1}`, `Player ${playerId + 1}`);
     // 红头文件至少完整展示 noticeSec 秒（默认 3s）
     const noticeSec = Math.max(3, Number(opts.noticeSec) || 3);
     duration = Math.max(duration, noticeSec + 0.8);
@@ -1576,7 +2104,7 @@ export class World {
     // 「约谈中」标签
     const badge = document.createElement('div');
     badge.className = 'jail-fx-badge';
-    badge.innerHTML = `<span class="jfx-icon">⚖️</span><span class="jfx-text">监管约谈中</span>`;
+    badge.innerHTML = `<span class="jfx-icon">⚖️</span><span class="jfx-text">${L('Đang bị giám sát', 'Under Review')}</span>`;
     const badgeObj = new CSS2DObject(badge);
     badgeObj.position.set(0, 2.4, 0);
     fx.add(badgeObj);
@@ -1613,7 +2141,10 @@ export class World {
       this._manualUntil = performance.now() + duration * 1000 + 500;
     }
 
-    this.spawnWorldDanmaku?.(`⚖️ ${playerName} 被监管调查，押送监管局！`, 'bad');
+    this.spawnWorldDanmaku?.(
+      L(`⚖️ ${playerName} bị điều tra giám sát, đưa vào Cục Giám Sát!`, `⚖️ ${playerName} is under regulatory investigation and sent to Custody!`),
+      'bad',
+    );
 
     const start = performance.now();
     // 红头文件固定展示 noticeSec 秒后再收起
@@ -1764,7 +2295,7 @@ export class World {
   }
 
   /**
-   * 建筑等级 0~5：按地块行业使用对应立面贴图 + 造型；5 = 行业地标
+   * 建筑等级 0~5：按地块行业/区域使用对应立面贴图 + 造型；5 = 定制地标（支持 GLB 覆盖）
    * @param {number} tileIdx
    * @param {number} n
    */
@@ -1772,18 +2303,37 @@ export class World {
     const old = this.houseGroups[tileIdx];
     if (old) { this.scene.remove(old); disposeGroup(old); this.houseGroups[tileIdx] = null; }
     if (n <= 0) return;
-    const t = TILES[tileIdx];
+    const t = this._tiles?.[tileIdx] || TILES[tileIdx];
     const pos = tilePosition(tileIdx);
     const { dir } = tileFrame(tileIdx);
     const cx = pos.x + dir.x * 0.32;
     const cz = pos.z + dir.z * 0.32;
     const industry = t.type === 'property' ? t.color : null;
     const level = Math.min(5, Math.max(1, n | 0));
-    const g = buildIndustryHouse(industry, level, cx, cz);
+    const g = buildIndustryHouse(industry, level, cx, cz, {
+      groups: this._groups,
+      landmarkKind: t.landmarkKind || null,
+    });
     // 略朝向棋盘外侧，层次更清晰
     g.rotation.y = Math.atan2(dir.x, dir.z) * 0.15;
     this.scene.add(g);
     this.houseGroups[tileIdx] = g;
+
+    // Optional GLB landmark override for map-specific tiles
+    if (level >= 5 || t.landmarkKind) {
+      const mapId = this._mapId || 'classic-biz';
+      const targetHeight = level >= 5 ? 2.2 : 1.15;
+      loadNormalizedGLB(`/models/maps/${mapId}/tile_${tileIdx}.glb`, { targetHeight }).then((glb) => {
+        if (!glb || this.houseGroups[tileIdx] !== g) return;
+        const oldChildren = [...g.children];
+        for (const ch of oldChildren) {
+          g.remove(ch);
+          disposeGroup(ch);
+        }
+        glb.position.set(cx, TILE_H, cz);
+        g.add(glb);
+      });
+    }
   }
 
   // ---------- 公司总部（幕墙贴图 + 行业招牌 + 底座；大人数自动缩小） ----------
@@ -1794,7 +2344,7 @@ export class World {
     const crowd = this.playerCount > 12;
     const color = PLAYER_COLORS[playerId % PLAYER_COLORS.length];
     const css = PLAYER_COLORS_CSS[playerId % PLAYER_COLORS.length];
-    const ind = INDUSTRIES[company.industry] || { icon: '🏢', name: '公司', hex: color, css };
+    const ind = resolveGroup(company.industry, this._groups) || { icon: '🏢', name: L('Công ty', 'Company'), hex: color, css };
     const g = new THREE.Group();
     const angle = (playerId / this.playerCount) * Math.PI * 2 + Math.PI / 6;
     const r = crowd ? 6.3 : 4.8;
@@ -1820,6 +2370,7 @@ export class World {
     // 主体：行业立面贴图（与地块建筑同套材质）
     const bodyMat = towerMat(6 + company.level * 2, 0.55, company.industry, {
       landmark: company.level >= 4,
+      groups: this._groups,
     });
     // 略染玩家色，但保持贴图可见（用偏白 tint）
     bodyMat.color = new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.55);
@@ -1890,11 +2441,11 @@ export class World {
     nctx.roundRect(0, 0, 256, 72, 16);
     nctx.fill();
     nctx.fillStyle = '#fff';
-    nctx.font = `bold ${crowd ? 40 : 30}px "Microsoft YaHei", sans-serif`;
+    nctx.font = `700 ${crowd ? 38 : 28}px ${CANVAS_FONT}`;
     nctx.textAlign = 'center';
     nctx.textBaseline = 'middle';
     const tag = company.ipo ? 'IPO·' : '';
-    nctx.fillText(crowd ? `${tag}Lv${company.level}` : `${playerName}·${tag}Lv${company.level}`, 128, 38);
+    nctx.fillText(crowd ? `${tag}Lv${company.level}` : `${playerName}·${tag}Lv${company.level}`, 128, 38, 240);
     const ntex = new THREE.CanvasTexture(nc);
     ntex.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: ntex, transparent: true }));
@@ -1902,6 +2453,7 @@ export class World {
     sprite.position.set(x, 0.2 + h + (crowd ? 0.55 : 0.95), z);
     g.add(sprite);
 
+    g.userData.hqMeta = { playerId, company, playerName, css, crowd, logoMesh: logo };
     this.scene.add(g);
     this.hqs[playerId] = g;
   }
@@ -1925,8 +2477,8 @@ export class World {
     ctx.fillText(ind.icon || '🏢', 128, 70);
     // 行业名
     ctx.fillStyle = '#e8f0ff';
-    ctx.font = `bold ${crowd ? 18 : 22}px "Microsoft YaHei", sans-serif`;
-    ctx.fillText(ind.name || '公司', 128, 118);
+    ctx.font = `700 ${crowd ? 18 : 20}px ${CANVAS_FONT}`;
+    ctx.fillText(ind.name || L('Công ty', 'Company'), 128, 118, 236);
     // 金边
     ctx.strokeStyle = company.ipo ? '#f0c75e' : 'rgba(180,200,230,0.5)';
     ctx.lineWidth = company.ipo ? 6 : 3;
@@ -2072,7 +2624,10 @@ export class World {
       try {
         canvas.requestPointerLock?.();
       } catch { /* */ }
-      this._flashCamHint('🖱️ 方向控制：移动鼠标转向 · WASD 移动 · Esc 退出');
+      this._flashCamHint(L(
+        '🖱️ Điều khiển góc nhìn: Di chuyển chuột xoay · WASD di chuyển · Esc thoát',
+        '🖱️ Free-look: Move mouse to turn · WASD to move · Esc to exit',
+      ));
     } else {
       this._lookMode = false;
       this.controls.enabled = true;
@@ -2081,7 +2636,10 @@ export class World {
       if (document.pointerLockElement === canvas) {
         try { document.exitPointerLock?.(); } catch { /* */ }
       }
-      this._flashCamHint('已退出方向控制 · 拖拽旋转 / WASD 平移');
+      this._flashCamHint(L(
+        'Đã thoát góc nhìn tự do · Kéo chuột xoay / WASD di chuyển',
+        'Exited free-look · Drag to orbit / WASD to pan',
+      ));
     }
   }
 

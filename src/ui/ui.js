@@ -1,4 +1,4 @@
-// DOM UI：开始界面、HUD、行业条、银行/交易/公司/设置面板、聊天、道具栏、弹窗
+// DOM UI: Start screen, HUD, industry bar, bank/invest/company/settings panels, chat, items, modals
 import {
   TILES, INDUSTRIES, INDUSTRY_STATES, ITEMS, PLAYABLE_ITEMS, JAIL_FINE,
   COMPANY_FOUND_COST, COMPANY_MAX_LEVEL, companyUpgradeCost,
@@ -7,15 +7,21 @@ import {
   formatMoney, ttc, CURRENCY_SYMBOL, CURRENCY_NAME, GO_SALARY, RAILROAD_RENTS,
   ITEM_MARKET_BASE, STAMINA_DICE, STAMINA_MAX,
 } from '../data/tiles.js';
-import { PLAYER_COLORS_CSS, MAX_PLAYERS } from '../three/world.js';
+import { PLAYER_COLORS_CSS, MAX_PLAYERS, TOKEN_NAMES } from '../three/world.js';
+import { listMaps, getMap, DEFAULT_MAP_ID, GAME_MODES } from '../maps/registry.js';
+import { setActiveCurrency } from '../data/currency.js';
+import { L, getLang } from '../i18n/index.js';
 
 const $ = (s) => document.querySelector(s);
 const ownable = (t) => ['property', 'railroad', 'utility'].includes(t.type);
+const gameTiles = (game) => game?.tiles || TILES;
+const gameGroups = (game) => game?.groups || INDUSTRIES;
 
 export class UI {
   constructor() {
     this.el = {
       players: $('#players'), actions: $('#actions'), turnInfo: $('#turn-info'),
+      roundTimer: $('#round-timer-badge'),
       rentMeter: $('#rent-meter'), rentMeterText: $('#rent-meter-text'),
       btnRoll: $('#btn-roll'), btnBuild: $('#btn-build'), btnEnd: $('#btn-end'),
       btnBank: $('#btn-bank'), btnTrade: $('#btn-trade'), btnCompany: $('#btn-company'),
@@ -61,14 +67,23 @@ export class UI {
       const rent = calcLivingRentAmount(sec, zoneHint);
       const freeLeft = Math.max(0, LIVING_RENT_FREE_SEC - sec);
       if (waived) {
-        text.textContent = `思考 ${sec.toFixed(1)}s · 有房产 · 房租豁免`;
+        text.textContent = L(
+          `Suy nghĩ ${sec.toFixed(1)}s · Có BĐS · Miễn tiền thuê`,
+          `Thinking ${sec.toFixed(1)}s · Owns Property · Rent Waived`,
+        );
         meter.classList.remove('warn', 'hot');
       } else if (freeLeft > 0) {
-        text.textContent = `思考 ${sec.toFixed(1)}s · 免费剩余 ${freeLeft.toFixed(1)}s · 预估 Ŧ0`;
+        text.textContent = L(
+          `Suy nghĩ ${sec.toFixed(1)}s · Miễn phí còn ${freeLeft.toFixed(1)}s · Dự tính ${formatMoney(0)}`,
+          `Thinking ${sec.toFixed(1)}s · Free ${freeLeft.toFixed(1)}s left · Est. ${formatMoney(0)}`,
+        );
         meter.classList.remove('warn', 'hot');
       } else {
         const cap = rent >= LIVING_RENT_MAX;
-        text.textContent = `思考 ${sec.toFixed(1)}s · 预估房租 ${formatMoney(rent)}${cap ? '（上限）' : ''} · 上限 ${formatMoney(LIVING_RENT_MAX)}`;
+        text.textContent = L(
+          `Suy nghĩ ${sec.toFixed(1)}s · Dự tính thuê ${formatMoney(rent)}${cap ? ' (Tối đa)' : ''} · Trần ${formatMoney(LIVING_RENT_MAX)}`,
+          `Thinking ${sec.toFixed(1)}s · Est. rent ${formatMoney(rent)}${cap ? ' (Max)' : ''} · Cap ${formatMoney(LIVING_RENT_MAX)}`,
+        );
         meter.classList.toggle('warn', rent > 0 && !cap);
         meter.classList.toggle('hot', cap);
       }
@@ -98,10 +113,20 @@ export class UI {
     this.onChatSend?.(text);
   }
 
-  // ---------- 开始界面 ----------
+  // ---------- Start Screen ----------
   showStart() {
     return new Promise((resolve) => {
-      // 存在存档时展示"继续对局"
+      // Auto-enter online flow when opened via invite link (?room=XXXX)
+      try {
+        const roomParam = new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
+        if (roomParam && /^[A-Z0-9]{4}$/.test(roomParam)) {
+          this.el.startScreen.classList.add('hidden');
+          resolve({ online: true });
+          return;
+        }
+      } catch { /* */ }
+
+      // Show "Continue" when save exists
       let saveInfo = null;
       try {
         const raw = localStorage.getItem('df_save_v1');
@@ -112,85 +137,231 @@ export class UI {
         }
       } catch {}
       const continueWrap = $('#continue-game');
+      const renderSaveInfo = () => {
+        if (saveInfo && continueWrap) {
+          continueWrap.classList.remove('hidden');
+          const loc = getLang() === 'en' ? 'en-US' : 'vi-VN';
+          const dt = new Date(saveInfo.at).toLocaleString(loc, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+          $('#continue-info').textContent = L(
+            `${saveInfo.total} người · Còn sống ${saveInfo.alive} · Lượt ${saveInfo.turn} · ${dt}`,
+            `${saveInfo.total} players · ${saveInfo.alive} alive · Turn ${saveInfo.turn} · ${dt}`,
+          );
+        }
+      };
       if (saveInfo && continueWrap) {
-        continueWrap.classList.remove('hidden');
-        $('#continue-info').textContent =
-          `${saveInfo.total} 人局 · 存活 ${saveInfo.alive} 人 · 第 ${saveInfo.turn} 回合 · ${new Date(saveInfo.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+        renderSaveInfo();
         $('#btn-continue').onclick = () => {
+          this._refreshStart = null;
           this.el.startScreen.classList.add('hidden');
           resolve({ continue: true });
         };
         $('#btn-delete-save').onclick = () => {
           localStorage.removeItem('df_save_v1');
+          saveInfo = null;
           continueWrap.classList.add('hidden');
         };
       }
 
-      let count = 3;
-      const defaults = Array.from({ length: MAX_PLAYERS }, (_, i) => `玩家${i + 1}`);
+      let count = 4;
+      let selectedMapId = DEFAULT_MAP_ID;
+      let selectedMode = 'party';
+      setActiveCurrency(getMap(selectedMapId)?.currency);
+      const defaultNameFor = (i) => L(`Người chơi ${i + 1}`, `Player ${i + 1}`);
+      const isAutoDefault = (v, i) => !v || v === `Người chơi ${i + 1}` || v === `Player ${i + 1}` || v === `玩家${i + 1}`;
+      const defaults = Array.from({ length: MAX_PLAYERS }, (_, i) => defaultNameFor(i));
       const aiFlags = Array.from({ length: MAX_PLAYERS }, (_, i) => i !== 0);
       const snapshot = () => {
         this.el.playerSetup.querySelectorAll('input').forEach((inp, i) => { defaults[i] = inp.value; });
         this.el.playerSetup.querySelectorAll('select').forEach((s, i) => { aiFlags[i] = s.value === 'ai'; });
       };
-      // 快捷人数档位
+
+      const renderMapPicker = () => {
+        const mp = $('#map-picker');
+        if (!mp) return;
+        const maps = listMaps();
+        mp.innerHTML = maps.map((m) => `
+          <button type="button" class="map-card${m.id === selectedMapId ? ' active' : ''}" data-map-id="${m.id}">
+            <span class="map-card-flag">${m.flag || '🗺️'}</span>
+            <span class="map-card-meta">
+              <div class="map-card-name">${m.name}</div>
+              <div class="map-card-desc">${m.desc || ''}</div>
+            </span>
+          </button>`).join('');
+        mp.querySelectorAll('[data-map-id]').forEach((b) => {
+          b.onclick = () => {
+            selectedMapId = b.dataset.mapId;
+            setActiveCurrency(getMap(selectedMapId)?.currency);
+            renderMapPicker();
+          };
+        });
+      };
+
+      const renderModePicker = () => {
+        const md = $('#mode-picker');
+        if (!md) return;
+        const modes = [
+          {
+            id: 'party',
+            icon: '🎉',
+            title: L('Party Mode — Chơi nhanh', 'Party Mode — Quick Fun'),
+            sub: L('Đấu giá đất · Không chứng khoán/thể lực · 45s/lượt', 'Auctions · No stocks/stamina · 45s/turn'),
+          },
+          {
+            id: 'tycoon',
+            icon: '💼',
+            title: L('Tycoon Mode — Nâng cao', 'Tycoon Mode — Full Economy'),
+            sub: L('Chứng khoán IPO · Công ty · Thể lực · 60s/lượt', 'IPO Stocks · Companies · Stamina · 60s/turn'),
+          },
+        ];
+        md.innerHTML = modes.map((m) => `
+          <button type="button" class="mode-card${m.id === selectedMode ? ' active' : ''}" data-mode-id="${m.id}">
+            <div class="mode-card-title">${m.icon} ${m.title}</div>
+            <div class="mode-card-sub">${m.sub}</div>
+          </button>`).join('');
+        md.querySelectorAll('[data-mode-id]').forEach((b) => {
+          b.onclick = () => {
+            selectedMode = b.dataset.modeId;
+            renderModePicker();
+          };
+        });
+      };
+
+      // Quick player count chips: 2-8 primary, plus 12/16 optional (+/- supports up to MAX_PLAYERS)
+      const PRIMARY_COUNTS = [2, 3, 4, 6, 8];
+      const EXTRA_COUNTS = [12, 16];
       const qc = $('#quick-count');
-      if (qc) {
-        for (const n of [2, 3, 4, 6, 8, 12, 16, 24, 34]) {
+      const renderQuickChips = () => {
+        if (!qc) return;
+        qc.innerHTML = '';
+        for (const n of [...PRIMARY_COUNTS, ...EXTRA_COUNTS]) {
           const b = document.createElement('button');
-          b.className = 'qc-chip';
-          b.textContent = `${n}人`;
+          b.type = 'button';
+          const isPrimary = PRIMARY_COUNTS.includes(n);
+          b.className = `qc-chip${isPrimary ? ' qc-primary' : ' qc-extra'}${count === n ? ' active' : ''}`;
+          b.textContent = L(`${n} người`, `${n}P`);
+          if (!isPrimary) b.style.opacity = count === n ? '1' : '0.72';
+          if (count === n) {
+            b.style.borderColor = 'var(--gold)';
+            b.style.color = 'var(--gold)';
+          }
           b.onclick = () => { snapshot(); count = n; render(); };
           qc.appendChild(b);
         }
-      }
-      const render = () => {
-        this.el.countLabel.textContent = `${count} 名玩家`;
+      };
+
+      const render = (syncDefaultNames = false) => {
+        renderSaveInfo();
+        renderMapPicker();
+        renderModePicker();
+        renderQuickChips();
+        this.el.countLabel.textContent = L(`${count} người chơi`, `${count} Players`);
         this.el.countLabel.style.color = count > 8 ? 'var(--gold)' : '';
         this.el.playerSetup.innerHTML = '';
+        const tokenIcons = ['🛵', '🏎️', '👒', '🐉', '🚄', '✈️', '🤖', '🐕'];
         for (let i = 0; i < count; i++) {
+          if (syncDefaultNames && isAutoDefault(defaults[i], i)) {
+            defaults[i] = defaultNameFor(i);
+          }
+          const tName = i < 8 ? (TOKEN_NAMES[i] || '') : '';
+          const tBadge = i < 8 && tName
+            ? `<span class="setup-token-badge" title="${tName}">${tokenIcons[i] || '🎲'} ${tName}</span>`
+            : '';
           const row = document.createElement('div');
           row.className = 'setup-player';
           row.innerHTML = `
             <span class="dot" style="background:${PLAYER_COLORS_CSS[i]}"></span>
-            <input maxlength="6" value="${defaults[i]}" data-i="${i}" />
+            <input maxlength="12" value="${defaults[i]}" data-i="${i}" />
+            ${tBadge}
             <select data-i="${i}">
-              <option value="human" ${aiFlags[i] ? '' : 'selected'}>🧑 人类</option>
+              <option value="human" ${aiFlags[i] ? '' : 'selected'}>🧑 ${L('Người', 'Human')}</option>
               <option value="ai" ${aiFlags[i] ? 'selected' : ''}>🤖 AI</option>
             </select>`;
           this.el.playerSetup.appendChild(row);
         }
       };
+      this._refreshStart = () => {
+        if (this.el.startScreen?.classList.contains('hidden')) return;
+        snapshot();
+        render(true);
+      };
       render();
       $('#btn-add-player').onclick = () => { if (count < MAX_PLAYERS) { snapshot(); count++; render(); } };
       $('#btn-remove-player').onclick = () => { if (count > 2) { snapshot(); count--; render(); } };
       $('#btn-start').onclick = () => {
-        // 只读本面板行内控件，避免误选到其它 select
         const rows = [...this.el.playerSetup.querySelectorAll('.setup-player')];
         const names = rows.map((row, i) => {
           const inp = row.querySelector('input');
-          return (inp?.value || '').trim() || defaults[i];
+          return (inp?.value || '').trim() || defaultNameFor(i);
         });
         const ais = rows.map((row) => row.querySelector('select')?.value === 'ai');
-        // 允许首位为 AI；全 AI 时为自动对局（观战），不再静默把 0 号改回人类
         if (ais.every((a) => a)) {
-          this.toast?.('全员 AI · 自动对局观战', 2000);
+          this.toast?.(L('Toàn bộ AI · Chế độ tự động xem trận đấu', 'All AI · Auto-spectate match'), 2000);
         }
+        this._refreshStart = null;
         this.el.startScreen.classList.add('hidden');
-        resolve({ configs: names.map((name, i) => ({ name, isAI: !!ais[i] })) });
+        resolve({
+          configs: names.map((name, i) => ({ name, isAI: !!ais[i] })),
+          mapId: selectedMapId,
+          mode: selectedMode,
+        });
       };
       const onlineBtn = $('#btn-online');
       if (onlineBtn) onlineBtn.onclick = () => {
+        this._refreshStart = null;
         this.el.startScreen.classList.add('hidden');
         resolve({ online: true });
       };
     });
   }
 
+  refreshLanguage() {
+    this._refreshStart?.();
+    if (this._lastPlayersArgs) {
+      this.renderPlayers(this._lastPlayersArgs.game, this._lastPlayersArgs.activeIdx);
+    }
+    if (this._lastIndustriesGame) {
+      this.renderIndustries(this._lastIndustriesGame);
+    }
+    this._paintGameClock?.();
+    if (this._cameraMode) {
+      this.setCameraLabel(this._cameraMode);
+    }
+    this._stockUi?.refresh?.();
+    this._investUi?.refresh?.();
+  }
+
   enterGame() {
     for (const k of ['players', 'actions', 'logWrap', 'chatWrap', 'chatDanmaku', 'industries', 'gameClock', 'rightPanel']) {
       this.el[k]?.classList.remove('hidden');
     }
+  }
+
+  /** Toggle HUD elements based on GameMode (Party Mode hides Tycoon-only systems) */
+  applyGameMode(mode) {
+    const isParty = mode && mode.enableStocks === false;
+    const toggle = (el, hide) => { if (el) el.classList.toggle('hidden', !!hide); };
+    toggle(this.el.btnStock, isParty);
+    toggle(this.el.btnCompany, isParty);
+    toggle(this.el.btnTrade, isParty);
+    toggle(this.el.btnMarket, isParty);
+    toggle(this.el.industries, isParty);
+    toggle(this.el.gameClock, isParty);
+    if (isParty) this.stopRentMeter();
+  }
+
+  /** Show or hide the live round countdown badge */
+  setRoundTimer(sec) {
+    const el = this.el.roundTimer || document.getElementById('round-timer-badge');
+    if (!el) return;
+    if (sec == null || sec < 0) {
+      el.classList.add('hidden');
+      el.classList.remove('urgent');
+      return;
+    }
+    const s = Math.max(0, Math.ceil(sec));
+    el.textContent = `⏱️ ${s}s`;
+    el.classList.remove('hidden');
+    el.classList.toggle('urgent', s <= 10);
   }
 
   // ---------- HUD ----------
@@ -200,10 +371,10 @@ export class UI {
    * @param {number} [activeIdx=-1]
    */
   renderPlayers(game, activeIdx = -1, deltas = {}) {
+    this._lastPlayersArgs = { game, activeIdx };
     const wrap = this.el.players;
     wrap.classList.toggle('compact', game.players.length > 8);
     wrap.classList.add('rank-board');
-    // 保留已展开状态
     const expanded = new Set(
       [...wrap.querySelectorAll('.player-card.expanded')].map((el) => el.dataset.pid),
     );
@@ -212,8 +383,8 @@ export class UI {
     const head = document.createElement('div');
     head.className = 'rank-board-head';
     head.innerHTML = `
-      <div class="rank-board-title">通天榜</div>
-      <div class="rank-board-sub">身价排行 · 点击展开手牌</div>`;
+      <div class="rank-board-title">${L('Bảng Tỷ Phú', 'Tycoon Board')}</div>
+      <div class="rank-board-sub">${L('Xếp hạng tài sản · Nhấn xem bài', 'Net worth · Click to expand')}</div>`;
     wrap.appendChild(head);
 
     const ranked = [...game.players].sort((a, b) => {
@@ -223,7 +394,6 @@ export class UI {
 
     const totalWorth = ranked.reduce((s, pl) => s + game.netWorth(pl), 0);
 
-    // 更新告警条
     const alertStrip = document.getElementById('alert-strip');
     if (alertStrip) {
       const activeP = activeIdx >= 0 ? game.players[activeIdx] : null;
@@ -233,9 +403,9 @@ export class UI {
         if (staminaLow || moneyLow) {
           alertStrip.classList.remove('hidden');
           const parts = [];
-          if (staminaLow) parts.push(`体力不足（${activeP.stamina || 0}/${STAMINA_MAX}）`);
-          if (moneyLow) parts.push(`资金告急（${formatMoney(activeP.money)}）`);
-          alertStrip.textContent = `⚠️ ${activeP.name}：${parts.join(' · ')}`;
+          if (staminaLow) parts.push(L(`Thiếu thể lực (${activeP.stamina || 0}/${STAMINA_MAX})`, `Low stamina (${activeP.stamina || 0}/${STAMINA_MAX})`));
+          if (moneyLow) parts.push(L(`Thiếu tiền mặt (${formatMoney(activeP.money)})`, `Low cash (${formatMoney(activeP.money)})`));
+          alertStrip.textContent = `⚠️ ${activeP.name}: ${parts.join(' · ')}`;
         } else {
           alertStrip.classList.add('hidden');
         }
@@ -270,33 +440,33 @@ export class UI {
           const meta = ITEMS[k] || { icon: '🃏', name: k };
           return `<span class="phand-chip" data-item="${k}" title="${meta.name}×${n}">${meta.icon}${n > 1 ? `<b>×${n}</b>` : ''}</span>`;
         }).join('')
-        : '<span class="phand-empty">无手牌</span>';
+        : `<span class="phand-empty">${L('Không có bài', 'No cards')}</span>`;
       const rankIcon = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `${rank}`;
       const deltaHtml = delta !== 0
         ? `<span class="money-delta ${delta > 0 ? 'up' : 'down'}">${delta > 0 ? '+' : ''}${formatMoney(delta)}</span>`
         : '';
       const shortTotal = Object.values(p.shorts || {}).reduce((s, v) => s + (v || 0), 0);
       div.innerHTML = `
-        <div class="rank-badge" aria-label="第 ${rank} 名">${rankIcon}</div>
+        <div class="rank-badge" aria-label="${L(`Hạng ${rank}`, `Rank ${rank}`)}">${rankIcon}</div>
         <div class="rank-main">
           <div class="pname">
             <span class="dot" style="background:${PLAYER_COLORS_CSS[p.id]}"></span>
             <span>${p.name}</span>
             ${p.isAI ? '<span class="ai-badge">AI</span>' : ''}
-            ${shortTotal > 0 ? `<span class="short-badge">📉空${shortTotal}</span>` : ''}
-            <button class="ledger-btn" data-ledger="${p.id}" title="账本">📋</button>
+            ${shortTotal > 0 ? `<span class="short-badge">📉${L('Khống', 'Short')}${shortTotal}</span>` : ''}
+            <button class="ledger-btn" data-ledger="${p.id}" title="${L('Sổ thu chi', 'Ledger')}">📋</button>
           </div>
           <div class="pworth">${formatMoney(worth)}<div class="wealth-bar" style="width:${wealthPercent}%"></div></div>
-          <div class="pmoney">现金 ${formatMoney(p.money)}${p.debt > 0 ? ` <small class="debt">债 ${formatMoney(p.debt)}</small>` : ''}${deltaHtml}</div>
+          <div class="pmoney">${L('Tiền', 'Cash')} ${formatMoney(p.money)}${p.debt > 0 ? ` <small class="debt">${L('Nợ', 'Debt')} ${formatMoney(p.debt)}</small>` : ''}${deltaHtml}</div>
           <div class="pmeta">
             <span>🏢 ${props}</span><span>🏬 ${houses}</span>
-            ${p.company ? `<span>${INDUSTRIES[p.company.industry].icon}Lv${p.company.level}</span>` : ''}
+            ${p.company ? `<span>${(gameGroups(game)[p.company.industry]?.icon) || '🏢'}Lv${p.company.level}</span>` : ''}
             ${itemCount ? `<span>🎒${itemCount}</span>` : ''}
             ${p.jailCards ? `<span>🃏×${p.jailCards}</span>` : ''}
             ${(p.skipTurns || 0) > 0 ? '<span>😴</span>' : ''}
           </div>
           <div class="phand">${handHtml}</div>
-          ${itemCount ? '<div class="pexpand-hint">悬停 / 点击展开手牌</div>' : ''}
+          ${itemCount ? `<div class="pexpand-hint">${L('Di chuột / Nhấn để xem bài', 'Hover / Click to view cards')}</div>` : ''}
         </div>
         ${p.inJail ? '<span class="jail-flag">⚖️</span>' : ''}
         ${p.bankrupt ? '<span class="jail-flag">💀</span>' : ''}`;
@@ -322,22 +492,22 @@ export class UI {
         return `<div class="panel-row">
           <span class="grow">T${e.turn || '?'} ${e.reason}</span>
           <span class="${cls}" style="min-width:100px;text-align:right">${sign}${formatMoney(e.amount)}</span>
-          <span class="muted" style="min-width:110px;text-align:right">余额 ${formatMoney(e.balance)}</span>
+          <span class="muted" style="min-width:110px;text-align:right">${L('Số dư', 'Bal')} ${formatMoney(e.balance)}</span>
         </div>`;
       }).join('')
-      : '<p class="muted">暂无交易记录</p>';
+      : `<p class="muted">${L('Chưa có giao dịch', 'No transactions yet')}</p>`;
     const income = entries.filter(e => e.amount > 0).reduce((s, e) => s + e.amount, 0);
     const expense = entries.filter(e => e.amount < 0).reduce((s, e) => s + e.amount, 0);
     this._openModal(`
-      <h2>📋 ${player.name} 的账本 <small style="color:#9ab">近${Math.min(50, entries.length)}笔</small></h2>
+      <h2>📋 ${L(`Sổ thu chi của ${player.name}`, `${player.name}'s Ledger`)} <small style="color:#9ab">${L(`${Math.min(50, entries.length)} gần nhất`, `Last ${Math.min(50, entries.length)}`)}</small></h2>
       <div class="modal-body" style="max-height:60vh;overflow-y:auto">
         <div style="display:flex;gap:16px;margin-bottom:8px;font-size:13px">
-          <span style="color:#6dff9a">📈 入 ${formatMoney(income)}</span>
-          <span style="color:#ff8a80">📉 出 ${formatMoney(expense)}</span>
+          <span style="color:#6dff9a">📈 ${L('Thu', 'In')} ${formatMoney(income)}</span>
+          <span style="color:#ff8a80">📉 ${L('Chi', 'Out')} ${formatMoney(expense)}</span>
           <span style="color:#f0c75e">💰 ${formatMoney(player.money)}</span>
         </div><hr/>${rows}
       </div>
-      <div class="btn-row"><button data-close>关 闭</button></div>`);
+      <div class="btn-row"><button data-close>${L('Đóng', 'Close')}</button></div>`);
     this.el.modalBox.querySelector('[data-close]').onclick = () => this.closeModal();
   }
 
@@ -362,7 +532,7 @@ export class UI {
       }, 2400);
     }
     if (!opts.silent) {
-      this.toast(`${player.name} 打出 ${meta.icon}${meta.name}`, 1800);
+      this.toast(`${player.name} ${L('đã dùng', 'played')} ${meta.icon}${meta.name}`, 1800);
     }
     // skipFx：本地手牌已播过出牌动画时只高亮列表，避免叠两次
     if (opts.skipFx) return Promise.resolve();
@@ -375,10 +545,12 @@ export class UI {
   }
 
   renderIndustries(game) {
-    this.el.industries.innerHTML = Object.entries(game.industry)
-      .filter(([k]) => k !== 'railroad' && k !== 'utility')
+    this._lastIndustriesGame = game;
+    const groups = gameGroups(game);
+    this.el.industries.innerHTML = Object.entries(game.industry || {})
+      .filter(([k]) => k !== 'railroad' && k !== 'utility' && groups[k])
       .map(([k, v]) => {
-        const ind = INDUSTRIES[k], st = INDUSTRY_STATES[v];
+        const ind = groups[k], st = INDUSTRY_STATES[v] || INDUSTRY_STATES[1];
         return `<span class="ind-chip" style="border-color:${ind.css}66">${ind.icon}${ind.name} ${st.icon}</span>`;
       }).join('');
   }
@@ -403,13 +575,13 @@ export class UI {
         this.el.gameClockSpeed.textContent = fmt.speedLabel;
         this.el.gameClockSpeed.classList.toggle('paused', clock.speed === 0);
       }
-      el.title =
-        `${fmt.full}\n` +
-        `全员各操作完一轮 = 推进 1 天\n` +
-        `周一～五 开市 · 周六日 休市（不可买卖股票）\n` +
-        `T+ 只计交易日；点击切换盘中钟倍速`;
+      el.title = L(
+        `${fmt.full}\nMỗi vòng tất cả người chơi đi xong = +1 ngày\nT2–T6 Mở cửa · T7–CN Nghỉ (không giao dịch cổ phiếu)\nT+ chỉ tính ngày giao dịch; nhấn để đổi tốc độ đồng hồ`,
+        `${fmt.full}\n1 full round by all players = +1 day\nMon–Fri Open · Sat–Sun Closed (no stock trading)\nT+ counts trading days only; click to cycle speed`,
+      );
       el.classList.toggle('market-closed', !fmt.marketOpen);
     };
+    this._paintGameClock = () => paint(clock.format());
     paint(clock.format());
     clock.onChange(paint);
     el.onclick = () => {
@@ -417,8 +589,8 @@ export class UI {
       const f = clock.format();
       this.toast(
         s === 0
-          ? `⏸️ 盘中钟暂停 · ${f.tPlus} 周${clock.weekdayName} · ${f.market}`
-          : `⏩ ${s}× · ${f.tPlus} 周${clock.weekdayName} · ${f.market}`,
+          ? L(`⏸️ Đồng hồ tạm dừng · ${f.tPlus} ${clock.weekdayName} · ${f.market}`, `⏸️ Clock paused · ${f.tPlus} ${clock.weekdayName} · ${f.market}`)
+          : `⏩ ${s}× · ${f.tPlus} ${clock.weekdayName} · ${f.market}`,
         1600,
       );
     };
@@ -446,21 +618,21 @@ export class UI {
     if (this.el.btnDraw) this.el.btnDraw.disabled = !draw;
   }
 
-  /** 更新抽牌按钮文案（显示价格与剩余次数） */
   setDrawLabel(text) {
-    if (this.el.btnDraw) this.el.btnDraw.textContent = text || '🃏 抽牌';
+    if (this.el.btnDraw) this.el.btnDraw.textContent = text || `🃏 ${L('Rút bài', 'Draw')}`;
   }
 
   /**
-   * 镜头模式按钮文案
-   * @param {'follow'|'free'|'orbit'|boolean} mode 兼容旧 bool
+   * Camera mode button label
+   * @param {'follow'|'free'|'orbit'|boolean} mode
    */
   setCameraLabel(mode) {
     const m = mode === true ? 'follow' : mode === false ? 'free' : mode;
+    this._cameraMode = m;
     const map = {
-      follow: '📷 跟随',
-      free: '📷 自由',
-      orbit: '🎥 通天观战',
+      follow: `📷 ${L('Theo dõi', 'Follow')}`,
+      free: `📷 ${L('Tự do', 'Free')}`,
+      orbit: `🎥 ${L('Quay toàn cảnh', 'Orbit')}`,
     };
     this.el.btnCamera.textContent = map[m] || map.follow;
   }
@@ -521,15 +693,16 @@ export class UI {
       };
 
       mk('remote', async () => {
-        const n = await this.askNumber('🎯 遥控骰子：选择点数', 1, 6);
+        const n = await this.askNumber(L('🎯 Xúc xắc điều khiển: Chọn số điểm', '🎯 Loaded Dice: Pick Roll'), 1, 6);
         if (n != null) done({ type: 'remote', total: n });
       });
       const boostBtn = mk('boost', () => {
         boost = !boost;
         boostBtn.classList.toggle('toggled', boost);
-        this.toast(boost ? '🚀 加速卡已激活：本次 +3 步' : '已取消加速卡');
+        this.toast(boost
+          ? L('🚀 Đã kích hoạt Thẻ Tăng tốc: lượt này +3 bước', '🚀 Turbo Boost active: +3 steps this roll')
+          : L('Đã hủy Thẻ Tăng tốc', 'Turbo Boost cancelled'));
       });
-      // 主动策略卡
       for (const item of PLAYABLE_ITEMS) {
         const b = mk(item, async () => {
           await onUseCard?.(item);
@@ -542,15 +715,14 @@ export class UI {
         const b = document.createElement('button');
         b.className = 'item-btn';
         b.disabled = true;
-        b.title = '免租卡：踩到他人地产时自动询问使用';
+        b.title = L('Thẻ Miễn thuê: tự động hỏi khi đi vào đất đối thủ', 'Rent Shield: prompts automatically when landing on rival property');
         b.innerHTML = `${ITEMS.rentFree.icon}<span class="cnt">${player.items.rentFree}</span>`;
         bar.appendChild(b);
       }
-      // 跳过按钮：不掷骰不花钱
       const skipBtn = document.createElement('button');
       skipBtn.className = 'item-btn skip-btn';
-      skipBtn.title = '跳过回合：不掷骰、不花钱、不前进';
-      skipBtn.innerHTML = '⏭<span class="cnt">跳过</span>';
+      skipBtn.title = L('Bỏ qua lượt: không tung xúc xắc, không tốn phí, không di chuyển', 'Skip turn: no roll, no cost, no movement');
+      skipBtn.innerHTML = `⏭<span class="cnt">${L('Bỏ qua', 'Skip')}</span>`;
       skipBtn.onclick = () => done({ type: 'skip' });
       bar.appendChild(skipBtn);
     });
@@ -570,9 +742,9 @@ export class UI {
   openPickOverlay(cfg) {
     const {
       title,
-      sub = '点击下方选项确认',
+      sub = L('Nhấn vào lựa chọn bên dưới để xác nhận', 'Click an option below to confirm'),
       options = [],
-      cancelLabel = '取消',
+      cancelLabel = L('Hủy', 'Cancel'),
       cols,
     } = cfg || {};
     let root = document.getElementById('dice-pick-overlay');
@@ -589,10 +761,10 @@ export class UI {
       <div class="dice-pick-backdrop"></div>
       <div class="dice-pick-stage">
         <header class="dice-pick-head">
-          <h2>${title || '请选择'}</h2>
+          <h2>${title || L('Vui lòng chọn', 'Please select')}</h2>
           ${sub ? `<p>${sub}</p>` : ''}
         </header>
-        <div class="dice-pick-grid pick-option-grid" style="--pick-cols:${colN}" role="listbox" aria-label="${title || '选项'}">
+        <div class="dice-pick-grid pick-option-grid" style="--pick-cols:${colN}" role="listbox" aria-label="${title || L('Lựa chọn', 'Options')}">
           ${options.map((o) => `
             <button type="button" class="dice-face-btn pick-option-btn" data-pick="${o.id}" role="option">
               <span class="dice-face-glow"></span>
@@ -641,79 +813,81 @@ export class UI {
     });
   }
 
-  /** 选择一名玩家（卡牌目标等）——全屏平铺 */
   askPlayer(title, players) {
     return this.openPickOverlay({
       title,
-      sub: '点击选择目标玩家',
+      sub: L('Nhấn chọn người chơi mục tiêu', 'Click to choose target player'),
       cols: players.length <= 3 ? players.length : 3,
       options: players.map((p) => ({
         id: p.id,
         label: p.name,
         icon: '👤',
-        meta: `现金 ${formatMoney(p.money)}`,
+        meta: `${L('Tiền mặt', 'Cash')} ${formatMoney(p.money)}`,
         html: `
           <span class="pick-player-dot" style="background:${PLAYER_COLORS_CSS[p.id]}"></span>
           <span class="dice-face-label pick-option-label">${p.name}</span>
-          <span class="pick-option-meta">现金 ${formatMoney(p.money)}</span>
+          <span class="pick-option-meta">${L('Tiền mặt', 'Cash')} ${formatMoney(p.money)}</span>
           ${p.isAI ? '<span class="pick-option-tag">AI</span>' : ''}
         `,
       })),
-      cancelLabel: '取消',
+      cancelLabel: L('Hủy', 'Cancel'),
     });
   }
 
-  /** 通用多选一：options = [{id,label,icon?,meta?}] —— 全屏平铺 */
   askChoice(title, options) {
     return this.openPickOverlay({
       title,
-      sub: '点击确认一项',
+      sub: L('Nhấn để chọn một mục', 'Click to confirm one option'),
       options: options.map((o) => ({
         id: o.id,
         label: o.label,
         icon: o.icon || '✦',
         meta: o.meta,
       })),
-      cancelLabel: '取消',
+      cancelLabel: L('Hủy', 'Cancel'),
     });
   }
 
-  askIndustry(keys) {
-    return this.askChoice('选择行业', keys.map(k => ({
+  askIndustry(keys, game = null) {
+    const groups = gameGroups(game);
+    return this.askChoice(L('Chọn ngành', 'Choose Industry'), keys.filter(k => groups[k]).map(k => ({
       id: k,
-      label: INDUSTRIES[k].name,
-      icon: INDUSTRIES[k].icon,
+      label: groups[k].name,
+      icon: groups[k].icon,
     })));
   }
 
-  /** 换地卡：全屏分步选择 对手 → 我的地 → 对方地 */
   async openSwap(game, me, onPick) {
+    const tiles = gameTiles(game);
     const others = game.players.filter(p => p.id !== me.id && !p.bankrupt);
     const myTiles = game.playerProperties(me.id).filter(i => game.canSwapTile(me, i));
-    if (!myTiles.length) { this.toast('你没有可交换的地产（须无建筑且未抵押）'); return; }
+    if (!myTiles.length) { this.toast(L('Bạn không có lô đất nào để đổi (phải chưa xây và chưa thế chấp)', 'You have no swappable property (must be unbuilt & unmortgaged)')); return; }
     const othersWithTiles = others.filter(o => game.playerProperties(o.id).some(i => game.canSwapTile(o, i)));
-    if (!othersWithTiles.length) { this.toast('对手没有可交换的地产'); return; }
+    if (!othersWithTiles.length) { this.toast(L('Đối thủ không có lô đất nào để đổi', 'No opponent has swappable property')); return; }
 
     const targetId = await this.openPickOverlay({
-      title: '🔀 换地卡 · 选对手',
-      sub: '选择要交换地产的对手',
+      title: L('🔀 Hoán đổi đất · Chọn đối thủ', '🔀 Land Swap · Pick Rival'),
+      sub: L('Chọn đối thủ muốn hoán đổi đất', 'Choose the rival to swap property with'),
       options: othersWithTiles.map((p) => ({
         id: p.id,
         label: p.name,
         icon: '🤝',
-        meta: `${game.playerProperties(p.id).filter(i => game.canSwapTile(p, i)).length} 处可换`,
+        meta: L(
+          `${game.playerProperties(p.id).filter(i => game.canSwapTile(p, i)).length} lô có thể đổi`,
+          `${game.playerProperties(p.id).filter(i => game.canSwapTile(p, i)).length} swappable`,
+        ),
       })),
     });
     if (targetId == null) return;
 
     const myTile = await this.openPickOverlay({
-      title: '🔀 换地卡 · 我方地产',
-      sub: '选择你要换出的地产',
+      title: L('🔀 Hoán đổi đất · Đất của bạn', '🔀 Land Swap · Your Property'),
+      sub: L('Chọn lô đất bạn muốn đem đổi', 'Choose the property you want to give'),
       options: myTiles.map((i) => ({
         id: i,
-        label: TILES[i].name,
+        label: tiles[i].name,
         icon: '🏢',
-        meta: formatMoney(TILES[i].price),
+        meta: formatMoney(tiles[i].price),
       })),
     });
     if (myTile == null) return;
@@ -721,13 +895,13 @@ export class UI {
     const opp = game.players[targetId];
     const theirList = game.playerProperties(opp.id).filter(i => game.canSwapTile(opp, i));
     const theirTile = await this.openPickOverlay({
-      title: `🔀 换地卡 · ${opp.name} 的地产`,
-      sub: '选择你想换得的地产',
+      title: L(`🔀 Hoán đổi đất · Đất của ${opp.name}`, `🔀 Land Swap · ${opp.name}'s Property`),
+      sub: L('Chọn lô đất bạn muốn nhận', 'Choose the property you want to receive'),
       options: theirList.map((i) => ({
         id: i,
-        label: TILES[i].name,
+        label: tiles[i].name,
         icon: '🏠',
-        meta: formatMoney(TILES[i].price),
+        meta: formatMoney(tiles[i].price),
       })),
     });
     if (theirTile == null) return;
@@ -735,28 +909,22 @@ export class UI {
   }
 
   askNumber(title, min, max) {
-    // 遥控骰子 1~6：展示艺术点数图
-    if (min === 1 && max === 6 && /遥控|骰子|点数/.test(String(title || ''))) {
+    if (min === 1 && max === 6 && /遥控|骰子|点数|xúc xắc|điều khiển|dice|loaded/i.test(String(title || ''))) {
       return this.askDiceFace(title);
     }
     const opts = Array.from({ length: max - min + 1 }, (_, i) => {
       const n = min + i;
-      return { id: n, label: String(n), icon: '🔢', meta: `选择 ${n}` };
+      return { id: n, label: String(n), icon: '🔢', meta: L(`Chọn ${n}`, `Pick ${n}`) };
     });
     return this.openPickOverlay({
       title,
-      sub: `选择 ${min} ~ ${max}`,
+      sub: L(`Chọn từ ${min} đến ${max}`, `Choose ${min} – ${max}`),
       options: opts,
       cols: Math.min(6, opts.length),
     });
   }
 
-  /**
-   * 遥控骰子：全屏平铺艺术骰面选 1~6
-   * @param {string} [title]
-   * @returns {Promise<number|null>}
-   */
-  askDiceFace(title = '🎯 遥控骰子：选择点数') {
+  askDiceFace(title = L('🎯 Xúc xắc điều khiển: Chọn số điểm', '🎯 Loaded Dice: Pick Roll')) {
     let root = document.getElementById('dice-pick-overlay');
     if (!root) {
       root = document.createElement('div');
@@ -770,19 +938,19 @@ export class UI {
       <div class="dice-pick-stage">
         <header class="dice-pick-head">
           <h2>${title}</h2>
-          <p>点击下方艺术骰面 · 指定本次前进点数 · 消耗 1 张遥控骰子</p>
+          <p>${L('Nhấn mặt xúc xắc bên dưới · Chỉ định số bước tiến · Tiêu hao 1 Xúc xắc điều khiển', 'Click a dice face below · Choose exact steps · Consumes 1 Loaded Dice')}</p>
         </header>
-        <div class="dice-pick-grid" role="listbox" aria-label="选择点数">
+        <div class="dice-pick-grid" role="listbox" aria-label="${L('Chọn số điểm', 'Choose dice roll')}">
           ${[1, 2, 3, 4, 5, 6].map((n) => `
-            <button type="button" class="dice-face-btn" data-n="${n}" role="option" title="指定 ${n} 点" aria-label="${n} 点">
+            <button type="button" class="dice-face-btn" data-n="${n}" role="option" title="${L(`Chọn ${n} điểm`, `Roll ${n}`)}" aria-label="${L(`${n} điểm`, `${n} pips`)}">
               <span class="dice-face-glow"></span>
-              <img class="dice-face-art" src="/textures/dice/d${n}.png" alt="${n} 点" draggable="false"
+              <img class="dice-face-art" src="/textures/dice/d${n}.png" alt="${L(`${n} điểm`, `${n}`)}" draggable="false"
                 onerror="this.onerror=null;this.src='/textures/dice/d${n}.svg'" />
-              <span class="dice-face-label"><b>${n}</b> 点</span>
+              <span class="dice-face-label"><b>${n}</b> ${L('điểm', '')}</span>
             </button>`).join('')}
         </div>
         <footer class="dice-pick-foot">
-          <button type="button" class="dice-pick-cancel" data-n="">取消</button>
+          <button type="button" class="dice-pick-cancel" data-n="">${L('Hủy', 'Cancel')}</button>
         </footer>
       </div>`;
     root.classList.remove('hidden');
@@ -1072,13 +1240,13 @@ export class UI {
   }
 
   showThinking(name) {
-    this._openModal(`<div class="card-display"><div class="card-icon">🤖</div><h2>${name} 思考中…</h2><div class="modal-body"><span class="muted">正在调用大模型决策</span></div></div>`);
+    this._openModal(`<div class="card-display"><div class="card-icon">🤖</div><h2>${name} ${L('đang suy nghĩ…', 'is thinking…')}</h2><div class="modal-body"><span class="muted">${L('Đang gọi AI ra quyết định', 'Calling LLM for decision')}</span></div></div>`);
   }
 
-  /** 简单确认弹窗，返回 true/false */
-  confirmAction(message, yesLabel = '确认', noLabel = '取消') {
+  /** Simple confirmation dialog, returns true/false */
+  confirmAction(message, yesLabel = L('Xác nhận', 'Confirm'), noLabel = L('Hủy', 'Cancel')) {
     this._openModal(`
-      <h2>🤝 确认操作</h2>
+      <h2>🤝 ${L('Xác nhận thao tác', 'Confirm Action')}</h2>
       <div class="modal-body"><p>${message}</p></div>
       <div class="btn-row">
         <button class="primary" data-choice="yes">${yesLabel}</button>
@@ -1087,33 +1255,60 @@ export class UI {
     return this._modalButtons().then(c => c === 'yes');
   }
 
-  // ---------- 决策弹窗 ----------
+  // ---------- Decision Modals ----------
   promptBuy(player, tileIdx, game) {
-    const t = TILES[tileIdx];
+    const tiles = gameTiles(game);
+    const groups = gameGroups(game);
+    const t = tiles[tileIdx];
     let rentRows = '';
     if (t.type === 'property') {
-      const labels = ['空地', '1级', '2级', '3级', '4级', '地标'];
+      const labels = [L('Đất trống', 'Base'), L('Cấp 1', 'Lv 1'), L('Cấp 2', 'Lv 2'), L('Cấp 3', 'Lv 3'), L('Cấp 4', 'Lv 4'), L('Biểu tượng', 'Landmark')];
       const mult = game.industryMult(t.color);
-      const st = INDUSTRY_STATES[game.industry[t.color]];
-      rentRows = `<p>行业：${INDUSTRIES[t.color].icon}${INDUSTRIES[t.color].name} ${st.icon}${st.name}（租金×${mult}）</p>
+      const st = INDUSTRY_STATES[game.industry[t.color] ?? 1] || INDUSTRY_STATES[1];
+      const grp = groups[t.color] || { icon: '🏠', name: t.color };
+      rentRows = `<p>${L('Khu vực', 'Region')}: ${grp.icon}${grp.name} ${st.icon}${st.name} (${L('Thuê', 'Rent')}×${mult})</p>
         <table>${t.rents.map((r, i) => `<tr><td>${labels[i]}</td><td>${formatMoney(Math.max(1, Math.round(r * mult)))}</td></tr>`).join('')}</table>`;
     } else if (t.type === 'railroad') {
-      rentRows = `<p>租金按拥有枢纽数：${RAILROAD_RENTS.map(formatMoney).join(' / ')}</p>`;
+      rentRows = `<p>${L('Tiền thuê theo số đầu mối sở hữu', 'Rent by hubs owned')}: ${RAILROAD_RENTS.map(formatMoney).join(' / ')}</p>`;
     } else {
-      rentRows = '<p>租金 = 骰子点数 × 4（集齐两家 ×10）</p>';
+      rentRows = `<p>${L('Tiền thuê = Điểm xúc xắc × 4 (sở hữu cả hai ×10)', 'Rent = Dice roll × 4 (both utilities ×10)')}</p>`;
     }
     this._openModal(`
-      <h2>收购 ${t.name}？</h2>
+      <h2>${L(`Mua ${t.name}?`, `Buy ${t.name}?`)}</h2>
       <div class="modal-body">
-        <p>售价：<b style="color:var(--gold)">${formatMoney(t.price)}</b>　你的现金：${formatMoney(player.money)}</p>
-        ${t.type === 'property' ? `<p>建筑成本：${formatMoney(t.houseCost)}/级</p>` : ''}
+        <p>${L('Giá bán', 'Price')}: <b style="color:var(--gold)">${formatMoney(t.price)}</b>  ${L('Tiền của bạn', 'Your cash')}: ${formatMoney(player.money)}</p>
+        ${t.type === 'property' ? `<p>${L('Chi phí xây dựng', 'Build cost')}: ${formatMoney(t.houseCost)}${L('/cấp', '/lv')}</p>` : ''}
         ${rentRows}
       </div>
       <div class="btn-row">
-        <button class="primary" data-choice="buy">💰 收购</button>
-        <button data-choice="skip">放弃</button>
+        <button class="primary" data-choice="buy">💰 ${L('Mua ngay', 'Buy')}</button>
+        <button data-choice="skip">${L('Bỏ qua', 'Skip')}</button>
       </div>`);
     return this._modalButtons().then(c => c === 'buy');
+  }
+
+  /** Party Mode Auction prompt: returns bid amount (number) or 0 to pass */
+  promptAuction(player, tileIdx, minBid, game) {
+    const tiles = gameTiles(game);
+    const groups = gameGroups(game);
+    const t = tiles[tileIdx];
+    const grp = t?.type === 'property' ? groups[t.color] : null;
+    const step1 = Math.max(minBid, ttc(10));
+    const step2 = Math.round(step1 * 1.15);
+    const step3 = Math.round(step1 * 1.35);
+    this._openModal(`
+      <h2>🔨 ${L('Đấu giá nhanh', 'Quick Auction')}: ${grp ? grp.icon + ' ' : ''}${t?.name || ''}</h2>
+      <div class="modal-body">
+        <p>${L('Giá niêm yết', 'List Price')}: <b>${formatMoney(t?.price || 0)}</b> · ${L('Giá tối thiểu', 'Min Bid')}: <b style="color:var(--gold)">${formatMoney(step1)}</b></p>
+        <p>${player.name} — ${L('Tiền mặt', 'Cash')}: <b style="color:#7dffa0">${formatMoney(player.money)}</b></p>
+      </div>
+      <div class="btn-row">
+        <button class="primary" data-choice="${step1}" ${player.money >= step1 ? '' : 'disabled'}>🔨 ${formatMoney(step1)}</button>
+        <button data-choice="${step2}" ${player.money >= step2 ? '' : 'disabled'}>${formatMoney(step2)}</button>
+        <button data-choice="${step3}" ${player.money >= step3 ? '' : 'disabled'}>${formatMoney(step3)}</button>
+        <button data-choice="0">${L('Bỏ qua', 'Pass')}</button>
+      </div>`);
+    return this._modalButtons().then(c => Number(c) || 0);
   }
 
   promptJail(player, { canPay, hasCard }) {
@@ -1121,28 +1316,28 @@ export class UI {
     if (hasCard) {
       options.push({
         id: 'card',
-        label: '免于约谈卡',
+        label: L('Thẻ Miễn tạm giữ', 'Get Out of Custody'),
         icon: '🃏',
-        meta: '消耗 1 张免谈卡',
+        meta: L('Dùng 1 thẻ miễn tạm giữ', 'Use 1 Bail Card'),
       });
     }
     if (canPay) {
       options.push({
         id: 'pay',
-        label: '缴纳保证金',
+        label: L('Nộp tiền bảo lãnh', 'Pay Bail'),
         icon: '💸',
         meta: formatMoney(JAIL_FINE),
       });
     }
     options.push({
       id: 'roll',
-      label: '掷双数碰运气',
+      label: L('Tung xúc xắc đôi', 'Roll Doubles'),
       icon: '🎲',
-      meta: `第 ${player.jailTurns + 1}/3 次`,
+      meta: L(`Lần ${player.jailTurns + 1}/3`, `Attempt ${player.jailTurns + 1}/3`),
     });
     return this.openPickOverlay({
-      title: `⚖️ ${player.name} · 监管约谈`,
-      sub: '选择脱身方式',
+      title: `⚖️ ${player.name} · ${L('Cục Giám sát', 'Regulatory Custody')}`,
+      sub: L('Chọn cách rời khỏi Cục Giám sát', 'Choose how to leave custody'),
       options,
       cols: options.length,
       cancelLabel: null,
@@ -1152,20 +1347,20 @@ export class UI {
   promptItemUse(player, item, ctx) {
     const meta = ITEMS[item] || { icon: '🃏', name: item };
     return this.openPickOverlay({
-      title: `${meta.icon} 使用${meta.name}？`,
-      sub: `即将支付租金 ${formatMoney(ctx.rent)} · 剩余 ${player.items.rentFree || 0} 张`,
+      title: `${meta.icon} ${L(`Dùng ${meta.name}?`, `Use ${meta.name}?`)}`,
+      sub: L(`Sắp trả tiền thuê ${formatMoney(ctx.rent)} · Còn ${player.items.rentFree || 0} thẻ`, `About to pay ${formatMoney(ctx.rent)} rent · ${player.items.rentFree || 0} left`),
       options: [
         {
           id: 'yes',
-          label: '使用免租卡',
+          label: L('Dùng Thẻ Miễn thuê', 'Use Rent Shield'),
           icon: meta.icon || '🛡️',
-          meta: `免除 ${formatMoney(ctx.rent)}`,
+          meta: L(`Miễn ${formatMoney(ctx.rent)}`, `Waive ${formatMoney(ctx.rent)}`),
         },
         {
           id: 'no',
-          label: '不使用',
+          label: L('Không dùng', 'Decline'),
           icon: '💰',
-          meta: '照常付租',
+          meta: L('Trả tiền thuê bình thường', 'Pay rent normally'),
         },
       ],
       cols: 2,
@@ -1173,44 +1368,34 @@ export class UI {
     }).then((c) => c === 'yes');
   }
 
-  /**
-   * 风口/风险卡：HUD 全息投影展示（自研贴图框 + 扫描光效）
-   * auto=true 时自动关闭，不阻塞对手视角过久
-   */
   showCard(card, deck, auto = false) {
     const isChance = deck === 'chance';
     return this.showHoloNotice({
       kind: isChance ? 'chance' : 'chest',
       icon: isChance ? '🌪️' : '⚠️',
-      title: isChance ? '风 口' : '风 险',
+      title: isChance ? L('CƠ HỘI', 'CHANCE') : L('RỦI RO', 'RISK'),
       text: card?.text || '',
       auto,
-      // 自动关闭：多停留一会儿方便读文案
       duration: auto ? 4200 : 0,
     });
   }
 
-  /**
-   * HUD 全息通知卡
-   * @param {{ kind?: 'chance'|'chest'|'notice', icon?: string, title?: string, text?: string, auto?: boolean, duration?: number }} opts
-   */
   showHoloNotice({
     kind = 'notice',
     icon = '📡',
-    title = '通 知',
+    title = L('THÔNG BÁO', 'NOTICE'),
     text = '',
     auto = false,
     duration = 0,
   } = {}) {
     const hud = this.el.holoHud || document.getElementById('holo-hud');
     if (!hud) {
-      // 兜底：旧 modal
       this._openModal(`
         <div class="card-display">
           <div class="card-icon">${icon}</div>
           <h2>${title}</h2>
           <div class="modal-body">${text}</div>
-          <div class="btn-row"><button class="primary" data-choice="ok">确 定</button></div>
+          <div class="btn-row"><button class="primary" data-choice="ok">${L('Xác nhận', 'OK')}</button></div>
         </div>`);
       if (auto) return new Promise(res => setTimeout(() => { this.closeModal(); res(); }, duration || 3800));
       return this._modalButtons();
@@ -1266,8 +1451,7 @@ export class UI {
    * @param {{ icon?: string, title?: string, forceHolo?: boolean, skipChat?: boolean }} [opts]
    */
   notify(text, opts = {}) {
-    const { icon = '📡', title = '系统通知', forceHolo = false, skipChat = true } = opts;
-    // 重要通知默认走全息；轻提示仍可用 toast
+    const { icon = '📡', title = L('Thông báo hệ thống', 'System Notice'), forceHolo = false, skipChat = true } = opts;
     if (forceHolo || (text && text.length >= 8)) {
       return this.showHoloNotice({
         kind: 'notice',
@@ -1284,60 +1468,65 @@ export class UI {
 
   showGameOver(winner, game) {
     const rows = game.players.map(p =>
-      `<div>${p.bankrupt ? '💀' : '🙂'} ${p.name} —— 现金 ${formatMoney(p.money)}，债务 ${formatMoney(p.debt)}，地产 ${game.playerProperties(p.id).length} 处，总身价 <b style="color:var(--gold)">${formatMoney(game.netWorth(p))}</b></div>`
+      L(
+        `<div>${p.bankrupt ? '💀' : '🙂'} ${p.name} — Tiền mặt ${formatMoney(p.money)}, Nợ ${formatMoney(p.debt)}, BĐS ${game.playerProperties(p.id).length} lô, Tổng tài sản <b style="color:var(--gold)">${formatMoney(game.netWorth(p))}</b></div>`,
+        `<div>${p.bankrupt ? '💀' : '🙂'} ${p.name} — Cash ${formatMoney(p.money)}, Debt ${formatMoney(p.debt)}, ${game.playerProperties(p.id).length} properties, Net Worth <b style="color:var(--gold)">${formatMoney(game.netWorth(p))}</b></div>`,
+      ),
     ).join('');
     this._openModal(`
-      <h2>🏆 游戏结束</h2>
+      <h2>🏆 ${L('Trận đấu kết thúc', 'Game Over')}</h2>
       <div class="modal-body" style="text-align:center;font-size:22px;">
-        <b style="color:var(--gold)">${winner.name}</b> 加冕商业帝国！
+        <b style="color:var(--gold)">${winner.name}</b> ${L('đăng quang Đế Chế Kinh Doanh!', 'wins the Tycoon Empire!')}
       </div>
       <div class="gameover-stats">${rows}</div>
-      <div class="btn-row"><button class="primary big" data-choice="again">🔄 再来一局</button></div>`);
+      <div class="btn-row"><button class="primary big" data-choice="again">🔄 ${L('Chơi ván mới', 'Play Again')}</button></div>`);
     return this._modalButtons();
   }
 
-  // ---------- 银行 ----------
+  // ---------- Bank ----------
   openBank(game, player, onChange) {
+    const tiles = gameTiles(game);
+    const groups = gameGroups(game);
     const render = () => {
       const limit = game.creditLimit(player);
       const avail = limit - player.debt;
       let mortgageRows = '';
       for (const i of game.playerProperties(player.id)) {
-        const t = TILES[i];
+        const t = tiles[i];
         const mort = game.isMortgaged(i);
         const h = game.houses[i];
         mortgageRows += `<div class="panel-row">
-          <span class="grow">${ownable(t) && t.type === 'property' ? INDUSTRIES[t.color].icon : ''}${t.name}
-            ${h > 0 ? `<span class="tag">${h}级</span>` : ''} ${mort ? '<span class="mort-flag">已抵押</span>' : ''}</span>
+          <span class="grow">${ownable(t) && t.type === 'property' ? (groups[t.color]?.icon || '') : ''}${t.name}
+            ${h > 0 ? `<span class="tag">${L(`Cấp ${h}`, `Lv${h}`)}</span>` : ''} ${mort ? `<span class="mort-flag">${L('Đã thế chấp', 'Mortgaged')}</span>` : ''}</span>
           ${mort
-            ? `<button data-unmort="${i}" ${game.canUnmortgage(player, i) ? '' : 'disabled'}>赎回 ${formatMoney(game.unmortgageCost(i))}</button>`
-            : `<button data-mort="${i}" ${game.canMortgage(player, i) ? '' : 'disabled'}>抵押 +${formatMoney(game.mortgageValue(i))}</button>`}
+            ? `<button data-unmort="${i}" ${game.canUnmortgage(player, i) ? '' : 'disabled'}>${L('Chuộc lại', 'Redeem')} ${formatMoney(game.unmortgageCost(i))}</button>`
+            : `<button data-mort="${i}" ${game.canMortgage(player, i) ? '' : 'disabled'}>${L('Thế chấp', 'Mortgage')} +${formatMoney(game.mortgageValue(i))}</button>`}
         </div>`;
       }
-      if (!mortgageRows) mortgageRows = '<p class="muted">你还没有地产</p>';
+      if (!mortgageRows) mortgageRows = `<p class="muted">${L('Bạn chưa sở hữu bất động sản nào', 'You do not own any property yet')}</p>`;
       this._openModal(`
-        <h2>🏦 帝国银行</h2>
+        <h2>🏦 ${L('Ngân hàng Đế Chế', 'Empire Bank')}</h2>
         <div class="modal-body">
           <div class="panel-section">
-            <h3>💰 信贷 <small class="muted">每回合债务计息 5%（利滚利）</small></h3>
-            <div class="panel-row"><span class="grow">现金 <b style="color:var(--gold)">${formatMoney(player.money)}</b>　债务 <b class="debt">${formatMoney(player.debt)}</b></span></div>
-            <div class="panel-row"><span class="grow">信用额度 ${formatMoney(limit)}，可用 <b>${formatMoney(avail)}</b></span></div>
+            <h3>💰 ${L('Tín dụng', 'Credit')} <small class="muted">${L('Lãi suất nợ 5% mỗi lượt (lãi kép)', '5% compound interest per turn')}</small></h3>
+            <div class="panel-row"><span class="grow">${L('Tiền mặt', 'Cash')} <b style="color:var(--gold)">${formatMoney(player.money)}</b>  ${L('Nợ', 'Debt')} <b class="debt">${formatMoney(player.debt)}</b></span></div>
+            <div class="panel-row"><span class="grow">${L('Hạn mức tín dụng', 'Credit limit')} ${formatMoney(limit)}, ${L('còn lại', 'available')} <b>${formatMoney(avail)}</b></span></div>
             <div class="panel-row">
-              <span>借款：</span>
+              <span>${L('Vay:', 'Borrow:')}</span>
               ${[ttc(100), ttc(300), ttc(500)].map(v => `<button data-borrow="${v}" ${game.canBorrow(player, v) ? '' : 'disabled'}>+${formatMoney(v)}</button>`).join('')}
             </div>
             <div class="panel-row">
-              <span>还款：</span>
+              <span>${L('Trả nợ:', 'Repay:')}</span>
               ${[ttc(100), ttc(500)].map(v => `<button data-repay="${v}" ${player.debt > 0 && player.money > 0 ? '' : 'disabled'}>-${formatMoney(v)}</button>`).join('')}
-              <button data-repay="all" ${player.debt > 0 && player.money > 0 ? '' : 'disabled'}>还清</button>
+              <button data-repay="all" ${player.debt > 0 && player.money > 0 ? '' : 'disabled'}>${L('Trả hết', 'Pay All')}</button>
             </div>
           </div>
           <div class="panel-section">
-            <h3>🏢 地产抵押 <small class="muted">抵押得 50% 市值，赎回加价 10%；抵押期间不收租、有建筑不可抵押</small></h3>
+            <h3>🏢 ${L('Thế chấp BĐS', 'Property Mortgage')} <small class="muted">${L('Nhận 50% giá trị, chuộc lại +10%; đất thế chấp không thu thuê và không được có nhà', 'Get 50% value, redeem at +10%; mortgaged lots collect no rent and must have no buildings')}</small></h3>
             ${mortgageRows}
           </div>
         </div>
-        <div class="btn-row"><button class="primary" data-close>关 闭</button></div>`);
+        <div class="btn-row"><button class="primary" data-close>${L('Đóng', 'Close')}</button></div>`);
 
       this.el.modalBox.querySelectorAll('[data-borrow]').forEach(b => b.onclick = () => {
         game.borrow(player, +b.dataset.borrow); onChange(); render();
@@ -1374,22 +1563,24 @@ export class UI {
   }
 
   _renderFoundCompany(game, player, onChange, render) {
+    const tiles = gameTiles(game);
+    const groups = gameGroups(game);
     const canFound = game.canFoundCompany(player);
     const charters = player.items?.charter || 0;
-    const cards = Object.entries(INDUSTRIES)
+    const cards = Object.entries(groups)
       .filter(([k]) => k !== 'railroad' && k !== 'utility')
       .map(([k, ind]) => {
-        const st = INDUSTRY_STATES[game.industry[k] ?? 1];
+        const st = INDUSTRY_STATES[game.industry[k] ?? 1] || INDUSTRY_STATES[1];
         const owned = game.playerProperties(player.id)
-          .filter(i => TILES[i].type === 'property' && TILES[i].color === k).length;
+          .filter(i => tiles[i].type === 'property' && tiles[i].color === k).length;
         return `<button type="button" class="co-found-card" data-ind="${k}" ${canFound ? '' : 'disabled'}
           style="border-color:${ind.css}44;--ind:${ind.css}">
           <div class="fi">${ind.icon}</div>
           <div class="fn">${ind.name}</div>
-          <div class="fs">景气 ${st.icon}${st.name} · 营收×${st.mult}</div>
+          <div class="fs">${L('Chu kỳ', 'Cycle')} ${st.icon}${st.name} · ${L('Doanh thu', 'Rev')}×${st.mult}</div>
           <div class="fm">
-            <span>你持有地产 ${owned} 块</span>
-            <span style="color:${ind.css}">选此赛道</span>
+            <span>${L(`Đang giữ ${owned} lô đất`, `You own ${owned} lots`)}</span>
+            <span style="color:${ind.css}">${L('Chọn ngành này', 'Select Sector')}</span>
           </div>
         </button>`;
       }).join('');
@@ -1401,36 +1592,36 @@ export class UI {
           <div class="co-hero-top">
             <div class="co-hero-icon">🏢</div>
             <div class="co-hero-meta">
-              <h2>创办商业帝国</h2>
-              <div class="co-sub">注册费 <b style="color:var(--gold)">${formatMoney(COMPANY_FOUND_COST)}</b>
-                · 消耗 📜 公司卡 ×1（持有 <b style="color:${charters > 0 ? '#7dffa0' : '#ff8a80'}">${charters}</b>）
-                · 现金 ${formatMoney(player.money)}
-                · 最高 Lv${COMPANY_MAX_LEVEL}</div>
-              <div class="co-sub" style="margin-top:6px">创办/升级公司都需要公司卡。每回合营收 = 基础 × 行业景气；可 IPO、质押贷款。</div>
-              ${charters < 1 ? '<div class="co-sub" style="margin-top:6px;color:#e67e22">⚠️ 没有公司卡，无法创办。</div>' : ''}
+              <h2>${L('Thành lập Công ty', 'Found Your Company')}</h2>
+              <div class="co-sub">${L('Phí đăng ký', 'Registration')} <b style="color:var(--gold)">${formatMoney(COMPANY_FOUND_COST)}</b>
+                · ${L('Tiêu hao', 'Requires')} 📜 ${L('Giấy phép Công ty', 'Charter')} ×1 (${L('có', 'owned')} <b style="color:${charters > 0 ? '#7dffa0' : '#ff8a80'}">${charters}</b>)
+                · ${L('Tiền mặt', 'Cash')} ${formatMoney(player.money)}
+                · ${L('Tối đa', 'Max')} Lv${COMPANY_MAX_LEVEL}</div>
+              <div class="co-sub" style="margin-top:6px">${L('Thành lập & nâng cấp đều cần Giấy phép Công ty. Doanh thu mỗi lượt = cơ bản × chu kỳ ngành; có thể IPO & thế chấp cổ phần.', 'Founding & upgrading require a Company Charter. Turn revenue = base × sector cycle; supports IPO & share pledge loans.')}</div>
+              ${charters < 1 ? `<div class="co-sub" style="margin-top:6px;color:#e67e22">${L('⚠️ Chưa có Giấy phép Công ty, không thể thành lập.', '⚠️ No Company Charter available to found a company.')}</div>` : ''}
             </div>
           </div>
         </header>
         <div class="company-fs-body co-found-layout">
           <div class="co-panel co-panel-span">
-            <h3>选择赛道</h3>
+            <h3>${L('Chọn lĩnh vực kinh doanh', 'Choose Industry Sector')}</h3>
             <div class="co-found-grid">${cards}</div>
           </div>
         </div>
         <footer class="company-fs-foot btn-row">
-          <button type="button" data-close>再想想</button>
+          <button type="button" data-close>${L('Để sau', 'Maybe Later')}</button>
         </footer>
       </div>`, { layout: 'wide', kind: 'company' });
 
     this.el.modalBox.querySelectorAll('[data-ind]').forEach(b => {
       b.onclick = () => {
         if (!game.canFoundCompany(player)) {
-          this.toast(charters < 1 ? '需要 📜 公司卡才能创办' : '现金不足或已有公司');
+          this.toast(charters < 1 ? L('Cần 📜 Giấy phép Công ty để thành lập', 'Requires 📜 Company Charter') : L('Thiếu tiền mặt hoặc đã có công ty', 'Insufficient cash or already own a company'));
           return;
         }
-        if (!game.foundCompany(player, b.dataset.ind)) { this.toast('创办失败'); return; }
-        const ind = INDUSTRIES[player.company.industry];
-        this.log(`${player.name} 消耗公司卡，创办了 ${ind.icon}${ind.name} 公司！`, 'good');
+        if (!game.foundCompany(player, b.dataset.ind)) { this.toast(L('Thành lập thất bại', 'Failed to found company')); return; }
+        const ind = groups[player.company.industry] || { icon: '🏢', name: player.company.industry };
+        this.log(L(`${player.name} dùng Giấy phép Công ty, thành lập công ty ${ind.icon}${ind.name}!`, `${player.name} founded a ${ind.icon}${ind.name} company!`), 'good');
         onChange();
         render();
       };
@@ -1443,9 +1634,10 @@ export class UI {
   }
 
   _renderCompanyHQ(game, player, onChange, render) {
+    const groups = gameGroups(game);
     const c = player.company;
-    const ind = INDUSTRIES[c.industry] || { icon: '🏢', name: '公司', css: '#888', hex: 0x888888 };
-    const st = INDUSTRY_STATES[game.industry[c.industry] ?? 1];
+    const ind = groups[c.industry] || { icon: '🏢', name: L('Công ty', 'Company'), css: '#888', hex: 0x888888 };
+    const st = INDUSTRY_STATES[game.industry[c.industry] ?? 1] || INDUSTRY_STATES[1];
     const upCost = companyUpgradeCost(c.level);
     const unit = game.companySharePrice(player);
     const value = game.companyValue(player);
@@ -1459,7 +1651,6 @@ export class UI {
     const myPct = ((myEff / total) * 100).toFixed(1);
     const heldFree = Math.max(0, held - pledged);
 
-    // 股权条：自己有效 | 自己质押 | 公众池 | 其他股东
     let others = 0;
     const holders = [];
     for (const [pid, n] of Object.entries(c.holders || {})) {
@@ -1467,7 +1658,7 @@ export class UI {
       if (id === player.id) continue;
       others += n;
       const p = game.players[id];
-      holders.push({ id, name: p?.name || `玩家${id}`, n, isYou: false });
+      holders.push({ id, name: p?.name || `${L('Người chơi', 'Player')} ${id}`, n, isYou: false });
     }
     holders.unshift({ id: player.id, name: player.name, n: held, isYou: true, pledged });
     holders.sort((a, b) => b.n - a.n);
@@ -1478,13 +1669,12 @@ export class UI {
     const barFloat = pct(floatN);
     const barOthers = pct(others);
 
-    // 对外投资
     const investRows = [];
     for (const other of game.players) {
       if (other.id === player.id || !other.company) continue;
       const sh = other.company.holders?.[player.id] || 0;
       if (sh <= 0) continue;
-      const oind = INDUSTRIES[other.company.industry];
+      const oind = groups[other.company.industry];
       const div = game.companyInvestorDividend(player, other);
       investRows.push({ other, sh, oind, div, price: game.companySharePrice(other) });
     }
@@ -1511,12 +1701,12 @@ export class UI {
                 ${player.name} · ${ind.name}
                 <span class="co-badge lv">Lv${c.level}/${COMPANY_MAX_LEVEL}</span>
                 ${c.ipo
-                  ? '<span class="co-badge ipo">IPO 上市</span>'
-                  : '<span class="co-badge private">未上市</span>'}
+                  ? `<span class="co-badge ipo">${L('Đã IPO', 'IPO Listed')}</span>`
+                  : `<span class="co-badge private">${L('Chưa IPO', 'Private')}</span>`}
               </h2>
-              <div class="co-sub">${ind.icon} ${ind.name} 赛道 · 景气 ${st.icon}<b>${st.name}</b>（营收×${st.mult}）
-                · 现金 ${formatMoney(player.money)}
-                · 📜 公司卡 <b style="color:${charters > 0 ? '#7dffa0' : '#ff8a80'}">${charters}</b></div>
+              <div class="co-sub">${ind.icon} ${ind.name} · ${L('Chu kỳ', 'Cycle')} ${st.icon}<b>${st.name}</b> (${L('Doanh thu', 'Rev')}×${st.mult})
+                · ${L('Tiền mặt', 'Cash')} ${formatMoney(player.money)}
+                · 📜 ${L('Giấy phép CT', 'Charter')} <b style="color:${charters > 0 ? '#7dffa0' : '#ff8a80'}">${charters}</b></div>
               <div class="co-lv-bar"><div class="co-lv-fill" style="width:${lvPct}%"></div></div>
             </div>
           </div>
@@ -1526,111 +1716,111 @@ export class UI {
           <div class="co-panel co-panel-kpis">
             <div class="co-kpi-grid">
               <div class="co-kpi">
-                <div class="k">公司估值</div>
+                <div class="k">${L('Định giá công ty', 'Valuation')}</div>
                 <div class="v">${formatMoney(value)}</div>
-                <div class="hint">注册+升级累计</div>
+                <div class="hint">${L('Vốn góp + nâng cấp', 'Capital + upgrades')}</div>
               </div>
               <div class="co-kpi">
-                <div class="k">每股公允价</div>
+                <div class="k">${L('Giá hợp lý / CP', 'Fair Price / Sh')}</div>
                 <div class="v">${formatMoney(unit)}</div>
-                <div class="hint">景气×资讯</div>
+                <div class="hint">${L('Chu kỳ × Tin tức', 'Cycle × News')}</div>
               </div>
               <div class="co-kpi">
-                <div class="k">本回合你的营收</div>
+                <div class="k">${L('Doanh thu lượt này', 'Your Turn Rev')}</div>
                 <div class="v">${formatMoney(myRev)}</div>
-                <div class="hint">池 ${formatMoney(pool)} × ${myPct}%</div>
+                <div class="hint">${L('Quỹ', 'Pool')} ${formatMoney(pool)} × ${myPct}%</div>
               </div>
               <div class="co-kpi">
-                <div class="k">控制权（有效）</div>
-                <div class="v soft">${myEff} 股 · ${myPct}%</div>
-                <div class="hint">质押股不分红</div>
+                <div class="k">${L('Quyền kiểm soát', 'Effective Control')}</div>
+                <div class="v soft">${myEff} ${L('cp', 'sh')} · ${myPct}%</div>
+                <div class="hint">${L('CP thế chấp không nhận cổ tức', 'Pledged shares earn no dividend')}</div>
               </div>
             </div>
           </div>
 
           <div class="co-panel co-panel-eq">
-            <h3>股权结构</h3>
+            <h3>${L('Cơ cấu cổ phần', 'Equity Structure')}</h3>
             <div class="co-eq-bar">
-              <span class="held" style="width:${barHeld}%" title="你持有"></span>
-              <span class="pledged" style="width:${barPledged}%" title="质押"></span>
-              <span class="others" style="width:${barOthers}%" title="其他股东"></span>
-              <span class="float" style="width:${barFloat}%" title="公众池"></span>
+              <span class="held" style="width:${barHeld}%" title="${L('Bạn giữ', 'Owned')}"></span>
+              <span class="pledged" style="width:${barPledged}%" title="${L('Thế chấp', 'Pledged')}"></span>
+              <span class="others" style="width:${barOthers}%" title="${L('Cổ đông khác', 'Investors')}"></span>
+              <span class="float" style="width:${barFloat}%" title="${L('Quỹ IPO', 'Public Float')}"></span>
             </div>
             <div class="co-eq-legend">
-              <span><i style="background:#6eb0ff"></i>你持有 ${heldFree}</span>
-              <span><i style="background:#f39c12"></i>质押 ${pledged}</span>
-              <span><i style="background:#9b59b6"></i>外部 ${others}</span>
-              <span><i style="background:#2ecc71"></i>公众池 ${floatN}</span>
-              <span>总股本 ${total}</span>
+              <span><i style="background:#6eb0ff"></i>${L('Bạn giữ', 'Owned')} ${heldFree}</span>
+              <span><i style="background:#f39c12"></i>${L('Thế chấp', 'Pledged')} ${pledged}</span>
+              <span><i style="background:#9b59b6"></i>${L('Bên ngoài', 'External')} ${others}</span>
+              <span><i style="background:#2ecc71"></i>${L('Quỹ IPO', 'Float')} ${floatN}</span>
+              <span>${L('Tổng CP', 'Total')} ${total}</span>
             </div>
             <div class="co-table-wrap">
               <table class="co-table">
-                <thead><tr><th>股东</th><th class="right">持股</th><th class="right">占比</th><th class="right">备注</th></tr></thead>
+                <thead><tr><th>${L('Cổ đông', 'Holder')}</th><th class="right">${L('Số CP', 'Shares')}</th><th class="right">${L('Tỷ lệ', 'Pct')}</th><th class="right">${L('Ghi chú', 'Note')}</th></tr></thead>
                 <tbody>
                   ${holders.map(h => `
                     <tr class="${h.isYou ? 'you' : ''}">
                       <td class="${h.isYou ? 'you' : ''}">${h.isYou ? '👑 ' : ''}${h.name}</td>
                       <td class="right">${h.n}</td>
                       <td class="right">${((h.n / total) * 100).toFixed(1)}%</td>
-                      <td class="right muted">${h.isYou && h.pledged ? `质押 ${h.pledged}` : (h.isYou ? '创始人' : '入股')}</td>
+                      <td class="right muted">${h.isYou && h.pledged ? `${L('Thế chấp', 'Pledged')} ${h.pledged}` : (h.isYou ? L('Sáng lập', 'Founder') : L('Góp vốn', 'Investor'))}</td>
                     </tr>`).join('')}
-                  ${floatN > 0 ? `<tr><td>🌐 公众流通</td><td class="right">${floatN}</td><td class="right">${((floatN / total) * 100).toFixed(1)}%</td><td class="right muted">可买入</td></tr>` : ''}
+                  ${floatN > 0 ? `<tr><td>🌐 ${L('Lưu hành IPO', 'Public Float')}</td><td class="right">${floatN}</td><td class="right">${((floatN / total) * 100).toFixed(1)}%</td><td class="right muted">${L('Có thể mua', 'Available')}</td></tr>` : ''}
                 </tbody>
               </table>
             </div>
           </div>
 
           <div class="co-panel co-panel-invest">
-            <h3>对外投资组合</h3>
+            <h3>${L('Danh mục đầu tư ngoài', 'External Holdings')}</h3>
             ${investRows.length ? `
               <div class="co-invest-list">
                 ${investRows.map(r => `
                   <div class="co-invest-row">
                     <span>${r.oind?.icon || '🏢'}</span>
                     <span class="grow"><b>${r.other.name}</b> · ${r.oind?.name || ''}
-                      <span class="muted">×${r.sh} 股 · 市价 ${formatMoney(r.price)}</span></span>
-                    <span style="color:var(--gold)">股息 ${formatMoney(r.div)}/回合</span>
+                      <span class="muted">×${r.sh} ${L('cp', 'sh')} · ${L('Giá', 'Price')} ${formatMoney(r.price)}</span></span>
+                    <span style="color:var(--gold)">${L('Cổ tức', 'Div')} ${formatMoney(r.div)}${L('/lượt', '/turn')}</span>
                   </div>`).join('')}
-              </div>` : '<p class="muted co-empty">暂无对外持股 · 可在「入股」买入他人公司</p>'}
+              </div>` : `<p class="muted co-empty">${L('Chưa đầu tư công ty nào · Dùng nút «Góp vốn» để mua cổ phần', 'No external holdings · Use "Invest" to buy shares')}</p>`}
           </div>
 
           <div class="co-panel co-panel-ops">
-            <h3>经营操作</h3>
+            <h3>${L('Điều hành doanh nghiệp', 'Operations')}</h3>
             <div class="co-actions">
               <button type="button" class="co-act primary-act" data-up ${canUp ? '' : 'disabled'}>
-                <div class="t">⬆️ 升级总部 ${c.level < COMPANY_MAX_LEVEL ? `→ Lv${c.level + 1}` : '(已满级)'}</div>
+                <div class="t">⬆️ ${L('Nâng cấp trụ sở', 'Upgrade HQ')} ${c.level < COMPANY_MAX_LEVEL ? `→ Lv${c.level + 1}` : L('(Tối đa)', '(Max)')}</div>
                 <div class="d">${c.level < COMPANY_MAX_LEVEL
-                  ? `费用 ${formatMoney(upCost)} · 消耗 📜 公司卡 ×1 · 提升估值与分红池`
-                  : '已达最高等级'}</div>
+                  ? L(`Phí ${formatMoney(upCost)} · Cần 📜 Giấy phép CT ×1 · Tăng định giá & cổ tức`, `Cost ${formatMoney(upCost)} · 1× Charter · Boosts valuation & dividend pool`)
+                  : L('Đã đạt cấp cao nhất', 'Maximum level reached')}</div>
               </button>
               <button type="button" class="co-act" data-ipo ${canIpo ? '' : 'disabled'}>
-                <div class="t">📢 ${c.ipo ? '已完成 IPO' : '启动 IPO 上市'}</div>
+                <div class="t">📢 ${c.ipo ? L('Đã hoàn tất IPO', 'IPO Completed') : L('Niêm yết IPO', 'Launch IPO')}</div>
                 <div class="d">${c.ipo
-                  ? '公众池已开放，他人可买入'
-                  : `需 Lv≥${COMPANY_IPO_MIN_LEVEL} · 抛出 30 股套现 ≈ ${formatMoney(unit * 30)}`}</div>
+                  ? L('Quỹ công chúng đã mở để người khác mua', 'Public float open for investors')
+                  : L(`Cần Lv≥${COMPANY_IPO_MIN_LEVEL} · Bán 30 cp thu về ≈ ${formatMoney(unit * 30)}`, `Requires Lv≥${COMPANY_IPO_MIN_LEVEL} · Issue 30 sh for ≈ ${formatMoney(unit * 30)}`)}</div>
               </button>
               <button type="button" class="co-act danger-act" data-pledge ${canPledge ? '' : 'disabled'}>
-                <div class="t">🏦 质押 5 股贷款</div>
-                <div class="d">到账约 ${formatMoney(5 * (SHARE_PLEDGE_LOAN * Math.max(1, c.level)))} · 质押股不分红</div>
+                <div class="t">🏦 ${L('Thế chấp 5 CP vay vốn', 'Pledge 5 Shares')}</div>
+                <div class="d">${L(`Nhận khoảng ${formatMoney(5 * (SHARE_PLEDGE_LOAN * Math.max(1, c.level)))} · CP thế chấp không chia cổ tức`, `Receive ≈ ${formatMoney(5 * (SHARE_PLEDGE_LOAN * Math.max(1, c.level)))} · Pledged shares earn no dividend`)}</div>
               </button>
               <button type="button" class="co-act" data-unpledge ${canUnpledge ? '' : 'disabled'}>
-                <div class="t">🔓 赎回质押股</div>
-                <div class="d">${canUnpledge ? `当前质押 ${pledged} 股 · 用现金赎回恢复分红` : '当前无质押股份'}</div>
+                <div class="t">🔓 ${L('Chuộc CP thế chấp', 'Redeem Pledged')}</div>
+                <div class="d">${canUnpledge ? L(`Đang thế chấp ${pledged} cp · Dùng tiền mặt chuộc lại để nhận cổ tức`, `${pledged} pledged · Redeem with cash to restore dividends`) : L('Không có cổ phần đang thế chấp', 'No shares currently pledged')}</div>
               </button>
             </div>
             <p class="muted co-ops-tip">
-              他人可通过「入股」买入你的股份（公允价即时成交）。监管智能体可能抽查高杠杆与 IPO 控制权。
+              ${L('Người chơi khác có thể mua cổ phần qua «Góp vốn». Cơ quan giám sát có thể kiểm tra đòn bẩy cao và quyền kiểm soát IPO.', 'Other players can buy your shares via "Invest". Regulators may audit high leverage and IPO control.')}
             </p>
             ${sellable > 0 ? `
               <button type="button" class="co-act" data-private ${!hasTargets ? 'disabled' : ''} style="background:linear-gradient(135deg,#2a5a3a,#1a3a2a);border-color:#4a8">
-                <div class="t">🤝 私募融资</div>
-                <div class="d">可卖出 <b>${sellable}</b> 股 · 公允价 ${formatMoney(unit)}/股 · 定向寻找投资者</div>
+                <div class="t">🤝 ${L('Gọi vốn riêng (Private Placement)', 'Private Placement')}</div>
+                <div class="d">${L(`Có thể bán <b>${sellable}</b> cp · Giá hợp lý ${formatMoney(unit)}/cp · Mời nhà đầu tư`, `Sell up to <b>${sellable}</b> sh · Fair value ${formatMoney(unit)}/sh · Pitch to investor`)}</div>
               </button>` : ''}
           </div>
         </div>
 
         <footer class="company-fs-foot btn-row">
-          <button type="button" class="primary" data-close>完 成</button>
+          <button type="button" class="primary" data-close>${L('Hoàn tất', 'Done')}</button>
         </footer>
       </div>`, { layout: 'wide', kind: 'company' });
 
@@ -1640,59 +1830,61 @@ export class UI {
     };
     bind('[data-up]', () => {
       if (!game.canUpgradeCompany(player)) {
-        this.toast((player.items?.charter || 0) < 1 ? '需要 📜 公司卡才能升级' : '无法升级（现金/等级）');
+        this.toast((player.items?.charter || 0) < 1 ? L('Cần 📜 Giấy phép Công ty để nâng cấp', 'Requires 📜 Company Charter') : L('Không thể nâng cấp (tiền / cấp độ)', 'Cannot upgrade (cash / level)'));
         return;
       }
-      if (!game.upgradeCompany(player)) { this.toast('升级失败'); return; }
-      this.log(`${player.name} 消耗公司卡，公司升级到 Lv${player.company.level}！`, 'good');
+      if (!game.upgradeCompany(player)) { this.toast(L('Nâng cấp thất bại', 'Upgrade failed')); return; }
+      this.log(L(`${player.name} dùng Giấy phép Công ty, nâng cấp công ty lên Lv${player.company.level}!`, `${player.name} upgraded their company to Lv${player.company.level}!`), 'good');
       onChange(); render();
     });
     bind('[data-ipo]', () => {
       const r = game.doIPO(player);
-      if (!r) { this.toast('暂不可 IPO'); return; }
-      this.log(`${player.name} 公司 IPO！抛出 ${r.n} 股，套现 <span class="gold">${formatMoney(r.raised)}</span>`, 'good');
+      if (!r) { this.toast(L('Chưa thể IPO', 'Cannot launch IPO yet')); return; }
+      this.log(L(`${player.name} niêm yết IPO! Phát hành ${r.n} cp, huy động <span class="gold">${formatMoney(r.raised)}</span>`, `${player.name} launched IPO! Issued ${r.n} sh, raised <span class="gold">${formatMoney(r.raised)}</span>`), 'good');
       onChange(); render();
     });
     bind('[data-pledge]', () => {
       const r = game.pledgeSharesForLoan(player, 5);
-      if (!r) { this.toast('无法质押'); return; }
-      this.log(`${player.name} 质押公司股 ${r.n} 手，获贷 ${formatMoney(r.loan)}`, 'card');
+      if (!r) { this.toast(L('Không thể thế chấp', 'Cannot pledge shares')); return; }
+      this.log(L(`${player.name} thế chấp ${r.n} cổ phần công ty, vay được ${formatMoney(r.loan)}`, `${player.name} pledged ${r.n} shares for a ${formatMoney(r.loan)} loan`), 'card');
       onChange(); render();
     });
     bind('[data-unpledge]', () => {
       const n = Math.min(5, player.company.pledged || 0);
       const r = game.unpledgeShares(player, n);
-      if (!r) { this.toast('赎回失败（现金不足或无质押）'); return; }
-      this.log(`${player.name} 赎回质押股 ${r.n} 手（${formatMoney(r.cost)}）`, 'good');
+      if (!r) { this.toast(L('Chuộc thất bại (thiếu tiền hoặc không có thế chấp)', 'Redeem failed (insufficient cash or none pledged)')); return; }
+      this.log(L(`${player.name} chuộc lại ${r.n} cổ phần thế chấp (${formatMoney(r.cost)})`, `${player.name} redeemed ${r.n} pledged shares (${formatMoney(r.cost)})`), 'good');
       onChange(); render();
     });
     bind('[data-private]', async () => {
       const targets = game.players.filter(o => o.id !== player.id && !o.bankrupt && o.money >= unit);
-      if (!targets.length) { this.toast('没有玩家买得起'); return; }
-      const tid = await this.askPlayer('🤝 私募融资 · 选择投资者', targets);
+      if (!targets.length) { this.toast(L('Không có người chơi nào đủ tiền mua', 'No player can afford a share')); return; }
+      const tid = await this.askPlayer(L('🤝 Gọi vốn riêng · Chọn nhà đầu tư', '🤝 Private Placement · Pick Investor'), targets);
       if (tid == null) return;
       const t = game.players[tid];
       const maxN = Math.min(sellable, Math.floor(t.money / unit));
-      if (maxN <= 0) { this.toast('对方资金不足'); return; }
+      if (maxN <= 0) { this.toast(L('Đối phương không đủ tiền', 'Target lacks sufficient cash')); return; }
       const nOpts = [1, 2, 5, 10].filter(n => n <= maxN);
       if (maxN > 0 && !nOpts.includes(maxN)) nOpts.push(maxN);
       const n = await this.openPickOverlay({
-        title: `私募 · 出售给 ${t.name}`,
-        sub: `价格 ${formatMoney(unit)}/股 · 对方现金 ${formatMoney(t.money)}`,
-        options: nOpts.map(v => ({ id: v, label: `${v} 股`, meta: `共 ${formatMoney(unit * v)}` })),
+        title: L(`Gọi vốn riêng · Bán cho ${t.name}`, `Private Placement · Sell to ${t.name}`),
+        sub: L(`Giá ${formatMoney(unit)}/cp · Tiền mặt đối phương ${formatMoney(t.money)}`, `Price ${formatMoney(unit)}/sh · Target cash ${formatMoney(t.money)}`),
+        options: nOpts.map(v => ({ id: v, label: `${v} ${L('cp', 'sh')}`, meta: `${L('Tổng', 'Total')} ${formatMoney(unit * v)}` })),
       });
       if (n == null) return;
-      // 目标方同意确认
       if (!t.isAI) {
         const ok = await this.confirmAction(
-          `🤝 ${player.name} 想向你私募出售 ${n} 股（每股 ${formatMoney(unit)}，共 ${formatMoney(unit * n)}）`,
-          '接受', '拒绝'
+          L(
+            `🤝 ${player.name} muốn bán riêng cho bạn ${n} cổ phần (${formatMoney(unit)}/cp, tổng ${formatMoney(unit * n)})`,
+            `🤝 ${player.name} offers you ${n} private shares (${formatMoney(unit)}/sh, total ${formatMoney(unit * n)})`,
+          ),
+          L('Chấp nhận', 'Accept'), L('Từ chối', 'Decline'),
         );
         if (!ok) return;
       }
       const r = game.investCompany?.(t, player, +n, false);
-      if (!r) { this.toast('交易失败'); return; }
-      this.log(`${player.name} 私募出售 ${r.n} 股给 ${t.name}（${formatMoney(r.cost)}）`, 'good');
+      if (!r) { this.toast(L('Giao dịch thất bại', 'Transaction failed')); return; }
+      this.log(L(`${player.name} bán riêng ${r.n} cổ phần cho ${t.name} (${formatMoney(r.cost)})`, `${player.name} sold ${r.n} private shares to ${t.name} (${formatMoney(r.cost)})`), 'good');
       onChange(); render();
     });
     bind('[data-close]', () => {
@@ -1702,8 +1894,7 @@ export class UI {
     });
   }
 
-  // ---------- 入股（全屏铺满） ----------
-  /** 公允价即时入股其他玩家公司；全屏卡片网格 */
+  // ---------- Invest (Fullscreen) ----------
   openInvest(game, me, onChange, opts = {}) {
     if (this.modalOpen) return;
     this._investUi?.close?.();
@@ -1711,119 +1902,130 @@ export class UI {
       this._investUi = openInvestMarket(game, me, onChange, {
         log: (html, cls) => this.log(html, cls),
         toast: (m) => this.toast(m),
+        confirmAction: (msg, y, n) => this.confirmAction(msg, y, n),
       }, {}, { tradeable: opts.tradeable !== false && opts.readOnly !== true });
     });
   }
 
-  /** @deprecated 保留别名，交易已改为入股 */
+  /** @deprecated */
   openTrade(game, me, onPropose) {
     this.openInvest(game, me, () => onPropose?.({ invested: true }));
   }
 
   promptBankPledge(player, { shares, loan }) {
     this._openModal(`
-      <h2>🏦 银行智能体</h2>
+      <h2>🏦 ${L('Tư vấn Ngân hàng', 'Bank Advisor')}</h2>
       <div class="modal-body">
-        <p>检测到你现金紧张。可用公司股质押贷款：</p>
-        <p>质押 <b>${shares}</b> 手 → 到账 <b style="color:var(--gold)">${formatMoney(loan)}</b></p>
-        <p class="muted">质押期间该部分股份不参与分红；债务仍计息。</p>
+        <p>${L('Phát hiện bạn đang thiếu tiền mặt. Bạn có thể thế chấp cổ phần công ty để vay vốn:', 'Low cash detected. You can pledge company shares for an emergency loan:')}</p>
+        <p>${L('Thế chấp', 'Pledge')} <b>${shares}</b> ${L('cổ phần', 'shares')} → ${L('Nhận ngay', 'Receive')} <b style="color:var(--gold)">${formatMoney(loan)}</b></p>
+        <p class="muted">${L('Cổ phần thế chấp không nhận cổ tức; khoản vay vẫn tính lãi.', 'Pledged shares earn no dividends; loan still accrues interest.')}</p>
       </div>
       <div class="btn-row">
-        <button class="primary" data-choice="yes">接受质押贷款</button>
-        <button data-choice="no">拒绝</button>
+        <button class="primary" data-choice="yes">${L('Đồng ý thế chấp vay', 'Accept Pledge Loan')}</button>
+        <button data-choice="no">${L('Từ chối', 'Decline')}</button>
       </div>`);
     return this._modalButtons().then(c => c === 'yes');
   }
 
-  /** 交易结果展示（AI 回应） */
   showTradeResponse(sellerName, decision, counterPrice, say) {
-    const heads = { accept: '✅ 同意成交', reject: '❌ 拒绝交易', counter: '💬 提出还价' };
+    const heads = {
+      accept: L('✅ Đồng ý giao dịch', '✅ Deal Accepted'),
+      reject: L('❌ Từ chối giao dịch', '❌ Deal Rejected'),
+      counter: L('💬 Đề xuất giá mới', '💬 Counter Offer'),
+    };
     const body = decision === 'counter'
-      ? `<p>对方还价 <b style="color:var(--gold)">${formatMoney(counterPrice)}</b></p>`
+      ? `<p>${L('Đối phương trả giá', 'Counter offer')}: <b style="color:var(--gold)">${formatMoney(counterPrice)}</b></p>`
       : '';
     this._openModal(`
       <h2>${heads[decision]}</h2>
       <div class="modal-body">
-        <p><b>${sellerName}</b>：「${say}」</p>
+        <p><b>${sellerName}</b>: "${say}"</p>
         ${body}
       </div>
       <div class="btn-row">
-        ${decision === 'counter' ? '<button class="primary" data-choice="accept">接受还价</button>' : ''}
-        <button data-choice="close">${decision === 'counter' ? '放弃' : '好的'}</button>
+        ${decision === 'counter' ? `<button class="primary" data-choice="accept">${L('Chấp nhận giá mới', 'Accept Counter')}</button>` : ''}
+        <button data-choice="close">${decision === 'counter' ? L('Bỏ qua', 'Decline') : L('OK', 'OK')}</button>
       </div>`);
     return this._modalButtons();
   }
 
-  /** 交易确认弹窗（由交易"对方"确认）：responder='seller' 卖方确认 / 'buyer' 买方确认 */
-  promptIncomingTrade({ buyerName, sellerName, tileIdx, price, responder = 'seller', buyerMoney = 0 }) {
-    const t = TILES[tileIdx];
+  promptIncomingTrade({ buyerName, sellerName, tileIdx, price, responder = 'seller', buyerMoney = 0, game = null }) {
+    const t = gameTiles(game)[tileIdx];
     const text = responder === 'buyer'
-      ? `<p><b>${sellerName}</b> 想把 <b>${t.name}</b> 以 <b style="color:var(--gold)">${formatMoney(price)}</b> 卖给你（市值 ${formatMoney(t.price)}，你的现金 ${formatMoney(buyerMoney)}）。</p><p class="muted">由买方玩家确认</p>`
-      : `<p><b>${buyerName}</b> 想出价 <b style="color:var(--gold)">${formatMoney(price)}</b> 收购你的 <b>${t.name}</b>（市值 ${formatMoney(t.price)}）。</p><p class="muted">由卖方玩家确认</p>`;
+      ? L(
+        `<p><b>${sellerName}</b> muốn bán <b>${t.name}</b> cho bạn với giá <b style="color:var(--gold)">${formatMoney(price)}</b> (giá thị trường ${formatMoney(t.price)}, tiền của bạn ${formatMoney(buyerMoney)}).</p><p class="muted">Người mua xác nhận</p>`,
+        `<p><b>${sellerName}</b> wants to sell <b>${t.name}</b> to you for <b style="color:var(--gold)">${formatMoney(price)}</b> (market value ${formatMoney(t.price)}, your cash ${formatMoney(buyerMoney)}).</p><p class="muted">Buyer confirmation</p>`,
+      )
+      : L(
+        `<p><b>${buyerName}</b> muốn mua <b>${t.name}</b> của bạn với giá <b style="color:var(--gold)">${formatMoney(price)}</b> (giá thị trường ${formatMoney(t.price)}).</p><p class="muted">Người bán xác nhận</p>`,
+        `<p><b>${buyerName}</b> offers <b style="color:var(--gold)">${formatMoney(price)}</b> to buy your <b>${t.name}</b> (market value ${formatMoney(t.price)}).</p><p class="muted">Seller confirmation</p>`,
+      );
     this._openModal(`
-      <h2>🤝 交易要约</h2>
+      <h2>🤝 ${L('Đề nghị giao dịch', 'Trade Offer')}</h2>
       <div class="modal-body">${text}</div>
       <div class="btn-row">
-        <button class="primary" data-choice="accept">✅ 同意</button>
-        <button class="danger" data-choice="reject">❌ 拒绝</button>
+        <button class="primary" data-choice="accept">✅ ${L('Đồng ý', 'Accept')}</button>
+        <button class="danger" data-choice="reject">❌ ${L('Từ chối', 'Reject')}</button>
       </div>`);
     return this._modalButtons();
   }
 
-  // ---------- 股市（全屏 K 线 + 公告轮播） ----------
-  /** @param {{ tradeable?: boolean, readOnly?: boolean }} [opts] tradeable=false 时只读观战 */
+  // ---------- Stock Market (Fullscreen K-line) ----------
   openStock(game, player, onChange, opts = {}) {
     const tradeable = opts.tradeable !== false && opts.readOnly !== true;
+    this._stockUi?.close?.();
     import('./stockMarket.js').then(({ openStockMarket }) => {
-      openStockMarket(game, player, onChange, {
+      this._stockUi = openStockMarket(game, player, onChange, {
         log: (html, cls) => this.log(html, cls),
         toast: (m) => this.toast(m),
       }, {}, { tradeable, readOnly: !tradeable });
     });
   }
 
-  // ---------- 建设 ----------
+  // ---------- Build ----------
   openBuild(game, player, onChange) {
+    const tiles = gameTiles(game);
+    const groups = gameGroups(game);
     const render = () => {
       const sets = game.buildableSets(player.id);
       const sellable = game.playerProperties(player.id).filter(i => game.houses[i] > 0);
       const permits = player.items?.permit || 0;
-      let html = `<h2>🏠 楼宇建设
-        <small style="color:#9ab">现金 ${formatMoney(player.money)}
-          · 🏗️ 建设卡 <b style="color:${permits > 0 ? '#7dffa0' : '#ff8a80'}">${permits}</b>
-          · 每建一级消耗 1 张建设卡 + 建楼费</small></h2><div class="modal-body">`;
+      let html = `<h2>🏠 ${L('Xây dựng Cao ốc', 'Build Towers')}
+        <small style="color:#9ab">${L('Tiền mặt', 'Cash')} ${formatMoney(player.money)}
+          · 🏗️ ${L('Giấy phép XD', 'Build Permit')} <b style="color:${permits > 0 ? '#7dffa0' : '#ff8a80'}">${permits}</b>
+          · ${L('Mỗi cấp tốn 1 giấy phép + phí xây', '1 permit + build fee per level')}</small></h2><div class="modal-body">`;
       if (permits < 1) {
-        html += '<p style="color:#e67e22">没有建设卡，无法建楼。风口/风险牌可获得建设卡；卖楼不需要卡。</p>';
+        html += `<p style="color:#e67e22">${L('Chưa có Giấy phép Xây dựng. Nhận thêm từ thẻ Cơ hội / Rủi ro; bán nhà không cần giấy phép.', 'No Build Permits available. Earn permits from Chance/Risk cards; selling requires no permit.')}</p>`;
       }
       if (sets.length === 0 && sellable.length === 0) {
-        html += '<p>你还没有地产。<br/><small>买地后即可在此建楼（最多 5 级，第 5 级为地标大厦），楼宇会真实矗立在棋盘上。</small></p>';
+        html += `<p>${L('Bạn chưa sở hữu lô đất nào.<br/><small>Mua đất để xây cao ốc (tối đa cấp 5 — Tòa nhà Biểu tượng), hiển thị trực tiếp trên bản đồ 3D.</small>', 'You do not own any properties yet.<br/><small>Buy land to build towers (up to Lv 5 Landmark), rendered live on the 3D board.</small>')}</p>`;
       }
       for (const set of sets) {
-        const g = INDUSTRIES[set.color];
-        const st = INDUSTRY_STATES[game.industry[set.color]];
-        html += `<div class="build-set"><h3>${g.icon} ${g.name} ${st.icon}（每级 ${formatMoney(TILES[set.tiles[0]].houseCost)} + 建设卡）</h3>`;
+        const g = groups[set.color] || { icon: '🏠', name: set.color };
+        const st = INDUSTRY_STATES[game.industry[set.color] ?? 1] || INDUSTRY_STATES[1];
+        html += `<div class="build-set"><h3>${g.icon} ${g.name} ${st.icon} (${formatMoney(tiles[set.tiles[0]].houseCost)}${L('/cấp + Giấy phép', '/lv + Permit')})</h3>`;
         for (const i of set.tiles) {
           const h = game.houses[i];
-          const stars = h >= 5 ? '🏙️ 地标' : '🏬'.repeat(h) + '·'.repeat(4 - h);
+          const stars = h >= 5 ? `🏙️ ${L('Biểu tượng', 'Landmark')}` : '🏬'.repeat(h) + '·'.repeat(4 - h);
           html += `<div class="build-prop">
-            <span class="bp-name">${TILES[i].name}</span>
+            <span class="bp-name">${tiles[i].name}</span>
             <span class="bp-houses">${stars}</span>
-            <button data-build="${i}" ${game.canBuild(player, i) ? '' : 'disabled'}>＋建</button>
-            <button data-sell="${i}" ${game.canSellHouse(player, i) ? '' : 'disabled'}>－卖</button>
+            <button data-build="${i}" ${game.canBuild(player, i) ? '' : 'disabled'}>＋${L('Xây', 'Build')}</button>
+            <button data-sell="${i}" ${game.canSellHouse(player, i) ? '' : 'disabled'}>－${L('Bán', 'Sell')}</button>
           </div>`;
         }
         html += '</div>';
       }
-      html += `</div><div class="btn-row"><button class="primary" data-close>完 成</button></div>`;
+      html += `</div><div class="btn-row"><button class="primary" data-close>${L('Hoàn tất', 'Done')}</button></div>`;
       this._openModal(html);
       this.el.modalBox.querySelectorAll('[data-build]').forEach(btn => btn.onclick = () => {
         const i = +btn.dataset.build;
         if (!game.canBuild(player, i)) {
-          this.toast((player.items?.permit || 0) < 1 ? '需要 🏗️ 建设卡' : '无法建设');
+          this.toast((player.items?.permit || 0) < 1 ? L('Cần 🏗️ Giấy phép Xây dựng', 'Requires 🏗️ Build Permit') : L('Không thể xây dựng', 'Cannot build'));
           return;
         }
         if (game.buyHouse(player, i)) {
-          this.log(`${player.name} 消耗建设卡，在 ${TILES[i].name} 起了一级楼`, 'good');
+          this.log(L(`${player.name} dùng Giấy phép Xây dựng, xây thêm 1 cấp tại ${tiles[i].name}`, `${player.name} built 1 level on ${tiles[i].name}`), 'good');
           onChange();
           render();
         }
@@ -1837,8 +2039,8 @@ export class UI {
     render();
   }
 
-  /** 拆迁卡目标选择 */
   openDemolish(game, player, onPick) {
+    const tiles = gameTiles(game);
     const targets = [];
     for (const other of game.players) {
       if (other.id === player.id || other.bankrupt) continue;
@@ -1846,18 +2048,18 @@ export class UI {
         if (game.houses[i] > 0) targets.push({ i, owner: other });
       }
     }
-    if (!targets.length) { this.toast('场上没有可拆除的建筑'); return; }
+    if (!targets.length) { this.toast(L('Không có công trình nào để phá dỡ', 'No buildings to demolish')); return; }
     targets.sort((a, b) => game.houses[b.i] - game.houses[a.i]);
     this._openModal(`
-      <h2>💥 拆迁卡：选择目标</h2>
+      <h2>💥 ${L('Thẻ Phá dỡ: Chọn mục tiêu', 'Demolish: Choose Target')}</h2>
       <div class="modal-body">
         ${targets.slice(0, 8).map(({ i, owner }) => `
           <div class="panel-row">
-            <span class="grow">${TILES[i].name}（${owner.name}，${game.houses[i] >= 5 ? '地标' : game.houses[i] + '级'}）</span>
-            <button class="danger" data-target="${i}">拆除</button>
+            <span class="grow">${tiles[i].name} (${owner.name}, ${game.houses[i] >= 5 ? L('Biểu tượng', 'Landmark') : L(`Cấp ${game.houses[i]}`, `Lv${game.houses[i]}`)})</span>
+            <button class="danger" data-target="${i}">${L('Phá dỡ', 'Demolish')}</button>
           </div>`).join('')}
       </div>
-      <div class="btn-row"><button data-close>取消</button></div>`);
+      <div class="btn-row"><button data-close>${L('Hủy', 'Cancel')}</button></div>`);
     this.el.modalBox.querySelectorAll('[data-target]').forEach(b => b.onclick = () => {
       this.closeModal();
       onPick(+b.dataset.target);
@@ -1865,7 +2067,7 @@ export class UI {
     this.el.modalBox.querySelector('[data-close]').onclick = () => this.closeModal();
   }
 
-  // ---------- AI 设置 ----------
+  // ---------- AI Settings ----------
   openSettings(client, onSave) {
     if (this.modalOpen) return;
     import('../llm/deepseek.js').then(({ DEEPSEEK_MODELS }) => {
@@ -1874,19 +2076,20 @@ export class UI {
         `<option value="${m.id}" ${client.model === m.id ? 'selected' : ''}>${m.label}</option>`,
       ).join('');
       this._openModal(`
-      <h2>⚙️ DeepSeek AI 设置</h2>
+      <h2>⚙️ ${L('Cài đặt DeepSeek AI', 'DeepSeek AI Settings')}</h2>
       <div class="modal-body">
         <p class="muted" style="margin-bottom:10px;line-height:1.5">
-          官方文档：api-docs.deepseek.com · base_url =
-          <code>https://api.deepseek.com</code> · 开发环境走 <code>/ds</code> 代理。
-          配置 Key 后：购地 / 交易谈判 / 聊天 / 部分回合决策走大模型；未配置则本地启发式。
+          ${L(
+            'Tài liệu: api-docs.deepseek.com · base_url = <code>https://api.deepseek.com</code> · Môi trường dev qua proxy <code>/ds</code>. Khi có API Key, AI sẽ dùng LLM cho mua đất, thương lượng, trò chuyện và quyết định lượt; không có Key sẽ dùng chiến thuật nội bộ.',
+            'Docs: api-docs.deepseek.com · base_url = <code>https://api.deepseek.com</code> · Dev uses <code>/ds</code> proxy. With an API Key, AI uses the LLM for buying, trading, chat & turn strategy; otherwise falls back to built-in heuristics.',
+          )}
         </p>
         <div class="settings-row">
-          <label>API Key（仅存本机 localStorage，直发 DeepSeek）</label>
+          <label>${L('API Key (chỉ lưu cục bộ trong localStorage, gửi trực tiếp tới DeepSeek)', 'API Key (stored locally in localStorage, sent directly to DeepSeek)')}</label>
           <input type="password" id="set-key" placeholder="sk-..." value="${client.key || ''}" autocomplete="off" />
         </div>
         <div class="settings-row">
-          <label>模型</label>
+          <label>${L('Mô hình (Model)', 'Model')}</label>
           <select id="set-model">
             ${modelOpts || `
               <option value="deepseek-v4-flash" selected>deepseek-v4-flash</option>
@@ -1894,27 +2097,27 @@ export class UI {
           </select>
         </div>
         <div class="settings-row">
-          <label>思考模式（V4 thinking）</label>
+          <label>${L('Chế độ suy luận (V4 thinking)', 'Thinking Mode (V4 thinking)')}</label>
           <select id="set-think">
-            <option value="auto" ${client.thinking === 'auto' ? 'selected' : ''}>auto（决策关·聊天按模型）</option>
-            <option value="disabled" ${client.thinking === 'disabled' ? 'selected' : ''}>disabled 非思考（更快更省）</option>
-            <option value="enabled" ${client.thinking === 'enabled' ? 'selected' : ''}>enabled 思考模式</option>
+            <option value="auto" ${client.thinking === 'auto' ? 'selected' : ''}>${L('auto (quyết định tắt · chat theo model)', 'auto (off for decisions · model default for chat)')}</option>
+            <option value="disabled" ${client.thinking === 'disabled' ? 'selected' : ''}>${L('disabled (nhanh hơn, tiết kiệm hơn)', 'disabled (faster & cheaper)')}</option>
+            <option value="enabled" ${client.thinking === 'enabled' ? 'selected' : ''}>${L('enabled (bật suy luận sâu)', 'enabled (deep reasoning)')}</option>
           </select>
         </div>
         <div class="settings-row">
-          <label>自定义完整接口 URL（留空自动：/ds/chat/completions → api.deepseek.com）</label>
+          <label>${L('URL API tùy chỉnh (để trống dùng mặc định: /ds/chat/completions → api.deepseek.com)', 'Custom Endpoint URL (blank = default /ds/chat/completions → api.deepseek.com)')}</label>
           <input type="text" id="set-ep" placeholder="https://api.deepseek.com/chat/completions" value="${client.endpoint || ''}" />
         </div>
         <div id="settings-status" class="muted">
           ${client.enabled
-            ? `已配置 · 模型 ${client.model} · 调用 ${client.stats.calls} 次 / ${client.stats.tokens} tokens`
-            : '未配置 Key → AI 使用内置策略 + 台词（不是 DeepSeek）'}
+            ? L(`Đã cấu hình · Model ${client.model} · ${client.stats.calls} lượt gọi / ${client.stats.tokens} tokens`, `Configured · ${client.model} · ${client.stats.calls} calls / ${client.stats.tokens} tokens`)
+            : L('Chưa có Key → AI đang dùng chiến thuật & thoại có sẵn', 'No Key configured → AI uses built-in strategy & banter')}
         </div>
       </div>
       <div class="btn-row">
-        <button class="primary" id="set-save">保存</button>
-        <button id="set-test">测试连接</button>
-        <button data-close>关闭</button>
+        <button class="primary" id="set-save">${L('Lưu', 'Save')}</button>
+        <button id="set-test">${L('Kiểm tra kết nối', 'Test Connection')}</button>
+        <button data-close>${L('Đóng', 'Close')}</button>
       </div>`, { layout: 'wide', kind: 'settings' });
 
       const applySave = () => {
@@ -1928,64 +2131,66 @@ export class UI {
       $('#set-save').onclick = () => {
         applySave();
         $('#settings-status').textContent = client.enabled
-          ? `✅ 已保存 · ${client.model} 已上线`
-          : '已保存（未配置 Key，仍用本地策略）';
+          ? L(`✅ Đã lưu · ${client.model} đã sẵn sàng`, `✅ Saved · ${client.model} is online`)
+          : L('Đã lưu (chưa có Key, tiếp tục dùng AI nội bộ)', 'Saved (no Key, using built-in AI)');
         onSave?.();
       };
       $('#set-test').onclick = async () => {
-        $('#settings-status').textContent = '⏳ 测试中…';
+        $('#settings-status').textContent = L('⏳ Đang kiểm tra…', '⏳ Testing…');
         applySave();
         const r = await client.test();
         $('#settings-status').textContent = r.ok
-          ? `✅ 连接成功（${r.ms}ms）：${r.reply}`
-          : `❌ 连接失败：${r.error || '请检查 Key / 网络 / 接口'}`;
+          ? L(`✅ Kết nối thành công (${r.ms}ms): ${r.reply}`, `✅ Connected (${r.ms}ms): ${r.reply}`)
+          : L(`❌ Kết nối thất bại: ${r.error || 'Vui lòng kiểm tra Key / mạng / URL'}`, `❌ Connection failed: ${r.error || 'Check Key / network / endpoint'}`);
       };
       this.el.modalBox.querySelector('[data-close]').onclick = () => this.closeModal();
     });
   }
 
-  // ---------- 格子信息 ----------
+  // ---------- Tile Info ----------
   showTileInfo(tileIdx, game, x, y) {
-    const t = TILES[tileIdx];
+    const tiles = gameTiles(game);
+    const groups = gameGroups(game);
+    const t = tiles[tileIdx];
     let html = '';
     if (t.type === 'property') {
-      const ind = INDUSTRIES[t.color];
+      const ind = groups[t.color] || { icon: '🏠', name: t.color, css: '#6eb0ff' };
       const mult = game.industryMult(t.color);
       const ownerId = game.owner?.[tileIdx] ?? -1;
       const boost = game.industryRentBoost?.(t.color, ownerId >= 0 ? ownerId : null) ?? 1;
       const totalMult = mult * boost;
-      const st = INDUSTRY_STATES[game.industry[t.color]];
-      const labels = ['空地', '1级', '2级', '3级', '4级', '地标'];
+      const st = INDUSTRY_STATES[game.industry[t.color] ?? 1] || INDUSTRY_STATES[1];
+      const labels = [L('Đất trống', 'Base'), L('Cấp 1', 'Lv 1'), L('Cấp 2', 'Lv 2'), L('Cấp 3', 'Lv 3'), L('Cấp 4', 'Lv 4'), L('Biểu tượng', 'Landmark')];
       const boostTip = boost > 1.001
-        ? ` · 抬租×${boost.toFixed(2)}（购产热度+业主持股）`
+        ? L(` · Tăng thuê×${boost.toFixed(2)} (độ nóng + cổ phiếu chủ đất)`, ` · Boost×${boost.toFixed(2)} (heat + owner shares)`)
         : '';
       html = `<div class="color-bar" style="background:${ind.css}"></div>
         <h3>${ind.icon} ${t.name}</h3>
-        <p>${ind.name} · ${st.icon}${st.name}（景气×${mult}${boostTip}）</p>
-        <p>售价 ${formatMoney(t.price)} · 建楼 ${formatMoney(t.houseCost)}/级</p>
+        <p>${ind.name} · ${st.icon}${st.name} (${L('Chu kỳ', 'Cycle')}×${mult}${boostTip})</p>
+        <p>${L('Giá', 'Price')} ${formatMoney(t.price)} · ${L('Xây', 'Build')} ${formatMoney(t.houseCost)}${L('/cấp', '/lv')}</p>
         <table>${t.rents.map((r, i) => `<tr><td>${labels[i]}</td><td>${formatMoney(Math.max(1, Math.round(r * totalMult)))}</td></tr>`).join('')}</table>`;
     } else if (t.type === 'railroad') {
-      html = `<h3>🚄 ${t.name}</h3><p>售价 ${formatMoney(t.price)}</p><p>租金（按拥有枢纽数）：${RAILROAD_RENTS.map(formatMoney).join(' / ')}</p>`;
+      html = `<h3>🚄 ${t.name}</h3><p>${L('Giá', 'Price')} ${formatMoney(t.price)}</p><p>${L('Tiền thuê theo số đầu mối', 'Rent by hubs owned')}: ${RAILROAD_RENTS.map(formatMoney).join(' / ')}</p>`;
     } else if (t.type === 'utility') {
-      html = `<h3>${t.name}</h3><p>售价 ${formatMoney(t.price)}</p><p>租金 = 骰子点数 × ${formatMoney(ttc(4))}（集齐两家则 × ${formatMoney(ttc(10))}）</p>`;
+      html = `<h3>${t.name}</h3><p>${L('Giá', 'Price')} ${formatMoney(t.price)}</p><p>${L(`Tiền thuê = Điểm xúc xắc × ${formatMoney(ttc(4))} (đủ 2 ô × ${formatMoney(ttc(10))})`, `Rent = Dice × ${formatMoney(ttc(4))} (both owned × ${formatMoney(ttc(10))})`)}</p>`;
     } else {
       const tip = {
-        go: `经过或停留：融资到账 ${formatMoney(GO_SALARY)}`,
-        tax: `缴纳 ${formatMoney(t.amount)}`,
-        jail: '监管约谈 / 配合调查中',
-        parking: '休假中，无事发生',
-        gotojail: '违规经营，当场约谈！',
-        chance: '抽一张风口卡',
-        chest: '抽一张风险卡',
+        go: L(`Đi qua hoặc dừng lại: nhận tài trợ ${formatMoney(GO_SALARY)}`, `Pass or land: collect ${formatMoney(GO_SALARY)}`),
+        tax: L(`Nộp thuế ${formatMoney(t.amount)}`, `Pay tax ${formatMoney(t.amount)}`),
+        jail: L('Cục Giám sát / Đang phối hợp điều tra', 'Regulatory Custody / Visiting'),
+        parking: L('Nghỉ dưỡng miễn phí, không có sự kiện', 'Free parking, nothing happens'),
+        gotojail: L('Vi phạm quy định, lập tức bị tạm giữ!', 'Violation! Sent straight to Custody!'),
+        chance: L('Rút 1 thẻ Cơ hội', 'Draw a Chance card'),
+        chest: L('Rút 1 thẻ Rủi ro', 'Draw a Risk card'),
       }[t.type] || '';
       html = `<h3>${t.name}</h3><p>${tip}</p>`;
     }
     const owner = game.owner[tileIdx];
     if (owner >= 0) {
       const h = game.houses[tileIdx];
-      html += `<p>所有者：<b style="color:${PLAYER_COLORS_CSS[owner]}">${game.players[owner].name}</b>${h > 0 ? (h >= 5 ? ' · 🏙️ 地标' : ` · 🏬 Lv${h}`) : ''}${game.isMortgaged(tileIdx) ? ' <span class="mort-flag">已抵押</span>' : ''}</p>`;
+      html += `<p>${L('Chủ sở hữu', 'Owner')}: <b style="color:${PLAYER_COLORS_CSS[owner]}">${game.players[owner].name}</b>${h > 0 ? (h >= 5 ? ` · 🏙️ ${L('Biểu tượng', 'Landmark')}` : ` · 🏬 Lv${h}`) : ''}${game.isMortgaged(tileIdx) ? ` <span class="mort-flag">${L('Đã thế chấp', 'Mortgaged')}</span>` : ''}</p>`;
     } else if (ownable(t)) {
-      html += '<p style="color:#080">待售中</p>';
+      html += `<p style="color:#080">${L('Đang mở bán', 'For Sale')}</p>`;
     }
     this.el.tileInfo.innerHTML = html;
     this.el.tileInfo.classList.remove('hidden');
@@ -1995,7 +2200,7 @@ export class UI {
     this._tileT = setTimeout(() => this.el.tileInfo.classList.add('hidden'), 4500);
   }
 
-  /** 黑市面板：浏览挂单 / 买入 / 下架 / 待定价 */
+  /** Black Market panel: browse / buy / unlist / price pending */
   openBlackMarket(game, player, onChange) {
     const render = () => this.openBlackMarket(game, player, onChange);
     const market = game.blackMarket || [];
@@ -2011,8 +2216,8 @@ export class UI {
       return `<div class="panel-row">
         <span class="grow">${meta.icon} ${meta.name} · ${seller.name} · <b style="color:var(--gold)">${formatMoney(e.price)}</b></span>
         ${isMine
-          ? `<button data-bm="unlist" data-id="${e.id}" ${room <= 0 ? 'disabled' : ''}>下架</button>`
-          : `<button data-bm="buy" data-id="${e.id}" ${room <= 0 ? 'disabled' : ''}>买入</button>`}
+          ? `<button data-bm="unlist" data-id="${e.id}" ${room <= 0 ? 'disabled' : ''}>${L('Gỡ bán', 'Unlist')}</button>`
+          : `<button data-bm="buy" data-id="${e.id}" ${room <= 0 ? 'disabled' : ''}>${L('Mua', 'Buy')}</button>`}
       </div>`;
     };
 
@@ -2021,7 +2226,7 @@ export class UI {
         const meta = ITEMS[item] || { icon: '🃏', name: item };
         const base = (ITEM_MARKET_BASE || {})[item] || ttc(10);
         return `<div class="panel-row">
-          <span class="grow">📦 待定价：${meta.icon} ${meta.name} · 参考 ${formatMoney(base)}</span>
+          <span class="grow">📦 ${L('Chờ định giá', 'Price')}: ${meta.icon} ${meta.name} · ${L('Tham chiếu', 'Ref')} ${formatMoney(base)}</span>
           <button data-bm="price" data-idx="${idx}" data-val="${Math.round(base*0.5)}">½</button>
           <button data-bm="price" data-idx="${idx}" data-val="${base}">1×</button>
           <button data-bm="price" data-idx="${idx}" data-val="${Math.round(base*2)}">2×</button>
@@ -2030,22 +2235,22 @@ export class UI {
       : '';
 
     const html = `
-      <h2>🏴 卡牌黑市 <small style="color:#9ab">手牌 ${total}/10 · 可买入 ${room} 张</small></h2>
+      <h2>🏴 ${L('Chợ Đen Thẻ Bài', 'Card Black Market')} <small style="color:#9ab">${L('Bài trên tay', 'Hand')} ${total}/10 · ${L(`Còn mua được ${room}`, `Can buy ${room}`)}</small></h2>
       <div class="modal-body" style="max-height:60vh;overflow-y:auto">
         ${pending.length
-          ? `<h3 style="margin:8px 0 4px;color:#f0c75e">📦 待定价（${pending.length} 张）</h3>${pendingRows}<hr/>`
+          ? `<h3 style="margin:8px 0 4px;color:#f0c75e">📦 ${L(`Chờ định giá (${pending.length})`, `Pending Pricing (${pending.length})`)}</h3>${pendingRows}<hr/>`
           : ''}
         ${myListings.length
-          ? `<h3 style="margin:8px 0 4px;color:#9fd4ff">我的挂牌（${myListings.length}）</h3>${myListings.map(e => listingRow(e, true)).join('')}`
-          : '<p class="muted">你还没有在售卡牌</p>'}
+          ? `<h3 style="margin:8px 0 4px;color:#9fd4ff">${L(`Thẻ tôi đang rao (${myListings.length})`, `My Listings (${myListings.length})`)}</h3>${myListings.map(e => listingRow(e, true)).join('')}`
+          : `<p class="muted">${L('Bạn chưa rao bán thẻ bài nào', 'You have no active listings')}</p>`}
         <hr/>
-        <h3 style="margin:8px 0 4px;color:#6dff9a">在售卡牌（${otherListings.length}）</h3>
+        <h3 style="margin:8px 0 4px;color:#6dff9a">${L(`Đang rao bán (${otherListings.length})`, `For Sale (${otherListings.length})`)}</h3>
         ${otherListings.length
           ? otherListings.map(e => listingRow(e, false)).join('')
-          : '<p class="muted">暂无其他玩家挂售</p>'}
-        ${room <= 0 ? '<p class="muted" style="color:#ff8a80">⚠️ 手牌已满，无法买入或下架</p>' : ''}
+          : `<p class="muted">${L('Chưa có người chơi nào khác rao bán', 'No listings from other players')}</p>`}
+        ${room <= 0 ? `<p class="muted" style="color:#ff8a80">${L('⚠️ Bài trên tay đã đầy, không thể mua hoặc gỡ bán', '⚠️ Hand is full, cannot buy or unlist')}</p>` : ''}
       </div>
-      <div class="btn-row"><button data-close>关 闭</button></div>`;
+      <div class="btn-row"><button data-close>${L('Đóng', 'Close')}</button></div>`;
 
     this._openModal(html);
 
@@ -2056,10 +2261,11 @@ export class UI {
         const id = +b.dataset.id;
         const r = game.buyFromMarket?.(player, id);
         if (r) {
-          this.log(`${player.name} 从黑市买入 ${ITEMS[r.item]?.icon || '🃏'}${r.item}（${formatMoney(r.price)}）`, 'good');
+          const meta = ITEMS[r.item] || { icon: '🃏', name: r.item };
+          this.log(L(`${player.name} mua ${meta.icon}${meta.name} từ Chợ Đen (${formatMoney(r.price)})`, `${player.name} bought ${meta.icon}${meta.name} from Black Market (${formatMoney(r.price)})`), 'good');
           onChange();
           render();
-        } else { this.toast('买入失败（资金不足/手牌已满）'); }
+        } else { this.toast(L('Mua thất bại (thiếu tiền hoặc bài đầy)', 'Purchase failed (insufficient cash / hand full)')); }
       };
     });
 
@@ -2068,10 +2274,11 @@ export class UI {
         const id = +b.dataset.id;
         const r = game.unlistFromMarket?.(player, id);
         if (r) {
-          this.log(`${player.name} 从黑市下架 ${ITEMS[r.item]?.icon || '🃏'}${r.item}`, 'card');
+          const meta = ITEMS[r.item] || { icon: '🃏', name: r.item };
+          this.log(L(`${player.name} gỡ ${meta.icon}${meta.name} khỏi Chợ Đen`, `${player.name} unlisted ${meta.icon}${meta.name} from Black Market`), 'card');
           onChange();
           render();
-        } else { this.toast('下架失败（手牌已满）'); }
+        } else { this.toast(L('Gỡ bán thất bại (bài trên tay đã đầy)', 'Unlist failed (hand is full)')); }
       };
     });
 
@@ -2085,14 +2292,13 @@ export class UI {
         player._pendingPrices[item] = val;
         b.parentElement.querySelectorAll('[data-bm="price"]').forEach(bb => bb.style.outline = '');
         b.style.outline = '2px solid var(--gold)';
-        // 所有 pending 都定价后自动挂牌
         const allPriced = pending.every((it, i) => player._pendingPrices[it] !== undefined);
         if (allPriced) {
           const prices = { ...player._pendingPrices };
           player._pendingPrices = null;
           const listed = game.resolvePendingListings?.(player, prices) || [];
           if (listed.length) {
-            this.log(`${player.name} 将 ${listed.length} 张卡牌挂上黑市`, 'card');
+            this.log(L(`${player.name} đã rao bán ${listed.length} thẻ bài lên Chợ Đen`, `${player.name} listed ${listed.length} cards on the Black Market`), 'card');
             onChange();
             render();
           }

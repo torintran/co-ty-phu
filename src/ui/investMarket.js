@@ -1,7 +1,8 @@
-// 全屏入股投资：公司卡片网格，公允价即时成交
+// Fullscreen equity investment: company cards grid, instant fair-value execution
 import {
   INDUSTRIES, INDUSTRY_STATES, formatMoney, COMPANY_MAX_LEVEL,
 } from '../data/tiles.js';
+import { L } from '../i18n/index.js';
 
 /**
  * @param {import('../core/state.js').GameState} game
@@ -61,8 +62,8 @@ export function openInvestMarket(game, me, onChange, ui = {}, hooks = {}, opts =
   const refreshCash = () => {
     if (!cashEl) return;
     cashEl.textContent = tradeable
-      ? `现金 ${formatMoney(me.money)} · 公允价即时成交`
-      : `观战 · 仅可查看 · 参考现金 ${formatMoney(me?.money || 0)}`;
+      ? L(`Tiền mặt ${formatMoney(me.money)} · Giao dịch ngay theo giá hợp lý`, `Cash ${formatMoney(me.money)} · Instant fair-value execution`)
+      : L(`Chỉ xem · Tiền mặt ${formatMoney(me?.money || 0)}`, `Spectating · Cash ${formatMoney(me?.money || 0)}`);
   };
 
   const targets = () => game.players.filter(p => p.id !== me.id && !p.bankrupt && p.company);
@@ -78,8 +79,8 @@ export function openInvestMarket(game, me, onChange, ui = {}, hooks = {}, opts =
         emptyEl.innerHTML = `
           <div class="invest-empty-inner">
             <div class="ie-icon">🏢</div>
-            <h3>场上暂无其他公司</h3>
-            <p>其他玩家创办公司后，可在此以公允价入股或从 IPO 公众池买入。</p>
+            <h3>${L('Chưa có công ty nào khác', 'No Other Companies Yet')}</h3>
+            <p>${L('Khi người chơi khác thành lập công ty, bạn có thể góp vốn theo giá hợp lý hoặc mua cổ phiếu IPO tại đây.', 'Once other players found companies, you can buy founder shares or IPO public float here.')}</p>
           </div>`;
       }
       return;
@@ -87,7 +88,7 @@ export function openInvestMarket(game, me, onChange, ui = {}, hooks = {}, opts =
 
     for (const f of list) {
       const c = f.company;
-      const ind = INDUSTRIES[c.industry] || { icon: '🏢', name: '公司', css: '#888' };
+      const ind = INDUSTRIES[c.industry] || { icon: '🏢', name: L('Công ty', 'Company'), css: '#888' };
       const st = INDUSTRY_STATES[game.industry?.[c.industry] ?? 1] || INDUSTRY_STATES[1];
       const unit = game.companySharePrice(f);
       const value = game.companyValue?.(f) || 0;
@@ -113,50 +114,50 @@ export function openInvestMarket(game, me, onChange, ui = {}, hooks = {}, opts =
           <div class="invest-card-icon" style="border-color:${ind.css}88">${ind.icon}</div>
           <div class="invest-card-title">
             <h3>${f.name}<span class="co-badge lv">Lv${c.level}/${COMPANY_MAX_LEVEL}</span>
-              ${c.ipo ? '<span class="co-badge ipo">IPO</span>' : '<span class="co-badge private">未上市</span>'}
+              ${c.ipo ? '<span class="co-badge ipo">IPO</span>' : `<span class="co-badge private">${L('Chưa IPO', 'Private')}</span>`}
             </h3>
-            <div class="invest-card-sub">${ind.icon} ${ind.name} · 景气 ${st.icon}${st.name}</div>
+            <div class="invest-card-sub">${ind.icon} ${ind.name} · ${L('Chu kỳ', 'Cycle')} ${st.icon}${st.name}</div>
           </div>
-          <div class="invest-card-price">${formatMoney(unit)}<small>/股</small></div>
+          <div class="invest-card-price">${formatMoney(unit)}<small>${L('/cp', '/sh')}</small></div>
         </div>
         <div class="invest-kpi">
-          <div><span class="k">估值</span><b>${formatMoney(value)}</b></div>
-          <div><span class="k">分红池</span><b>${formatMoney(pool)}/回</b></div>
-          <div><span class="k">你持有</span><b class="mine">${myHold} 股</b></div>
-          <div><span class="k">你股息</span><b class="gold">${formatMoney(myDiv)}/回</b></div>
+          <div><span class="k">${L('Định giá', 'Valuation')}</span><b>${formatMoney(value)}</b></div>
+          <div><span class="k">${L('Quỹ cổ tức', 'Div Pool')}</span><b>${formatMoney(pool)}${L('/lượt', '/turn')}</b></div>
+          <div><span class="k">${L('Bạn giữ', 'Owned')}</span><b class="mine">${myHold} ${L('cp', 'sh')}</b></div>
+          <div><span class="k">${L('Cổ tức bạn', 'Your Div')}</span><b class="gold">${formatMoney(myDiv)}${L('/lượt', '/turn')}</b></div>
         </div>
         <div class="invest-card-meta">
-          可购创始人股 <b>${sellable}</b>
-          · 公众池 <b>${floatN}</b>
-          · 总股本 ${c.totalShares || 100}
-          ${myHold > 0 ? ` · 已入股分红参考 <b style="color:var(--gold)">${formatMoney(myDiv)}</b>/回合` : ''}
+          ${L('CP sáng lập bán được', 'Founder avail')} <b>${sellable}</b>
+          · ${L('Quỹ IPO', 'Public float')} <b>${floatN}</b>
+          · ${L('Tổng CP', 'Total')} ${c.totalShares || 100}
+          ${myHold > 0 ? ` · ${L('Cổ tức dự kiến', 'Est. div')} <b style="color:var(--gold)">${formatMoney(myDiv)}</b>${L('/lượt', '/turn')}` : ''}
         </div>
         ${tradeable ? `
         <div class="invest-card-qty stock-card-qty">
-          <span class="qty-label">股数</span>
+          <span class="qty-label">${L('Số CP', 'Shares')}</span>
           <div class="qty-stepper">
-            <button type="button" class="qty-step" data-qty-step="-1" aria-label="减少">−</button>
+            <button type="button" class="qty-step" data-qty-step="-1" aria-label="${L('Giảm', 'Decrease')}">−</button>
             <span class="qty-display" data-qty-display>1</span>
-            <button type="button" class="qty-step" data-qty-step="1" aria-label="增加">+</button>
+            <button type="button" class="qty-step" data-qty-step="1" aria-label="${L('Tăng', 'Increase')}">+</button>
           </div>
-          <div class="qty-btns" role="group" aria-label="快捷股数">
+          <div class="qty-btns" role="group" aria-label="${L('Chọn nhanh số CP', 'Quick share quantity')}">
             ${optsN.map(n => {
               const isMax = n === qtyMax && qtyMax > 1;
-              return `<button type="button" class="qty-btn${n === 1 ? ' active' : ''}" data-qty-val="${n}" title="${isMax ? `全部 ${n} 股` : `${n} 股`}">${isMax ? `满` : n}</button>`;
+              return `<button type="button" class="qty-btn${n === 1 ? ' active' : ''}" data-qty-val="${n}" title="${isMax ? L(`Tất cả ${n} cp`, `All ${n} shares`) : L(`${n} cp`, `${n} shares`)}">${isMax ? L('Tối đa', 'Max') : n}</button>`;
             }).join('')}
           </div>
         </div>
         <div class="invest-card-actions">
           <button type="button" class="buy-priv" data-priv ${canPriv ? '' : 'disabled'}>
-            <span class="btn-main">向创始人入股</span>
-            <span class="btn-sub" data-priv-sub>1 股</span>
+            <span class="btn-main">${L('Mua từ sáng lập', 'Buy from Founder')}</span>
+            <span class="btn-sub" data-priv-sub>1 ${L('cp', 'sh')}</span>
           </button>
           <button type="button" class="buy-float" data-float ${canFloat ? '' : 'disabled'}>
-            <span class="btn-main">公众池买入</span>
-            <span class="btn-sub" data-float-sub>1 股</span>
+            <span class="btn-main">${L('Mua quỹ IPO', 'Buy Public Float')}</span>
+            <span class="btn-sub" data-float-sub>1 ${L('cp', 'sh')}</span>
           </button>
         </div>` : `
-        <div class="invest-readonly-tip">👁 观战中 · 不可交易</div>
+        <div class="invest-readonly-tip">${L('👁 Đang xem · Không thể giao dịch', '👁 Spectating · Trading disabled')}</div>
         `}`;
       grid.appendChild(card);
 
@@ -185,25 +186,25 @@ export function openInvestMarket(game, me, onChange, ui = {}, hooks = {}, opts =
           const bn = Math.min(n, maxPriv || 1);
           if (privSub) {
             privSub.textContent = maxPriv > 0
-              ? `${bn} 股 · ${formatMoney(unit * bn)}`
-              : '暂不可购';
+              ? `${bn} ${L('cp', 'sh')} · ${formatMoney(unit * bn)}`
+              : L('Chưa thể mua', 'Unavailable');
           }
           privBtn.disabled = maxPriv <= 0 || !game.canInvestCompany(me, f, bn, false);
           privBtn.title = maxPriv > 0
-            ? `向创始人入股 ${bn} 股，约 ${formatMoney(unit * bn)}`
-            : '无法向创始人入股';
+            ? L(`Mua ${bn} cổ phần từ sáng lập, giá khoảng ${formatMoney(unit * bn)}`, `Buy ${bn} shares from founder (~${formatMoney(unit * bn)})`)
+            : L('Không thể mua từ sáng lập', 'Cannot buy from founder');
         }
         if (floatBtn) {
           const bn = Math.min(n, maxFloat || 1);
           if (floatSub) {
             floatSub.textContent = maxFloat > 0
-              ? `${bn} 股 · ${formatMoney(unit * bn)}`
-              : (c.ipo ? '池内不足' : '未 IPO');
+              ? `${bn} ${L('cp', 'sh')} · ${formatMoney(unit * bn)}`
+              : (c.ipo ? L('Hết cổ phiếu', 'No float left') : L('Chưa IPO', 'Not IPO'));
           }
           floatBtn.disabled = maxFloat <= 0 || !game.canInvestCompany(me, f, bn, true);
           floatBtn.title = maxFloat > 0
-            ? `公众池买入 ${bn} 股，约 ${formatMoney(unit * bn)}`
-            : (c.ipo ? '公众池不足' : '公司尚未 IPO');
+            ? L(`Mua ${bn} cổ phiếu IPO, giá khoảng ${formatMoney(unit * bn)}`, `Buy ${bn} IPO shares (~${formatMoney(unit * bn)})`)
+            : (c.ipo ? L('Quỹ IPO không đủ', 'Insufficient public float') : L('Công ty chưa IPO', 'Company not IPO yet'));
         }
       };
 
@@ -222,15 +223,17 @@ export function openInvestMarket(game, me, onChange, ui = {}, hooks = {}, opts =
         let n = clampQty(parseInt(card.dataset.qty, 10) || 1);
         n = Math.min(n, fromFloat ? maxFloat : maxPriv);
         if (n <= 0) {
-          ui.toast?.(fromFloat ? '公众池不足或现金不够' : '无法入股');
+          ui.toast?.(fromFloat ? L('Quỹ IPO không đủ hoặc thiếu tiền mặt', 'Insufficient float or cash') : L('Không thể góp vốn', 'Cannot invest'));
           return;
         }
-        // 入股私人股需要创始人同意
         if (!fromFloat && !f.isAI) {
           const unit = game.companySharePrice(f);
           const ok = await ui.confirmAction?.(
-            `${me.name} 想入股你公司 ${n} 股（每股 ${formatMoney(unit)}，共 ${formatMoney(unit * n)}）`,
-            '同意', '拒绝'
+            L(
+              `${me.name} muốn góp vốn mua ${n} cổ phần công ty bạn (${formatMoney(unit)}/cp, tổng ${formatMoney(unit * n)})`,
+              `${me.name} wants to buy ${n} shares of your company (${formatMoney(unit)}/sh, total ${formatMoney(unit * n)})`,
+            ),
+            L('Đồng ý', 'Accept'), L('Từ chối', 'Decline'),
           );
           if (!ok) return;
         }
@@ -241,13 +244,13 @@ export function openInvestMarket(game, me, onChange, ui = {}, hooks = {}, opts =
         }
         const r = game.investCompany(me, f, n, fromFloat);
         if (!r) {
-          ui.toast?.(fromFloat ? '公众池不足或现金不够' : '无法入股');
+          ui.toast?.(fromFloat ? L('Quỹ IPO không đủ hoặc thiếu tiền mặt', 'Insufficient float or cash') : L('Không thể góp vốn', 'Cannot invest'));
           return;
         }
         ui.log?.(
           fromFloat
-            ? `${me.name} 从公众池买入 ${f.name} 公司 ${r.n} 股（${formatMoney(r.cost)}）`
-            : `${me.name} 向 ${f.name} 公司入股 ${r.n} 股（${formatMoney(r.cost)}）`,
+            ? L(`${me.name} mua ${r.n} cổ phiếu IPO công ty ${f.name} (${formatMoney(r.cost)})`, `${me.name} bought ${r.n} IPO shares of ${f.name}'s company (${formatMoney(r.cost)})`)
+            : L(`${me.name} góp vốn mua ${r.n} cổ phần công ty ${f.name} (${formatMoney(r.cost)})`, `${me.name} invested in ${r.n} shares of ${f.name}'s company (${formatMoney(r.cost)})`),
           'good',
         );
         onChange?.();

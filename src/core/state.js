@@ -18,6 +18,8 @@ import {
   ttc, formatMoney, CURRENCY_SYMBOL, CURRENCY_NAME, MONEY_SCALE,
 } from '../data/tiles.js';
 import { CHANCE_CARDS, CHEST_CARDS } from '../data/cards.js';
+import { L } from '../i18n/index.js';
+import { getMap, getGameMode, GAME_MODES } from '../maps/registry.js';
 
 export {
   TILES, INDUSTRIES, INDUSTRY_STATES, GO_SALARY, JAIL_INDEX, JAIL_FINE, START_MONEY, MAX_HOUSES,
@@ -33,24 +35,13 @@ export {
   PAID_DRAWS_PER_TURN, BUY_LAND_DRAW_CHANCE, GO_DRAW_N, PARKING_DRAW_N,
   LOTTERY_COST, LOTTERY_JACKPOT, LOTTERY_WIN_CHANCE, HOSPITAL_FEE, DICE_COST, ITEM_MARKET_BASE, STAMINA_MAX, STAMINA_REGEN, STAMINA_DICE, STAMINA_BUY_LAND, STAMINA_BUILD, HAND_CAP,
   ttc, formatMoney, CURRENCY_SYMBOL, CURRENCY_NAME, MONEY_SCALE,
+  getMap, getGameMode, GAME_MODES,
 };
 
-function emptyStocks() {
-  const s = {};
-  for (const k of STOCK_INDUSTRIES) s[k] = 0;
-  return s;
-}
-
-function emptyHeat() {
-  const h = {};
-  for (const k of STOCK_INDUSTRIES) h[k] = 0;
-  return h;
-}
-
-function emptyNews() {
-  const n = {};
-  for (const k of STOCK_INDUSTRIES) n[k] = 1;
-  return n;
+function emptyMap(keys, val = 0) {
+  const obj = {};
+  for (const k of keys) obj[k] = val;
+  return obj;
 }
 
 /** 规范化公司股权结构（兼容旧存档） */
@@ -73,25 +64,34 @@ export function normalizeCompany(c, founderId) {
 const PROPERTY_TYPES = ['property', 'railroad', 'utility'];
 
 export class GameState {
-  constructor(playerConfigs, rng = Math.random) {
-    this.rng = rng;
+  constructor(playerConfigs, rngOrOpts = Math.random) {
+    const opts = typeof rngOrOpts === 'function'
+      ? { rng: rngOrOpts }
+      : (rngOrOpts && typeof rngOrOpts === 'object' ? rngOrOpts : {});
+    this.rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
+    this.map = getMap(opts.mapId || 'classic-biz');
+    this.mapId = this.map.id;
+    this.mode = getGameMode(opts.mode || opts.modeId || 'tycoon');
+    this.modeId = this.mode.id;
+    this._stockGroups = Object.keys(this.map.groups).filter(k => k !== 'railroad' && k !== 'utility');
+
     this.players = playerConfigs.map((c, i) => ({
       id: i,
       name: c.name,
       isAI: !!c.isAI,
-      persona: c.persona || null,   // AI 人格名
+      persona: c.persona || null,
       money: START_MONEY,
       position: 0,
       inJail: false,
       jailTurns: 0,
       jailCards: 0,
       bankrupt: false,
-      debt: 0,                    // 银行债务
-      company: null,              // { industry, level, ipo, holders, freeFloat, pledged, totalShares }
-      skipTurns: 0,               // 冬眠：跳过回合数
-      stocks: emptyStocks(),      // 行业多头持股（手）
-      shorts: emptyStocks(),      // 行业空头仓位（手）
-      homeZone: null,             // 本回合生活区 id
+      debt: 0,
+      company: null,
+      skipTurns: 0,
+      stocks: this._emptyStocks(),
+      shorts: this._emptyStocks(),
+      homeZone: null,
       items: {
         remote: 1, boost: 0, rentFree: 0, permit: 2, charter: 1,
         demolish: 0, equalize: 0, rob: 0, swap: 0, hibernate: 0, intel: 0,
@@ -107,35 +107,48 @@ export class GameState {
       p.freeDrawsLeft = FREE_DRAWS_PER_TURN;
       p.paidDrawsUsed = 0;
     }
-    this.owner = new Array(TILES.length).fill(-1);
-    this.houses = new Array(TILES.length).fill(0);
-    this.mortgaged = new Set();   // 已抵押格子
+    this.owner = new Array(this.tiles.length).fill(-1);
+    this.houses = new Array(this.tiles.length).fill(0);
+    this.mortgaged = new Set();
     // 行业景气（0~3，初始平稳=1）
     this.industry = {};
-    for (const key of Object.keys(INDUSTRIES)) this.industry[key] = 1;
+    for (const key of Object.keys(this.groups)) this.industry[key] = 1;
     // 购产热度：买入该行业地产次数累计（释放时回落）
-    this.marketHeat = emptyHeat();
+    this.marketHeat = this._emptyHeat();
     // 资讯对股价的倍率（1 为中性）
-    this.newsMult = emptyNews();
+    this.newsMult = this._emptyNews();
     /** 股市是否开市（周一～五 true；周六日 false；由 GameClock 同步） */
     this.marketOpen = true;
     /** 展示用：周几 / T+ */
-    this.calendarMeta = { weekday: '一', tPlus: 0, dayNumber: 0 };
+    this.calendarMeta = { weekday: L('T2', 'Mon'), tPlus: 0, dayNumber: 0 };
     // K 线历史（lightweight-charts 用）
     this.kline = {};
-    for (const k of STOCK_INDUSTRIES) this.kline[k] = [];
+    for (const k of this.stockGroups) this.kline[k] = [];
     // 公告板：{ id, text, icon, industry, mode, expireTurn }
     this.newsBoard = [];
     this._newsSeq = 1;
     this._candleTime = Math.floor(Date.now() / 1000) - 7 * 86400;
     this.blackMarket = [];
     this._blackMarketSeq = 0;
-    this.chanceDeck = this._shuffle(CHANCE_CARDS.map((c, i) => i));
-    this.chestDeck = this._shuffle(CHEST_CARDS.map((c, i) => i));
+    this.chanceDeck = this._shuffle(this.chanceCards.map((c, i) => i));
+    this.chestDeck = this._shuffle(this.chestCards.map((c, i) => i));
     this.turn = 0;
     // 预热各行业 K 线
-    for (const k of STOCK_INDUSTRIES) this._seedKline(k, 48);
+    if (this.mode.enableStocks) {
+      for (const k of this.stockGroups) this._seedKline(k, 48);
+    }
   }
+
+  get tiles() { return this.map.tiles; }
+  get groups() { return this.map.groups; }
+  get stockGroups() { return this._stockGroups; }
+  get chanceCards() { return this.map.decks.chance; }
+  get chestCards() { return this.map.decks.chest; }
+  tile(i) { return this.tiles[i]; }
+
+  _emptyStocks() { return emptyMap(this._stockGroups, 0); }
+  _emptyHeat() { return emptyMap(this._stockGroups, 0); }
+  _emptyNews() { return emptyMap(this._stockGroups, 1); }
 
   _shuffle(arr) {
     const a = arr.slice();
@@ -176,7 +189,7 @@ export class GameState {
 
   /** 随机一个行业景气 ±1（新闻事件用） */
   randomIndustryShift(rng = this.rng) {
-    const keys = Object.keys(INDUSTRIES).filter(k => k !== 'railroad' && k !== 'utility');
+    const keys = this.stockGroups;
     for (let tries = 0; tries < 10; tries++) {
       const key = keys[Math.floor(rng() * keys.length)];
       const dir = rng() < 0.5 ? -1 : 1;
@@ -190,7 +203,7 @@ export class GameState {
   }
 
   setIndustryExtreme(rng, extreme) { // 'boom' | 'bust'
-    const keys = Object.keys(INDUSTRIES).filter(k => k !== 'railroad' && k !== 'utility');
+    const keys = this.stockGroups;
     const key = keys[Math.floor(rng() * keys.length)];
     return this.shiftIndustry(key, extreme === 'boom' ? INDUSTRY_STATES.length - 1 : 0);
   }
@@ -211,17 +224,17 @@ export class GameState {
     let to = from + steps;
     let passedGo = false;
     if (steps > 0) {
-      passedGo = to >= TILES.length;
-      to %= TILES.length;
+      passedGo = to >= this.tiles.length;
+      to %= this.tiles.length;
     } else {
-      to = ((to % TILES.length) + TILES.length) % TILES.length;
+      to = ((to % this.tiles.length) + this.tiles.length) % this.tiles.length;
     }
     player.position = to;
-    if (passedGo) { player.money += GO_SALARY; this.recordTransaction(player, GO_SALARY, '经过起点融资'); }
+    if (passedGo) { player.money += GO_SALARY; this.recordTransaction(player, GO_SALARY, L('Qua điểm Xuất phát nhận vốn', 'Passed GO funding')); }
     if (passedGo && player.doubleGo) {
       player.money += GO_SALARY;
       player.doubleGo = false;
-      this.recordTransaction(player, GO_SALARY, '双倍融资');
+      this.recordTransaction(player, GO_SALARY, L('Gọi vốn nhân đôi', 'Double GO funding'));
     }
     return { from, to, passedGo };
   }
@@ -229,7 +242,7 @@ export class GameState {
   moveTo(player, target, collectGo) {
     const from = player.position;
     player.position = target;
-    if (collectGo && target <= from) { player.money += GO_SALARY; this.recordTransaction(player, GO_SALARY, '经过起点融资'); }
+    if (collectGo && target <= from) { player.money += GO_SALARY; this.recordTransaction(player, GO_SALARY, L('Qua điểm Xuất phát nhận vốn', 'Passed GO funding')); }
     return { from, to: target };
   }
 
@@ -242,7 +255,7 @@ export class GameState {
   // ---------- 地产 ----------
   groupTiles(color) {
     const idx = [];
-    TILES.forEach((t, i) => { if (t.type === 'property' && t.color === color) idx.push(i); });
+    this.tiles.forEach((t, i) => { if (t.type === 'property' && t.color === color) idx.push(i); });
     return idx;
   }
 
@@ -252,14 +265,14 @@ export class GameState {
 
   countOwned(playerId, type) {
     let n = 0;
-    TILES.forEach((t, i) => { if (t.type === type && this.owner[i] === playerId) n++; });
+    this.tiles.forEach((t, i) => { if (t.type === type && this.owner[i] === playerId) n++; });
     return n;
   }
 
   isMortgaged(i) { return this.mortgaged.has(i); }
 
   calcRent(tileIdx, diceSum = 7) {
-    const t = TILES[tileIdx];
+    const t = this.tiles[tileIdx];
     const ownerId = this.owner[tileIdx];
     if (ownerId < 0 || this.isMortgaged(tileIdx)) return 0;
     if (t.type === 'railroad') {
@@ -279,20 +292,21 @@ export class GameState {
     return 0;
   }
 
-  buyProperty(player, tileIdx) {
-    const t = TILES[tileIdx];
-    player.money -= t.price;
-    this.recordTransaction(player, -t.price, `收购${t.name}`);
+  buyProperty(player, tileIdx, customPrice = null) {
+    const t = this.tiles[tileIdx];
+    const cost = customPrice != null ? Math.max(0, Math.round(customPrice)) : t.price;
+    player.money -= cost;
+    this.recordTransaction(player, -cost, L(`Mua ${t.name}`, `Bought ${t.name}`));
     this.owner[tileIdx] = player.id;
-    if (t.type === 'property' && STOCK_INDUSTRIES.includes(t.color)) this.onPropertyAcquired(t.color);
+    if (t.type === 'property' && this.stockGroups.includes(t.color)) this.onPropertyAcquired(t.color);
   }
 
   // ---------- 行业股票 / 购产热度 ----------
-  stockIndustries() { return STOCK_INDUSTRIES; }
+  stockIndustries() { return this.stockGroups; }
 
   ensureStocks(player) {
-    if (!player.stocks) player.stocks = emptyStocks();
-    for (const k of STOCK_INDUSTRIES) if (player.stocks[k] == null) player.stocks[k] = 0;
+    if (!player.stocks) player.stocks = this._emptyStocks();
+    for (const k of this.stockGroups) if (player.stocks[k] == null) player.stocks[k] = 0;
     return player.stocks;
   }
 
@@ -347,7 +361,7 @@ export class GameState {
 
   /** 追加一根 K 线；close 缺省取当前 stockPrice */
   pushCandle(ind, closePrice = null) {
-    if (!STOCK_INDUSTRIES.includes(ind)) return null;
+    if (!this.stockGroups.includes(ind)) return null;
     if (!this.kline) this.kline = {};
     if (!this.kline[ind]?.length) this._seedKline(ind, 32);
     const series = this.kline[ind];
@@ -374,8 +388,12 @@ export class GameState {
    * 在回合推进时调用
    */
   tickMarket() {
+    if (!this.mode.enableStocks) {
+      this.pruneNewsBoard();
+      return;
+    }
     if (!this.kline) this.kline = {};
-    for (const ind of STOCK_INDUSTRIES) {
+    for (const ind of this.stockGroups) {
       if (!this.kline[ind]?.length) this._seedKline(ind, 40);
       const last = this.kline[ind][this.kline[ind].length - 1].close;
       const news = this.newsMult?.[ind] ?? 1;
@@ -383,7 +401,7 @@ export class GameState {
       const newsBias = (news - 1) * 0.04;
       const ret = indBias + newsBias + (this.rng() - 0.5) * 0.05;
       // 把游走结果反映到 newsMult 的微调（有界），使 stockPrice 与 K 线同向
-      if (!this.newsMult) this.newsMult = emptyNews();
+      if (!this.newsMult) this.newsMult = this._emptyNews();
       const drift = ret * 0.35;
       this.newsMult[ind] = Math.max(NEWS_MIN, Math.min(NEWS_MAX,
         +((this.newsMult[ind] ?? 1) + drift).toFixed(3)));
@@ -403,17 +421,17 @@ export class GameState {
 
   /** 发布资讯：mode up/down，写入公告板（有失效回合） */
   applyNews(ind, mode, extraText = '') {
-    if (!STOCK_INDUSTRIES.includes(ind)) return null;
-    if (!this.newsMult) this.newsMult = emptyNews();
+    if (!this.stockGroups.includes(ind)) return null;
+    if (!this.newsMult) this.newsMult = this._emptyNews();
     const from = this.newsMult[ind] ?? 1;
     const delta = mode === 'up' ? NEWS_STEP : -NEWS_STEP;
     const to = Math.max(NEWS_MIN, Math.min(NEWS_MAX, +(from + delta).toFixed(2)));
     this.newsMult[ind] = to;
-    const indMeta = INDUSTRIES[ind];
+    const indMeta = this.groups[ind];
     const text = extraText || (
       mode === 'up'
-        ? `${indMeta.icon}${indMeta.name} 获资金加持，行情偏多`
-        : `${indMeta.icon}${indMeta.name} 遭遇抛压，行情偏空`
+        ? L(`${indMeta.icon}${indMeta.name} đón dòng vốn mạnh, xu hướng tăng`, `${indMeta.icon}${indMeta.name} draws strong capital inflows, bullish trend`)
+        : L(`${indMeta.icon}${indMeta.name} chịu áp lực bán tháo, xu hướng giảm`, `${indMeta.icon}${indMeta.name} faces selling pressure, bearish trend`)
     );
     const item = this.pushNewsBoard({
       text,
@@ -423,12 +441,12 @@ export class GameState {
       ttlTurns: 3,
     });
     // 资讯冲击立刻落一根 K 线
-    this.pushCandle(ind);
+    if (this.mode.enableStocks) this.pushCandle(ind);
     return { key: ind, from, to, mode, news: item };
   }
 
   applyRandomNews(mode, rng = this.rng) {
-    const key = STOCK_INDUSTRIES[Math.floor(rng() * STOCK_INDUSTRIES.length)];
+    const key = this.stockGroups[Math.floor(rng() * this.stockGroups.length)];
     return this.applyNews(key, mode);
   }
 
@@ -473,18 +491,20 @@ export class GameState {
    * @param {object|null} [zone]
    */
   calcOpTimeCost(seconds, zone = null) {
+    if (!this.mode.enableLivingRent) return 0;
     return calcLivingRentAmount(seconds, zone);
   }
 
   /** 预估当前操作秒数下的房租（UI 实时提示用） */
   previewLivingRent(seconds, d1Hint = 4) {
     const zone = livingZoneFromDie(d1Hint);
+    if (!this.mode.enableLivingRent) return { zone, rent: 0 };
     return { zone, rent: calcLivingRentAmount(seconds, zone) };
   }
 
   /** 拥有任意可交易地产（房产）→ 豁免生活房租 */
   hasHousing(player) {
-    return this.playerProperties(player.id).some(i => TILES[i].type === 'property');
+    return this.playerProperties(player.id).some(i => this.tiles[i].type === 'property');
   }
 
   /**
@@ -498,6 +518,12 @@ export class GameState {
     const zone = livingZoneFromDie(d1);
     player.homeZone = zone.id;
     const sec = Math.max(0, Number(opSeconds) || 0);
+    if (!this.mode.enableLivingRent) {
+      return {
+        zone, rent: 0, seconds: sec, billableSec: 0,
+        waived: true, paid: 0, bankrupt: false, capped: false,
+      };
+    }
     const rent = calcLivingRentAmount(sec, zone);
     const billableSec = Math.max(0, Math.ceil(Math.max(0, sec - LIVING_RENT_FREE_SEC) - 1e-9));
     const capped = rent >= LIVING_RENT_MAX && billableSec > 0;
@@ -533,7 +559,7 @@ export class GameState {
    * 全场持股仍通过 stockPrice 影响股价。
    */
   industryRentBoost(ind, ownerId = null) {
-    if (!STOCK_INDUSTRIES.includes(ind)) return 1;
+    if (!this.stockGroups.includes(ind)) return 1;
     const heat = this.marketHeat?.[ind] || 0;
     let ownerShares = 0;
     if (ownerId != null && ownerId >= 0) {
@@ -554,7 +580,7 @@ export class GameState {
 
   /** 行业持仓排行（观战/行情用） */
   stockHolders(ind) {
-    if (!STOCK_INDUSTRIES.includes(ind)) return [];
+    if (!this.stockGroups.includes(ind)) return [];
     return this.players
       .filter(p => !p.bankrupt && (p.stocks?.[ind] || 0) > 0)
       .map(p => ({ id: p.id, name: p.name, n: p.stocks[ind] || 0 }))
@@ -562,14 +588,14 @@ export class GameState {
   }
 
   onPropertyAcquired(ind) {
-    if (!STOCK_INDUSTRIES.includes(ind)) return;
-    if (!this.marketHeat) this.marketHeat = emptyHeat();
+    if (!this.stockGroups.includes(ind)) return;
+    if (!this.marketHeat) this.marketHeat = this._emptyHeat();
     this.marketHeat[ind] = (this.marketHeat[ind] || 0) + 1;
   }
 
   onPropertyReleased(ind) {
-    if (!STOCK_INDUSTRIES.includes(ind)) return;
-    if (!this.marketHeat) this.marketHeat = emptyHeat();
+    if (!this.stockGroups.includes(ind)) return;
+    if (!this.marketHeat) this.marketHeat = this._emptyHeat();
     this.marketHeat[ind] = Math.max(0, (this.marketHeat[ind] || 0) - 1);
   }
 
@@ -579,7 +605,7 @@ export class GameState {
     if (typeof clockOrMeta.isMarketOpen === 'boolean') {
       this.marketOpen = clockOrMeta.isMarketOpen;
       this.calendarMeta = {
-        weekday: clockOrMeta.weekdayName || clockOrMeta.parts?.weekday || '一',
+        weekday: clockOrMeta.weekdayName || clockOrMeta.parts?.weekday || L('T2', 'Mon'),
         tPlus: clockOrMeta.tPlus ?? 0,
         dayNumber: clockOrMeta.dayNumber ?? 0,
         marketOpen: this.marketOpen,
@@ -598,8 +624,9 @@ export class GameState {
    * 是否具备该行业交易资格（持地门槛，不含开休市）
    */
   canTradeStock(player, ind) {
-    if (!STOCK_INDUSTRIES.includes(ind) || player.bankrupt) return false;
-    return TILES.some((t, i) =>
+    if (!this.mode.enableStocks) return false;
+    if (!this.stockGroups.includes(ind) || player.bankrupt) return false;
+    return this.tiles.some((t, i) =>
       t.type === 'property' && t.color === ind
       && this.owner[i] === player.id && !this.isMortgaged(i)
     );
@@ -607,6 +634,7 @@ export class GameState {
 
   canBuyStock(player, ind, n = 1) {
     n = Math.max(1, n | 0);
+    if (!this.mode.enableStocks) return false;
     if (!this.isMarketOpen()) return false;
     if (!this.canTradeStock(player, ind)) return false;
     const stocks = this.ensureStocks(player);
@@ -618,8 +646,9 @@ export class GameState {
 
   canSellStock(player, ind, n = 1) {
     n = Math.max(1, n | 0);
+    if (!this.mode.enableStocks) return false;
     if (!this.isMarketOpen()) return false;
-    if (player.bankrupt || !STOCK_INDUSTRIES.includes(ind)) return false;
+    if (player.bankrupt || !this.stockGroups.includes(ind)) return false;
     return (this.ensureStocks(player)[ind] || 0) >= n;
   }
 
@@ -665,8 +694,8 @@ export class GameState {
 
   // ---------- 做空（裸空：先卖后买平；需持有该行业地产门槛，与做多一致） ----------
   ensureShorts(player) {
-    if (!player.shorts) player.shorts = emptyStocks();
-    for (const k of STOCK_INDUSTRIES) if (player.shorts[k] == null) player.shorts[k] = 0;
+    if (!player.shorts) player.shorts = this._emptyStocks();
+    for (const k of this.stockGroups) if (player.shorts[k] == null) player.shorts[k] = 0;
     return player.shorts;
   }
 
@@ -722,7 +751,7 @@ export class GameState {
     player.money += gain;
     this.ensureShorts(player)[ind] += n;
     // 做空压低热度（与卖出类似）
-    if (!this.marketHeat) this.marketHeat = emptyHeat();
+    if (!this.marketHeat) this.marketHeat = this._emptyHeat();
     this.marketHeat[ind] = Math.max(0, (this.marketHeat[ind] || 0) - 1);
     this.pushCandle(ind);
     return { gain, price: unit, n, short: this.ensureShorts(player)[ind] };
@@ -730,8 +759,9 @@ export class GameState {
 
   canCoverShort(player, ind, n = 1) {
     n = Math.max(1, n | 0);
+    if (!this.mode.enableStocks) return false;
     if (!this.isMarketOpen()) return false;
-    if (player.bankrupt || !STOCK_INDUSTRIES.includes(ind)) return false;
+    if (player.bankrupt || !this.stockGroups.includes(ind)) return false;
     if ((this.ensureShorts(player)[ind] || 0) < n) return false;
     return player.money >= this.stockPrice(ind) * n;
   }
@@ -759,10 +789,11 @@ export class GameState {
   }
 
   stockPortfolioValue(player) {
+    if (!this.mode.enableStocks) return 0;
     let v = 0;
     const stocks = this.ensureStocks(player);
     const shorts = this.ensureShorts(player);
-    for (const k of STOCK_INDUSTRIES) {
+    for (const k of this.stockGroups) {
       const px = this.stockPrice(k);
       v += (stocks[k] || 0) * px;
       // 空头：负债市值
@@ -773,10 +804,11 @@ export class GameState {
 
   /** 持股分红：多头收息；空头付息（不直接改钱；由 applyTurnStart 结算） */
   calcStockDividend(player) {
+    if (!this.mode.enableStocks) return 0;
     let d = 0;
     const stocks = this.ensureStocks(player);
     const shorts = this.ensureShorts(player);
-    for (const k of STOCK_INDUSTRIES) {
+    for (const k of this.stockGroups) {
       const mult = this.industryMult(k);
       const sh = stocks[k] || 0;
       if (sh > 0) d += Math.round(DIVIDEND_PER_SHARE * sh * mult);
@@ -788,22 +820,25 @@ export class GameState {
 
   /** 任何自有且未抵押地产可建楼；每次升级需消耗 1 张建设卡 + 建楼费（抢工卡免消耗） */
   canBuild(player, tileIdx) {
-    const t = TILES[tileIdx];
+    const t = this.tiles[tileIdx];
     if (t.type !== 'property') return false;
     if (this.owner[tileIdx] !== player.id) return false;
     if (this.isMortgaged(tileIdx)) return false;
     if (this.houses[tileIdx] >= MAX_HOUSES) return false;
     if ((player.noBuildTurns || 0) > 0) return false;
     if (!player.rushBuild && (player.items?.permit || 0) < 1) return false;
-    if ((player.stamina || 0) < STAMINA_BUILD) return false;
+    if (this.mode.enableStamina && (player.stamina || 0) < STAMINA_BUILD) return false;
     return player.money >= t.houseCost;
   }
 
   buyHouse(player, tileIdx) {
     if (!this.canBuild(player, tileIdx)) return false;
-    player.money -= TILES[tileIdx].houseCost;
-    player.stamina = Math.max(0, (player.stamina || 0) - STAMINA_BUILD);
-    this.recordTransaction(player, -TILES[tileIdx].houseCost, `建设${TILES[tileIdx].name}`);
+    const t = this.tiles[tileIdx];
+    player.money -= t.houseCost;
+    if (this.mode.enableStamina) {
+      player.stamina = Math.max(0, (player.stamina || 0) - STAMINA_BUILD);
+    }
+    this.recordTransaction(player, -t.houseCost, L(`Xây dựng ${t.name}`, `Built on ${t.name}`));
     if (player.rushBuild) {
       player.rushBuild = false;
     } else {
@@ -814,21 +849,22 @@ export class GameState {
   }
 
   canSellHouse(player, tileIdx) {
-    return TILES[tileIdx].type === 'property'
+    return this.tiles[tileIdx].type === 'property'
       && this.owner[tileIdx] === player.id
       && this.houses[tileIdx] > 0;
   }
 
   sellHouse(player, tileIdx) {
     this.houses[tileIdx]--;
-    const val = Math.floor(TILES[tileIdx].houseCost / 2);
+    const t = this.tiles[tileIdx];
+    const val = Math.floor(t.houseCost / 2);
     player.money += val;
-    this.recordTransaction(player, val, `变卖${TILES[tileIdx].name}`);
+    this.recordTransaction(player, val, L(`Bán công trình ${t.name}`, `Sold building on ${t.name}`));
   }
 
   playerProperties(playerId) {
     const out = [];
-    TILES.forEach((t, i) => {
+    this.tiles.forEach((t, i) => {
       if (PROPERTY_TYPES.includes(t.type) && this.owner[i] === playerId) out.push(i);
     });
     return out;
@@ -838,7 +874,7 @@ export class GameState {
   buildableSets(playerId) {
     const map = new Map();
     for (const i of this.playerProperties(playerId)) {
-      const t = TILES[i];
+      const t = this.tiles[i];
       if (t.type !== 'property') continue;
       if (!map.has(t.color)) map.set(t.color, []);
       map.get(t.color).push(i);
@@ -847,11 +883,11 @@ export class GameState {
   }
 
   // ---------- 银行：贷款 / 抵押 ----------
-  mortgageValue(i) { return Math.floor(TILES[i].price / 2); }
-  unmortgageCost(i) { return Math.ceil(TILES[i].price / 2 * 1.1); }
+  mortgageValue(i) { return Math.floor(this.tiles[i].price / 2); }
+  unmortgageCost(i) { return Math.ceil(this.tiles[i].price / 2 * 1.1); }
 
   canMortgage(player, i) {
-    return PROPERTY_TYPES.includes(TILES[i].type)
+    return PROPERTY_TYPES.includes(this.tiles[i].type)
       && this.owner[i] === player.id && !this.isMortgaged(i) && this.houses[i] === 0;
   }
 
@@ -874,7 +910,7 @@ export class GameState {
     let v = BANK_BASE_CREDIT;
     for (const i of this.playerProperties(player.id)) {
       if (this.isMortgaged(i)) continue; // 已抵押地产不再重复担保
-      v += this.mortgageValue(i) + this.houses[i] * (TILES[i].houseCost || 0) * 0.4;
+      v += this.mortgageValue(i) + this.houses[i] * (this.tiles[i].houseCost || 0) * 0.4;
     }
     if (player.company) v += 100 * player.company.level;
     return Math.round(v);
@@ -888,7 +924,7 @@ export class GameState {
     if (!this.canBorrow(player, amount)) return false;
     player.debt += amount;
     player.money += amount;
-    this.recordTransaction(player, amount, '银行贷款');
+    this.recordTransaction(player, amount, L('Vay ngân hàng', 'Bank loan'));
     return true;
   }
 
@@ -897,13 +933,14 @@ export class GameState {
     if (real <= 0) return 0;
     player.debt -= real;
     player.money -= real;
-    this.recordTransaction(player, -real, '偿还贷款');
+    this.recordTransaction(player, -real, L('Trả nợ ngân hàng', 'Loan repayment'));
     return real;
   }
 
   // ---------- 公司（含股权 / IPO / 质押） ----------
   /** 创办/升级公司均需消耗 1 张公司卡 */
   canFoundCompany(player) {
+    if (!this.mode.enableCompany) return false;
     return !player.company
       && player.money >= COMPANY_FOUND_COST
       && (player.items?.charter || 0) >= 1;
@@ -912,7 +949,7 @@ export class GameState {
   foundCompany(player, industry) {
     if (!this.canFoundCompany(player)) return false;
     player.money -= COMPANY_FOUND_COST;
-    this.recordTransaction(player, -COMPANY_FOUND_COST, `创办${INDUSTRIES[industry]?.name || industry}公司`);
+    this.recordTransaction(player, -COMPANY_FOUND_COST, L(`Thành lập công ty ${this.groups[industry]?.name || industry}`, `Founded ${this.groups[industry]?.name || industry} company`));
     player.items.charter = (player.items.charter || 0) - 1;
     player.company = {
       industry,
@@ -927,6 +964,7 @@ export class GameState {
   }
 
   canUpgradeCompany(player) {
+    if (!this.mode.enableCompany) return false;
     return player.company
       && player.company.level < COMPANY_MAX_LEVEL
       && player.money >= companyUpgradeCost(player.company.level)
@@ -936,7 +974,7 @@ export class GameState {
   upgradeCompany(player) {
     if (!this.canUpgradeCompany(player)) return false;
     player.money -= companyUpgradeCost(player.company.level);
-    this.recordTransaction(player, -companyUpgradeCost(player.company.level), `公司升级至Lv${player.company.level + 1}`);
+    this.recordTransaction(player, -companyUpgradeCost(player.company.level), L(`Nâng cấp công ty lên Lv${player.company.level + 1}`, `Upgraded company to Lv${player.company.level + 1}`));
     player.items.charter = (player.items.charter || 0) - 1;
     player.company.level++;
     return true;
@@ -977,7 +1015,7 @@ export class GameState {
 
   /** 创始人应得营收（按有效持股占比） */
   companyRevenue(player) {
-    if (!player.company) return 0;
+    if (!this.mode.enableCompany || !player.company) return 0;
     normalizeCompany(player.company, player.id);
     const pool = this.companyProfitPool(player);
     const eff = this.effectiveCompanyShares(player, player.id);
@@ -986,7 +1024,7 @@ export class GameState {
 
   /** 投资人从该公司分到的股息 */
   companyInvestorDividend(investor, founder) {
-    if (!founder.company || investor.id === founder.id) return 0;
+    if (!this.mode.enableCompany || !founder.company || investor.id === founder.id) return 0;
     normalizeCompany(founder.company, founder.id);
     const pool = this.companyProfitPool(founder);
     const eff = this.effectiveCompanyShares(founder, investor.id);
@@ -994,6 +1032,7 @@ export class GameState {
   }
 
   canIPO(player) {
+    if (!this.mode.enableCompany) return false;
     if (!player.company || player.company.ipo) return false;
     if (player.company.level < COMPANY_IPO_MIN_LEVEL) return false;
     normalizeCompany(player.company, player.id);
@@ -1031,6 +1070,7 @@ export class GameState {
    * 或从 IPO 公众池买入
    */
   canInvestCompany(investor, founder, n = 1, fromFloat = false) {
+    if (!this.mode.enableCompany) return false;
     n = Math.max(1, n | 0);
     if (!founder?.company || investor.bankrupt || founder.bankrupt) return false;
     if (investor.id === founder.id) return false;
@@ -1061,6 +1101,7 @@ export class GameState {
 
   /** 银行诱导：质押公司股份换贷款 */
   canPledgeShares(player, n = 1) {
+    if (!this.mode.enableCompany) return false;
     n = Math.max(1, n | 0);
     if (!player.company) return false;
     normalizeCompany(player.company, player.id);
@@ -1114,16 +1155,16 @@ export class GameState {
     let reason = '';
     if (player.debt > ttc(800) && player.money < player.debt * 0.3) {
       fine = ttc(60) + Math.floor(rng() * ttc(80));
-      reason = '高杠杆经营引发合规关注';
+      reason = L('Đòn bẩy nợ cao gây cảnh báo tuân thủ', 'High leverage triggered compliance review');
     } else if (player.company?.ipo && this.effectiveCompanyShares(player, player.id) < 40) {
       fine = ttc(40) + Math.floor(rng() * ttc(50));
-      reason = 'IPO 后控制权异常，启动穿透审查';
+      reason = L('Quyền kiểm soát sau IPO bất thường, tiến hành thanh tra', 'Abnormal post-IPO control triggered deep audit');
     } else {
       let mono = 0;
-      for (const k of STOCK_INDUSTRIES) if (this.hasMonopoly(player.id, k)) mono++;
+      for (const k of this.stockGroups) if (this.hasMonopoly(player.id, k)) mono++;
       if (mono >= 2) {
         fine = ttc(50) + mono * ttc(20);
-        reason = '多赛道垄断涉嫌不正当竞争';
+        reason = L('Độc quyền đa ngành nghi vấn cạnh tranh không lành mạnh', 'Multi-sector monopoly suspected of unfair competition');
       }
     }
     if (!fine) {
@@ -1131,8 +1172,8 @@ export class GameState {
       const worth = this.netWorth(player);
       if (worth > ttc(500)) {
         fine = Math.floor(worth * (0.01 + rng() * 0.03));
-        reason = 'IRS 财富稽查：资产超标，征收累进税';
-      } else if (rng() < 0.35) return { fine: 0, reason: '抽查通过，经营合规' };
+        reason = L('Thanh tra tài sản: giá trị vượt ngưỡng, áp thuế lũy tiến', 'Wealth audit: net worth above threshold, progressive tax levied');
+      } else if (rng() < 0.35) return { fine: 0, reason: L('Kiểm tra đạt chuẩn, kinh doanh tuân thủ quy định', 'Spot check passed — operations compliant') };
       return null;
     }
     return { fine, reason };
@@ -1140,6 +1181,7 @@ export class GameState {
 
   /** 银行智能体：是否建议质押贷款 */
   bankShouldPitchPledge(player) {
+    if (!this.mode.enableCompany) return false;
     if (!player.company || player.bankrupt) return false;
     if (player.money >= ttc(400)) return false;
     if (!this.canPledgeShares(player, 5)) return false;
@@ -1296,8 +1338,8 @@ export class GameState {
 
   /** 格式化抽牌结果文案 */
   formatDrawLoot(got) {
-    if (!got?.length) return '（空手）';
-    return got.map(g => `${g.icon}${g.name}×${g.n}`).join('、');
+    if (!got?.length) return L('(Trống)', '(Empty)');
+    return got.map(g => `${g.icon}${g.name}×${g.n}`).join(', ');
   }
 
   // ---------- 卡牌黑市 ----------
@@ -1379,7 +1421,7 @@ export class GameState {
   }
 
   canSwapTile(player, tileIdx) {
-    return PROPERTY_TYPES.includes(TILES[tileIdx].type)
+    return PROPERTY_TYPES.includes(this.tiles[tileIdx].type)
       && this.owner[tileIdx] === player.id
       && this.houses[tileIdx] === 0
       && !this.isMortgaged(tileIdx);
@@ -1459,7 +1501,7 @@ export class GameState {
 
   /** 跃迁卡：传送到名下任意一块地产 */
   playWarp(player, tileIdx) {
-    if (tileIdx < 0 || tileIdx >= TILES.length) return false;
+    if (tileIdx < 0 || tileIdx >= this.tiles.length) return false;
     if (this.owner[tileIdx] !== player.id) return false;
     player.position = tileIdx;
     return true;
@@ -1501,14 +1543,14 @@ export class GameState {
     while (player.money < amount) {
       const props = this.playerProperties(player.id).filter(i => this.houses[i] > 0);
       if (props.length === 0) break;
-      props.sort((a, b) => TILES[b].houseCost - TILES[a].houseCost);
+      props.sort((a, b) => this.tiles[b].houseCost - this.tiles[a].houseCost);
       this.sellHouse(player, props[0]);
       sold++;
     }
     while (player.money < amount) {
       const props = this.playerProperties(player.id).filter(i => this.canMortgage(player, i));
       if (props.length === 0) break;
-      props.sort((a, b) => TILES[b].price - TILES[a].price);
+      props.sort((a, b) => this.tiles[b].price - this.tiles[a].price);
       this.mortgage(player, props[0]);
       mort++;
     }
@@ -1537,8 +1579,8 @@ export class GameState {
     player.jailCards = 0;
     player.skipTurns = 0;
     for (const k of Object.keys(player.items)) player.items[k] = 0;
-    player.stocks = emptyStocks();
-    player.shorts = emptyStocks();
+    player.stocks = this._emptyStocks();
+    player.shorts = this._emptyStocks();
     // 他人公司中的股权作废（进 freeFloat 若已 IPO，否则销毁到创始人）
     for (const other of this.players) {
       if (!other.company?.holders?.[player.id]) continue;
@@ -1549,9 +1591,9 @@ export class GameState {
     }
     // 自己的公司解散：股权清零
     player.company = null;
-    TILES.forEach((t, i) => {
+    this.tiles.forEach((t, i) => {
       if (this.owner[i] === player.id) {
-        if (t.type === 'property' && STOCK_INDUSTRIES.includes(t.color)) this.onPropertyReleased(t.color);
+        if (t.type === 'property' && this.stockGroups.includes(t.color)) this.onPropertyReleased(t.color);
         this.owner[i] = -1;
         this.houses[i] = 0;
         this.mortgaged.delete(i);
@@ -1562,7 +1604,7 @@ export class GameState {
   netWorth(player) {
     let v = player.money - player.debt;
     for (const i of this.playerProperties(player.id)) {
-      v += TILES[i].price + this.houses[i] * (TILES[i].houseCost || 0);
+      v += this.tiles[i].price + this.houses[i] * (this.tiles[i].houseCost || 0);
     }
     // 公司净值按有效持股占比
     if (player.company) {
@@ -1584,7 +1626,7 @@ export class GameState {
   /** 交易合法性：无建筑、未抵押、双方未破产、买家付得起 */
   canTrade(buyer, seller, tileIdx, price) {
     if (buyer.bankrupt || seller.bankrupt) return false;
-    if (!PROPERTY_TYPES.includes(TILES[tileIdx].type)) return false;
+    if (!PROPERTY_TYPES.includes(this.tiles[tileIdx].type)) return false;
     if (this.owner[tileIdx] !== seller.id) return false;
     if (this.houses[tileIdx] > 0 || this.isMortgaged(tileIdx)) return false;
     if (price <= 0 || buyer.money < price) return false;
@@ -1604,7 +1646,7 @@ export class GameState {
    * - 穷则多偏向得钱/道具；富则多偏向风险/行业波动
    */
   drawCard(deck) {
-    const pool = deck === 'chance' ? CHANCE_CARDS : CHEST_CARDS;
+    const pool = deck === 'chance' ? this.chanceCards : this.chestCards;
     const d = deck === 'chance' ? this.chanceDeck : this.chestDeck;
     // AI 权重：根据「当前回合玩家」若不可得则用均值
     const p = this.players[this.turn % Math.max(1, this.players.length)] || this.alivePlayers()[0];
@@ -1648,9 +1690,9 @@ export class GameState {
   }
 
   nearestOfType(position, type) {
-    for (let k = 1; k <= TILES.length; k++) {
-      const i = (position + k) % TILES.length;
-      if (TILES[i].type === type) return i;
+    for (let k = 1; k <= this.tiles.length; k++) {
+      const i = (position + k) % this.tiles.length;
+      if (this.tiles[i].type === type) return i;
     }
     return position;
   }
@@ -1658,6 +1700,8 @@ export class GameState {
   // ---------- 存档序列化 ----------
   serialize() {
     return {
+      mapId: this.mapId,
+      modeId: this.modeId,
       players: this.players,
       owner: this.owner,
       houses: this.houses,
@@ -1678,13 +1722,13 @@ export class GameState {
   }
 
   static deserialize(data) {
-    const g = new GameState([]);
+    const g = new GameState([], { mapId: data.mapId || 'classic-biz', mode: data.modeId || 'tycoon' });
     g.players = data.players;
     for (const p of g.players) {
-      if (!p.stocks) p.stocks = emptyStocks();
-      else for (const k of STOCK_INDUSTRIES) if (p.stocks[k] == null) p.stocks[k] = 0;
-      if (!p.shorts) p.shorts = emptyStocks();
-      else for (const k of STOCK_INDUSTRIES) if (p.shorts[k] == null) p.shorts[k] = 0;
+      if (!p.stocks) p.stocks = g._emptyStocks();
+      else for (const k of g.stockGroups) if (p.stocks[k] == null) p.stocks[k] = 0;
+      if (!p.shorts) p.shorts = g._emptyStocks();
+      else for (const k of g.stockGroups) if (p.shorts[k] == null) p.shorts[k] = 0;
       if (!p.items) p.items = {};
       if (p.items.intel == null) p.items.intel = 0;
       if (p.items.permit == null) p.items.permit = 0;
@@ -1697,13 +1741,15 @@ export class GameState {
     g.houses = data.houses;
     g.mortgaged = new Set(data.mortgaged);
     g.industry = data.industry;
-    g.marketHeat = data.marketHeat ? { ...emptyHeat(), ...data.marketHeat } : emptyHeat();
-    g.newsMult = data.newsMult ? { ...emptyNews(), ...data.newsMult } : emptyNews();
+    g.marketHeat = data.marketHeat ? { ...g._emptyHeat(), ...data.marketHeat } : g._emptyHeat();
+    g.newsMult = data.newsMult ? { ...g._emptyNews(), ...data.newsMult } : g._emptyNews();
     g.marketOpen = data.marketOpen !== false;
-    g.calendarMeta = data.calendarMeta || { weekday: '一', tPlus: 0, dayNumber: 0, marketOpen: g.marketOpen };
+    g.calendarMeta = data.calendarMeta || { weekday: L('T2', 'Mon'), tPlus: 0, dayNumber: 0, marketOpen: g.marketOpen };
     g.kline = data.kline || {};
-    for (const k of STOCK_INDUSTRIES) {
-      if (!g.kline[k]?.length) g._seedKline(k, 40);
+    if (g.mode.enableStocks) {
+      for (const k of g.stockGroups) {
+        if (!g.kline[k]?.length) g._seedKline(k, 40);
+      }
     }
     g.newsBoard = data.newsBoard || [];
     g.chanceDeck = data.chanceDeck;

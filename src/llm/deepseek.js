@@ -3,6 +3,8 @@
 // base_url: https://api.deepseek.com
 // 开发环境走 Vite 代理 /ds 规避 CORS；Key 仅存 localStorage
 
+import { L } from '../i18n/index.js';
+
 const LS_KEY = 'df_ds_key';
 const LS_MODEL = 'df_ds_model';
 const LS_EP = 'df_ds_ep';
@@ -12,24 +14,23 @@ const LS_THINK = 'df_ds_think';
 export const DEEPSEEK_MODELS = [
   {
     id: 'deepseek-v4-flash',
-    label: 'deepseek-v4-flash（推荐·快）',
+    get label() { return L('deepseek-v4-flash (Khuyên dùng · Nhanh)', 'deepseek-v4-flash (Recommended · Fast)'); },
     thinkingDefault: 'disabled',
   },
   {
     id: 'deepseek-v4-pro',
-    label: 'deepseek-v4-pro（更强）',
+    get label() { return L('deepseek-v4-pro (Mạnh hơn)', 'deepseek-v4-pro (Stronger)'); },
     thinkingDefault: 'enabled',
   },
-  // 兼容旧名：映射到 flash 的非思考 / 思考
   {
     id: 'deepseek-chat',
-    label: 'deepseek-chat（兼容·将弃用）',
+    get label() { return L('deepseek-chat (Tương thích · Sắp ngừng)', 'deepseek-chat (Legacy · Deprecating)'); },
     thinkingDefault: 'disabled',
     legacy: true,
   },
   {
     id: 'deepseek-reasoner',
-    label: 'deepseek-reasoner（兼容·将弃用）',
+    get label() { return L('deepseek-reasoner (Tương thích · Sắp ngừng)', 'deepseek-reasoner (Legacy · Deprecating)'); },
     thinkingDefault: 'enabled',
     legacy: true,
   },
@@ -203,7 +204,7 @@ export class DeepSeekClient {
   async test() {
     const t0 = Date.now();
     const r = await this.chat(
-      [{ role: 'user', content: '用四个字回答：连接正常' }],
+      [{ role: 'user', content: L('Trả lời ngắn gọn 3 từ: Kết nối tốt', 'Reply in 2 words: Connection OK') }],
       { maxTokens: 32, timeout: 15000, thinking: 'disabled', temperature: 0.3 },
     );
     return r

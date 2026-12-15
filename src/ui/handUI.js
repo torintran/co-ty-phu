@@ -1,5 +1,6 @@
-// CSS 扇形手牌 + 出牌时 HUD 3D 全息特效
+// CSS fan hand cards + HUD 3D hologram cast effects
 import { ITEMS, PLAYABLE_ITEMS, PASSIVE_ITEMS } from '../data/tiles.js';
+import { L } from '../i18n/index.js';
 
 export const HAND_ITEMS = [
   'remote', 'boost',
@@ -83,10 +84,10 @@ class HandUI {
     const { pop } = ensureRoot();
     clearTimeout(this._popHideT);
     const status = info.canClick
-      ? { cls: 'ok', text: '点击打出' }
+      ? { cls: 'ok', text: L('Nhấn để sử dụng', 'Click to play') }
       : info.isPassive
-        ? { cls: 'stock', text: '库存卡 · 在建设/公司等面板消耗' }
-        : { cls: 'off', text: '当前阶段不可用' };
+        ? { cls: 'stock', text: L('Thẻ lưu kho · Tiêu hao khi xây dựng / lập công ty', 'Inventory card · Used in Build / Company panels') }
+        : { cls: 'off', text: L('Không thể dùng ở giai đoạn này', 'Unavailable in current phase') };
     pop.innerHTML = `
       <div class="hcp-inner">
         <div class="hcp-thumb-wrap">
@@ -99,7 +100,7 @@ class HandUI {
             <span class="hcp-name">${meta.name || info.item}</span>
             ${info.n > 1 ? `<span class="hcp-cnt">×${info.n}</span>` : ''}
           </div>
-          <p class="hcp-desc">${meta.desc || '暂无说明'}</p>
+          <p class="hcp-desc">${meta.desc || L('Chưa có mô tả', 'No description')}</p>
           <div class="hcp-status ${status.cls}">${status.text}</div>
         </div>
       </div>
@@ -256,7 +257,15 @@ class HandUI {
       root.classList.add('hidden');
     }
     this._onUse = null;
+    this._items = null;
     this._busy = false;
+  }
+
+  refresh() {
+    this.hideCardPop(0);
+    if (this._items) {
+      this.setHand(this._items, { mode: this._mode, interactive: !!this._onUse, onUse: this._onUse });
+    }
   }
 
   async _click(item, el) {
@@ -297,7 +306,7 @@ class HandUI {
       }
       if (title) {
         const who = opts.playerName
-          ? `<span class="cast-who" style="color:${opts.playerColor || '#f0c75e'}">${opts.playerName}</span> 打出 `
+          ? `<span class="cast-who" style="color:${opts.playerColor || '#f0c75e'}">${opts.playerName}</span> ${L('đã dùng', 'played')} `
           : '';
         title.innerHTML = `${who}${meta.icon || ''} ${meta.name}`;
       }
