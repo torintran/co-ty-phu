@@ -81,6 +81,40 @@ export class StartScreenMixin {
         continueWrap.classList.add('hidden');
       }
 
+      // Show 1-click Online Rejoin banner if a recent (< 2h) active online session exists
+      document.getElementById('rejoin-online-banner')?.remove();
+      const loadOnlineSess = () => {
+        try {
+          const raw = localStorage.getItem('df_online_session_v1');
+          if (!raw) return null;
+          const s = JSON.parse(raw);
+          if (!s?.code || !s?.savedAt || (Date.now() - s.savedAt) > 2 * 60 * 60 * 1000) {
+            localStorage.removeItem('df_online_session_v1');
+            return null;
+          }
+          return s;
+        } catch { return null; }
+      };
+      const onlineSess = loadOnlineSess();
+      if (onlineSess && continueWrap?.parentElement) {
+        const banner = document.createElement('div');
+        banner.id = 'rejoin-online-banner';
+        banner.className = 'continue-banner';
+        banner.style.marginBottom = '12px';
+        banner.innerHTML = `
+          <div class="continue-info-wrap">
+            <span>🌐 ${esc(tr('online.rejoinHint', { code: onlineSess.code, name: onlineSess.name || '' }))}</span>
+            <button type="button" id="btn-dismiss-rejoin" class="link-btn">${tr('common.close')}</button>
+          </div>
+          <button type="button" id="btn-rejoin-online" class="primary">🔄 ${esc(tr('online.rejoinRoom', { code: onlineSess.code }))}</button>`;
+        continueWrap.after(banner);
+        banner.querySelector('#btn-rejoin-online').onclick = () => finish({ online: true, autoRejoin: true });
+        banner.querySelector('#btn-dismiss-rejoin').onclick = () => {
+          try { localStorage.removeItem('df_online_session_v1'); } catch { /* ignore */ }
+          banner.remove();
+        };
+      }
+
       let count = 4;
       let selectedMapId = DEFAULT_MAP_ID;
       let selectedMode = 'party';

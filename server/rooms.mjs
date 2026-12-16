@@ -26,6 +26,10 @@ export function destroyRoom(code) {
     clearTimeout(room._destroyTimer);
     room._destroyTimer = null;
   }
+  if (room._emptyTimer) {
+    clearTimeout(room._emptyTimer);
+    room._emptyTimer = null;
+  }
   const err = new RoomDestroyedError();
   for (const e of room.pending.values()) {
     clearTimeout(e.timer);

@@ -3,6 +3,8 @@ import { tr } from '../src/i18n/index.js';
 import { ITEMS, STAMINA_BUILD, formatMoney, ttc } from '../src/core/state.js';
 import { STAMINA_BANK, STAMINA_BLACKMARKET, STAMINA_CARD, STAMINA_COMPANY, STAMINA_DRAW, STAMINA_INVEST, STAMINA_MORTGAGE, STAMINA_SELLHOUSE, STAMINA_STOCK } from './config.mjs';
 
+const KLINE_OPS = new Set(['buyStock', 'stockBuy', 'sellStock', 'stockSell', 'openShort', 'stockShort', 'coverShort', 'stockCover', 'intel']);
+
 // ---------- 回合内操作（op） ----------
 export function handleOp(room, seat, msg) {
   const g = room.game;
@@ -26,7 +28,7 @@ export function handleOp(room, seat, msg) {
       if (msg.op === 'intel') {
         room.broadcast({ t: 'itemCast', playerId: p.id, item: 'intel', name: p.name });
       }
-      room.update();
+      room.update({ includeKline: KLINE_OPS.has(msg.op) });
     }
   });
 }

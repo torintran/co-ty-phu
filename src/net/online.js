@@ -22,7 +22,39 @@ function escHtml(s) {
 
 const $ = (s) => document.querySelector(s);
 const ownable = (t) => ['property', 'railroad', 'utility'].includes(t.type);
-const SESSION_KEY = 'ctp_online_session';
+const SESSION_KEY = 'df_online_session_v1';
+const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+
+function loadSavedSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem('ctp_online_session');
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    if (!s?.code) return null;
+    if (s.savedAt && (Date.now() - s.savedAt) > SESSION_TTL_MS) {
+      localStorage.removeItem(SESSION_KEY);
+      return null;
+    }
+    return s;
+  } catch {
+    return null;
+  }
+}
+
+function saveActiveSession(data) {
+  try {
+    const payload = JSON.stringify({ ...data, savedAt: Date.now() });
+    localStorage.setItem(SESSION_KEY, payload);
+    sessionStorage.setItem('ctp_online_session', payload);
+  } catch { /* storage unavailable */ }
+}
+
+function clearSavedSession() {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem('ctp_online_session');
+  } catch { /* ignore */ }
+}
 
 function defaultWsUrl() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -86,8 +118,8 @@ async function copyText(text) {
   }
 }
 
-/** Revive server snapshot into a GameState mirror with methods & map/mode */
-function revive(data, fallbackMapId = null, fallbackModeId = null) {
+/** Revive server snapshot into a GameState mirror with methods & map/mode (preserving kline on lean state updates) */
+function revive(data, fallbackMapId = null, fallbackModeId = null, prevKline = null) {
   const mapId = data?.mapId || fallbackMapId || 'classic-biz';
   const modeId = data?.modeId || fallbackModeId || 'tycoon';
   const g = new GameState([], { mapId, mode: modeId });
@@ -97,6 +129,9 @@ function revive(data, fallbackMapId = null, fallbackModeId = null) {
   g.modeId = modeId;
   g.mode = getGameMode(modeId);
   g.mortgaged = new Set(data.mortgaged || []);
+  if (data?.kline == null && prevKline) {
+    g.kline = prevKline;
+  }
   const stockKeys = g.stockGroups || STOCK_INDUSTRIES;
   if (!g.marketHeat) g.marketHeat = Object.fromEntries(stockKeys.map(k => [k, 0]));
   if (!g.newsMult) g.newsMult = Object.fromEntries(stockKeys.map(k => [k, 1]));
@@ -221,6 +256,7 @@ export async function startOnline(world, ui, opts = {}) {
 
   const {
     perfOverlay = null,
+    autoRejoin = false,
     onOpenSettings = null,
     onNavChange = null,
     registerBackHandler = null,
@@ -229,6 +265,7 @@ export async function startOnline(world, ui, opts = {}) {
 
   const session = await connectAndLobby(ui, {
     perfOverlay,
+    autoRejoin,
     onOpenSettings,
     onNavChange,
     registerBackHandler,
@@ -546,6 +583,7 @@ export async function startOnline(world, ui, opts = {}) {
   };
   const leaveMatchToMenu = () => {
     over = true;
+    clearSavedSession();
     cleanupMatchResources();
     perfOverlay?.setContext({ inGame: false, online: false });
     try { ws?.close(); } catch { /* ignore */ }
@@ -579,28 +617,41 @@ export async function startOnline(world, ui, opts = {}) {
 
   // ---------- Mirror -> Presentation ----------
   const prevMoney = new Map();
-  let prevHouses = null;
+  const ownerSig = new Array(40).fill(null);
+  const houseSig = new Array(40).fill(-1);
+  const companySig = new Map();
   let prevIndSig = '';
 
   function renderMirror() {
     const tiles = mirror.tiles || TILES;
     let builtAny = false;
     for (let i = 0; i < tiles.length; i++) {
-      world.setOwner(i, ownerInfo(mirror, i));
+      const o = mirror.owner[i];
+      const op = o >= 0 ? mirror.players[o] : null;
+      const os = op ? `${o}|${op.name}|${mirror.isMortgaged(i) ? 1 : 0}` : '';
+      if (os !== ownerSig[i]) {
+        world.setOwner(i, ownerInfo(mirror, i));
+        ownerSig[i] = os;
+      }
       const h = mirror.houses[i] || 0;
-      if (prevHouses && h > (prevHouses[i] || 0)) builtAny = true;
-      world.setHouses(i, h);
+      if (h !== houseSig[i]) {
+        if (houseSig[i] >= 0 && h > houseSig[i]) builtAny = true;
+        world.setHouses(i, h);
+        houseSig[i] = h;
+      }
     }
-    prevHouses = (mirror.houses || []).slice();
     if (builtAny) soundManager.play('build');
 
     const deltas = {};
     for (const p of mirror.players) {
-      world.setCompany(p.id, p.company, p.name);
+      const cs = p.bankrupt ? 'dead' : (p.company ? `${p.company.industry}:${p.company.level}` : '');
+      if (companySig.get(p.id) !== cs) {
+        world.setCompany(p.id, p.bankrupt ? null : p.company, p.name);
+        companySig.set(p.id, cs);
+      }
       if (p.bankrupt && !deadTokens.has(p.id)) {
         deadTokens.add(p.id);
         world.removeToken(p.id);
-        world.setCompany(p.id, null, p.name);
         soundManager.play('bankrupt');
       }
       if (prevMoney.has(p.id)) {
@@ -702,7 +753,7 @@ export async function startOnline(world, ui, opts = {}) {
 
   const applyStateSnapshot = (st) => {
     if (!st) return;
-    mirror = revive(st, activeMapId, activeModeId);
+    mirror = revive(st, activeMapId, activeModeId, mirror?.kline || null);
     if (st.activeSeat !== undefined) {
       activeId = st.activeSeat ?? -1;
       if (activeId >= 0) world.setFollow?.(activeId);
@@ -754,6 +805,8 @@ export async function startOnline(world, ui, opts = {}) {
         hideReconnectBanner();
         reconnecting = false;
         if (m.yourSeat != null) mySeat = m.yourSeat;
+        if (m.sessionToken) sessionToken = m.sessionToken;
+        saveActiveSession({ code, name: myName, sessionToken, seat: mySeat, url: serverUrl });
         if (m.state) applyStateSnapshot(m.state);
         if (m.turnTimer) startRoundTimer(m.turnTimer);
         if (awaitingReconnectBegin) {
@@ -763,6 +816,13 @@ export async function startOnline(world, ui, opts = {}) {
           ui.toast(tr('online.reconnectedToMatch'), 2200);
         }
         break;
+      case 'hostChanged': {
+        const hostName = m.hostName || mirror.players?.[m.host]?.name || `#${(m.host ?? 0) + 1}`;
+        const msg = tr('online.hostChanged', { hostName });
+        ui.toast(msg, 2800);
+        ui.chatAdd({ sys: true, text: msg });
+        break;
+      }
       case 'state': applyStateSnapshot(m.state); break;
       case 'log': ui.log(m.html, m.cls); break;
       case 'chat': ui.chatAdd({ from: m.name, color: PLAYER_COLORS_CSS[m.seat], text: m.text }); break;
@@ -1139,8 +1199,8 @@ export async function startOnline(world, ui, opts = {}) {
 
   async function onOver(m) {
     over = true;
+    clearSavedSession();
     cleanupMatchResources();
-    try { sessionStorage.removeItem(SESSION_KEY); } catch { /* */ }
     activeId = -1;
     world.setFollow(null);
     ui.setButtons({});
@@ -1681,6 +1741,7 @@ export async function startOnline(world, ui, opts = {}) {
 function connectAndLobby(ui, opts = {}) {
   const {
     perfOverlay = null,
+    autoRejoin = false,
     onOpenSettings = null,
     onNavChange = null,
     registerBackHandler = null,
@@ -1710,17 +1771,16 @@ function connectAndLobby(ui, opts = {}) {
         return '';
       }
     })();
-    const savedSess = (() => {
-      try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch { return null; }
-    })();
+    const savedSess = loadSavedSession();
     const profile = getSettings();
     const defaultNick = profile.profileName || savedSess?.name || `${tr('common.player')}${Math.floor(Math.random() * 900 + 100)}`;
     const sess = {
       code: urlRoom || savedSess?.code || '',
-      mySeat: -1,
+      mySeat: savedSess?.seat ?? -1,
       myName: defaultNick,
       isHost: false,
       sessionToken: savedSess?.sessionToken || '',
+      tokenCode: savedSess?.code || '',
       savedUrl: savedSess?.url || defaultWsUrl(),
       savedName: defaultNick,
       savedCode: urlRoom || savedSess?.code || '',
@@ -1747,6 +1807,9 @@ function connectAndLobby(ui, opts = {}) {
     const leaveLobby = () => {
       if (settled) return;
       intentionalClose = true;
+      clearSavedSession();
+      sess.sessionToken = '';
+      sess.tokenCode = '';
       stopLobbyPing();
       editingName = false;
       lastLobbyMsg = null;
@@ -1792,6 +1855,8 @@ function connectAndLobby(ui, opts = {}) {
         returnToStart();
       });
       const hasInvite = !!urlRoom;
+      const activeSaved = loadSavedSession();
+      const canQuickRejoin = !!(activeSaved?.code && !hasInvite);
       const el = showOverlay(`
         <div class="ol-topbar">
           <button type="button" class="ol-back-btn" id="ol-back">← ${tr('common.back')}</button>
@@ -1801,13 +1866,16 @@ function connectAndLobby(ui, opts = {}) {
         ${hasInvite ? `<div style="margin:-6px 0 12px;padding:8px 12px;border-radius:8px;background:rgba(240,199,94,.14);border:1px solid rgba(240,199,94,.4);color:#f0c75e;font-size:13px;text-align:center;">
           🎟️ ${tr('online.invitedToRoomClickJoin', { urlRoom })}
         </div>` : ''}
+        ${canQuickRejoin ? `<button type="button" class="ol-btn primary" id="ol-rejoin" style="margin:0 0 12px;">
+          🔄 ${escHtml(tr('online.rejoinRoom', { code: activeSaved.code }))}
+        </button>` : ''}
         <div class="ol-field"><label>${tr('online.yourNickname')}</label>
           <input id="ol-name" maxlength="12" value="${escHtml(sess.savedName)}" /></div>
         <div class="ol-row" style="margin-top:10px;">
           <input id="ol-code" maxlength="4" value="${escHtml(sess.savedCode)}" placeholder="${escHtml(tr('online.roomCode'))}" style="flex:1;padding:11px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#fff;text-transform:uppercase;text-align:center;letter-spacing:3px;font-weight:bold;" />
           <button class="ol-btn${hasInvite ? ' primary' : ''}" id="ol-join" style="flex:2;margin-top:0;">${tr('online.joinRoom')}</button>
         </div>
-        <button class="ol-btn${hasInvite ? '' : ' primary'}" id="ol-create">${tr('online.createNewRoom28p')}</button>
+        <button class="ol-btn${(hasInvite || canQuickRejoin) ? '' : ' primary'}" id="ol-create">${tr('online.createNewRoom28p')}</button>
         <details style="margin-top:10px;font-size:12px;color:#8fa0bd;">
           <summary style="cursor:pointer;user-select:none;">⚙️ ${tr('online.customServerUrlAutoDetected')}</summary>
           <div class="ol-field" style="margin-top:8px;margin-bottom:4px;">
@@ -1821,6 +1889,19 @@ function connectAndLobby(ui, opts = {}) {
       el.querySelector('#ol-settings').onclick = () => onOpenSettings?.({ isOnline: true, inGame: false });
       el.querySelector('#ol-create').onclick = () => doConnect('create');
       el.querySelector('#ol-join').onclick = () => doConnect('join');
+      const rejoinBtn = el.querySelector('#ol-rejoin');
+      if (rejoinBtn && activeSaved) {
+        rejoinBtn.onclick = () => {
+          const inp = $('#ol-code');
+          if (inp) inp.value = activeSaved.code;
+          const nInp = $('#ol-name');
+          if (nInp && activeSaved.name) nInp.value = activeSaved.name;
+          sess.savedCode = activeSaved.code;
+          sess.sessionToken = activeSaved.sessionToken || '';
+          sess.tokenCode = activeSaved.code;
+          doConnect('join');
+        };
+      }
 
       const doListRooms = () => {
         const url = ($('#ol-url')?.value || sess.savedUrl || defaultWsUrl()).trim();
@@ -1914,9 +1995,13 @@ function connectAndLobby(ui, opts = {}) {
         if (!settled && !intentionalClose) fail(tr('online.connectionLost'));
       };
       const preferredToken = getSettings().profileToken ?? 0;
+      const latestSaved = loadSavedSession();
+      const matchingToken = (sess.sessionToken && sess.tokenCode === code)
+        ? sess.sessionToken
+        : (latestSaved?.code === code ? latestSaved.sessionToken : undefined);
       const payload = mode === 'create'
         ? { t: 'create', name, tokenIdx: preferredToken }
-        : { t: 'join', code, name, tokenIdx: preferredToken, sessionToken: sess.sessionToken || undefined };
+        : { t: 'join', code, name, tokenIdx: preferredToken, sessionToken: matchingToken || undefined };
       ws.send(JSON.stringify(payload));
     }
 
@@ -1932,15 +2017,17 @@ function connectAndLobby(ui, opts = {}) {
         sess.code = m.code || sess.code;
         sess.mySeat = m.seat ?? sess.mySeat;
         sess.isHost = !!m.host;
-        if (m.sessionToken) sess.sessionToken = m.sessionToken;
-        try {
-          sessionStorage.setItem(SESSION_KEY, JSON.stringify({
-            code: sess.code,
-            name: sess.myName,
-            sessionToken: sess.sessionToken,
-            url: sess.savedUrl,
-          }));
-        } catch { /* */ }
+        if (m.sessionToken) {
+          sess.sessionToken = m.sessionToken;
+          sess.tokenCode = sess.code;
+        }
+        saveActiveSession({
+          code: sess.code,
+          name: sess.myName,
+          sessionToken: sess.sessionToken,
+          seat: sess.mySeat,
+          url: sess.savedUrl,
+        });
         // Start lobby RTT measurement
         perfOverlay?.setContext({ inGame: false, online: true });
         if (!lobbyPingTimer) {
@@ -1949,6 +2036,14 @@ function connectAndLobby(ui, opts = {}) {
           };
           sendPing();
           lobbyPingTimer = setInterval(sendPing, 3000);
+        }
+      } else if (m.t === 'hostChanged') {
+        sess.isHost = m.host === sess.mySeat;
+        const hostName = m.hostName || lastLobbyMsg?.players?.find(p => p.seat === m.host)?.name || `#${(m.host ?? 0) + 1}`;
+        ui.toast(tr('online.hostChanged', { hostName }), 2800);
+        if (lastLobbyMsg) {
+          lastLobbyMsg.host = m.host;
+          if (view === 'lobby') renderLobby(lastLobbyMsg);
         }
       } else if (m.t === 'lobby') {
         lastLobbyMsg = m;
@@ -1959,6 +2054,7 @@ function connectAndLobby(ui, opts = {}) {
         }
         renderLobby(m);
       } else if (m.t === 'kicked') {
+        clearSavedSession();
         fail(m.msg || tr('server.protocol.youWereRemovedFromThe'));
       } else if (m.t === 'error') {
         ui.toast(m.msg);
@@ -1970,6 +2066,17 @@ function connectAndLobby(ui, opts = {}) {
         }
       } else if (m.t === 'begin') {
         settled = true;
+        if (m.sessionToken) {
+          sess.sessionToken = m.sessionToken;
+          sess.tokenCode = sess.code;
+        }
+        saveActiveSession({
+          code: sess.code,
+          name: sess.myName,
+          sessionToken: sess.sessionToken,
+          seat: m.yourSeat ?? sess.mySeat,
+          url: sess.savedUrl,
+        });
         if (lobbyPingTimer) { clearInterval(lobbyPingTimer); lobbyPingTimer = null; }
         unsubLang?.();
         registerBackHandler?.(null);
@@ -2122,14 +2229,13 @@ function connectAndLobby(ui, opts = {}) {
         sess.myName = nextName;
         sess.savedName = nextName;
         setSetting('profileName', nextName);
-        try {
-          sessionStorage.setItem(SESSION_KEY, JSON.stringify({
-            code: sess.code,
-            name: nextName,
-            sessionToken: sess.sessionToken,
-            url: sess.savedUrl,
-          }));
-        } catch { /* */ }
+        saveActiveSession({
+          code: sess.code,
+          name: nextName,
+          sessionToken: sess.sessionToken,
+          seat: sess.mySeat,
+          url: sess.savedUrl,
+        });
         ws?.send(JSON.stringify({ t: 'setName', name: nextName }));
       };
       if (renameInput) {
@@ -2168,5 +2274,8 @@ function connectAndLobby(ui, opts = {}) {
     }
 
     renderConnect();
+    if (autoRejoin && savedSess?.code) {
+      doConnect('join');
+    }
   });
 }

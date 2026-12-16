@@ -7,8 +7,8 @@ import { Engine } from '../src/core/engine.js';
 import { playCard } from '../server/ops.mjs';
 import { Room, makeNetAdapter } from '../server/room.mjs';
 import { AIBrain } from '../src/llm/ai.js';
-import { onMessage } from '../server/protocol.mjs';
-import { rooms } from '../server/rooms.mjs';
+import { onMessage, onClose } from '../server/protocol.mjs';
+import { rooms, destroyRoom } from '../server/rooms.mjs';
 import { AiTurnEndMixin } from '../src/adapter/aiTurnEnd.js';
 import { ttc } from '../src/data/currency.js';
 import { ownerInfo, PLAYER_COLORS, PLAYER_COLORS_CSS } from '../src/three/world/layout.js';
@@ -298,6 +298,99 @@ await test('online server rejects out-of-turn roll, endTurn, op, and trade', () 
   const errs = ws1.sent.filter((m) => m.t === 'error');
   assert.equal(errs.length, 4, `expected 4 out-of-turn rejections, got ${errs.length}`);
   assert.equal(g.players[1].debt, 0, 'out-of-turn borrow must not mutate state');
+});
+
+await test('online host transfer on host disconnect (lobby & active match)', () => {
+  const mkWs = () => {
+    const sent = [];
+    return { readyState: 1, sent, close() { this.closed = true; }, send(s) { sent.push(JSON.parse(s)); } };
+  };
+  const wsA = mkWs();
+  const wsB = mkWs();
+  onMessage(wsA, { t: 'create', name: 'Alice' });
+  const code = wsA.sent.find(m => m.t === 'room').code;
+  const room = rooms.get(code);
+  onMessage(wsB, { t: 'join', code, name: 'Bob' });
+  assert.equal(room.hostSeat, 0);
+
+  // Host disconnects in lobby -> Bob (seat 1) becomes host and receives hostChanged
+  onClose(wsA);
+  assert.equal(room.hostSeat, 1, 'host transferred to seat 1 in lobby');
+  const hcLobby = wsB.sent.find(m => m.t === 'hostChanged');
+  assert.equal(hcLobby?.host, 1);
+  assert.equal(hcLobby?.hostName, 'Bob');
+
+  // Now simulate started match with Bob (host) + Carol (connected) -> Bob disconnects -> Carol becomes host, room stays alive
+  const wsC = mkWs();
+  onMessage(wsC, { t: 'join', code, name: 'Carol' });
+  room.started = true;
+  room.game = new GameState([{ name: 'Bob', isAI: false }, { name: 'Carol', isAI: false }], { mode: 'party' });
+  room.slots[0].seat = 0; room.slots[1].seat = 1;
+  room.conns.clear();
+  room.conns.set(0, wsB); wsB._seat = 0;
+  room.conns.set(1, wsC); wsC._seat = 1;
+  room.hostSeat = 0;
+
+  onClose(wsB);
+  assert.equal(rooms.has(code), true, 'started room stays alive while Carol is connected');
+  assert.equal(room.hostSeat, 1, 'host transferred to Carol in started match');
+  assert.equal(room.aiManaged.has(0), true, 'disconnected Bob is AI-managed');
+  assert.equal(wsC.sent.some(m => m.t === 'hostChanged' && m.host === 1 && m.hostName === 'Carol'), true);
+  destroyRoom(code);
+});
+
+await test('online rejoin via sessionToken, disconnected name fallback, and hijack block', () => {
+  const mkWs = () => {
+    const sent = [];
+    return { readyState: 1, sent, close() { this.closed = true; }, send(s) { sent.push(JSON.parse(s)); } };
+  };
+  const wsA = mkWs();
+  const wsB = mkWs();
+  onMessage(wsA, { t: 'create', name: 'Alice' });
+  const roomMsgA = wsA.sent.find(m => m.t === 'room');
+  const code = roomMsgA.code;
+  const tokenA = roomMsgA.sessionToken;
+  onMessage(wsB, { t: 'join', code, name: 'Bob' });
+  const tokenB = wsB.sent.find(m => m.t === 'room').sessionToken;
+  const room = rooms.get(code);
+
+  // Start match state (without running loop)
+  room.started = true;
+  room.game = new GameState([{ name: 'Alice', isAI: false }, { name: 'Bob', isAI: false }], { mode: 'party' });
+  room.activeSeat = 0;
+  room.turnPhase = 'waitRoll';
+
+  // 1) Attacker tries to hijack actively connected Alice by name without token -> BLOCKED
+  const wsAttacker = mkWs();
+  onMessage(wsAttacker, { t: 'join', code, name: 'Alice' });
+  assert.ok(wsAttacker.sent.some(m => m.t === 'error'), 'hijack of connected seat must be rejected');
+  assert.equal(room.conns.get(0), wsA, 'Alice stays connected');
+  assert.equal(wsA.closed, undefined);
+
+  // 2) Alice disconnects (AI takes over) and rejoins using her sessionToken -> RECLAIMED
+  onClose(wsA);
+  assert.equal(room.aiManaged.has(0), true);
+  assert.equal(room.game.players[0].isAI, true);
+  const wsA2 = mkWs();
+  onMessage(wsA2, { t: 'join', code, name: 'Alice', sessionToken: tokenA });
+  const beginA = wsA2.sent.find(m => m.t === 'begin');
+  assert.ok(beginA && beginA.rejoin === true && beginA.yourSeat === 0);
+  assert.equal(beginA.sessionToken, tokenA);
+  assert.ok(beginA.state.kline, 'rejoin begin includes full kline');
+  assert.equal(room.aiManaged.has(0), false);
+  assert.equal(room.game.players[0].isAI, false);
+
+  // 3) Bob disconnects and rejoins by name without token -> RECLAIMED with rotated token
+  onClose(wsB);
+  const wsB2 = mkWs();
+  onMessage(wsB2, { t: 'join', code, name: 'bob' });
+  const beginB = wsB2.sent.find(m => m.t === 'begin');
+  assert.ok(beginB && beginB.rejoin === true && beginB.yourSeat === 1);
+  assert.ok(beginB.sessionToken && beginB.sessionToken !== tokenB, 'fresh rotated sessionToken returned');
+  assert.equal(room.aiManaged.has(1), false);
+  assert.equal(room.game.players[1].isAI, false);
+
+  destroyRoom(code);
 });
 
 await test('board owner details carry colour, name and mortgage state', () => {

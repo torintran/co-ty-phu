@@ -631,6 +631,7 @@ while (true) {
     }
     const res = await startOnline(world, ui, {
       perfOverlay,
+      autoRejoin: !!setup.autoRejoin,
       onOpenSettings: (o) => ui.openSettings({ client, ...o }),
       onNavChange: (scr) => {
         inActiveMatch = scr === 'online-game';

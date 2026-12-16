@@ -5,7 +5,7 @@ import { getGameMode, getMap } from '../src/maps/registry.js';
 import { tr } from '../src/i18n/index.js';
 import { PERSONAS } from '../src/llm/ai.js';
 import { Room } from './room.mjs';
-import { CHAT_COOLDOWN_MS, DEFAULT_MAX_SEATS, HARD_MAX_SEATS, MAX_ROOMS } from './config.mjs';
+import { CHAT_COOLDOWN_MS, DEFAULT_MAX_SEATS, EMPTY_LOBBY_GRACE_MS, EMPTY_MATCH_GRACE_MS, HARD_MAX_SEATS, MAX_ROOMS } from './config.mjs';
 import { handleOp } from './ops.mjs';
 import { runTrade } from './trade.mjs';
 
@@ -108,7 +108,7 @@ export function onMessage(ws, msg) {
       const name = sanitizeName(msg.name, tr('common.player'));
       const reqToken = typeof msg.sessionToken === 'string' && msg.sessionToken ? msg.sessionToken : null;
 
-      // 对局中：优先 sessionToken 重连；未携带有效 token 时仅允许接管已断线/AI 托管的同名座位，严禁踢掉在线玩家或泄露 sessionToken
+      // 对局中：优先 sessionToken 重连；未携带有效 token 时仅允许接管已断线/AI 托管的同名座位（并轮换新 token），严禁踢掉在线玩家
       if (room.started) {
         let matchedByToken = false;
         let slot = reqToken
@@ -117,9 +117,18 @@ export function onMessage(ws, msg) {
         if (slot) {
           matchedByToken = true;
         } else {
-          slot = room.slots.find(s => !s.isAI && s.name === name && (!room.conns.has(s.seat) || room.aiManaged.has(s.seat)));
+          const nameLower = name.toLowerCase();
+          slot = room.slots.find(s => !s.isAI && s.name.toLowerCase() === nameLower && (!room.conns.has(s.seat) || room.aiManaged.has(s.seat)));
+          if (slot) {
+            // Rotate a fresh sessionToken when reclaiming a disconnected/AI-managed seat by name
+            slot.sessionToken = crypto.randomUUID();
+          }
         }
         if (!slot) return err(tr('server.protocol.matchAlreadyStartedUseYour'));
+        if (room._emptyTimer) {
+          clearTimeout(room._emptyTimer);
+          room._emptyTimer = null;
+        }
         const seat = slot.seat;
         const old = room.conns.get(seat);
         if (old && old !== ws) {
@@ -141,12 +150,13 @@ export function onMessage(ws, msg) {
           t: 'begin',
           mapId: room.mapId,
           mode: room.modeId,
-          state: room.snapshot(),
+          sessionToken: slot.sessionToken,
+          state: room.snapshot({ includeKline: true }),
           yourSeat: seat,
+          host: room.hostSeat,
           roster,
           rejoin: true,
         };
-        if (matchedByToken) beginPayload.sessionToken = slot.sessionToken;
         room.send(ws, beginPayload);
         if (room._firstTurnState) {
           room.send(ws, { t: 'firstTurnStart', ...room._firstTurnState });
@@ -159,6 +169,8 @@ export function onMessage(ws, msg) {
           if (e.seat !== seat) continue;
           if (e.cat === 'prompt') {
             room.send(ws, { t: 'ask', reqId, kind: e.kind, ...(e.ctx || {}) });
+          } else if (e.cat === 'trade' && e.ctx) {
+            room.send(ws, { t: 'ask', reqId, kind: 'trade', ...e.ctx });
           }
         }
         room.log(tr('server.protocol.reconnected', { slotName: slot.name }), 'turn');
@@ -170,6 +182,10 @@ export function onMessage(ws, msg) {
       if (reqToken) {
         const existing = room.slots.find(s => !s.isAI && s.sessionToken === reqToken);
         if (existing) {
+          if (room._emptyTimer) {
+            clearTimeout(room._emptyTimer);
+            room._emptyTimer = null;
+          }
           const old = room.conns.get(existing.seat);
           if (old && old !== ws) {
             old._room = null;
@@ -193,6 +209,10 @@ export function onMessage(ws, msg) {
         }
       }
 
+      if (room._emptyTimer) {
+        clearTimeout(room._emptyTimer);
+        room._emptyTimer = null;
+      }
       if (room.slots.length >= room.maxSeats) return err(tr('server.protocol.roomIsFull'));
       const seat = freeSeat(room);
       const sessionToken = crypto.randomUUID();
@@ -397,6 +417,10 @@ export function onMessage(ws, msg) {
       e.resolve(!!msg.accept);
       break;
     }
+    case 'leave': {
+      handleLeave(ws, true);
+      break;
+    }
     case 'chat': {
       const room = ws._room;
       if (!room) return;
@@ -411,26 +435,63 @@ export function onMessage(ws, msg) {
   }
 }
 
-export function onClose(ws) {
+function transferHostIfNeeded(room, leavingSeat) {
+  if (room.hostSeat !== leavingSeat || room.conns.size === 0) return;
+  const nextHost = Math.min(...room.conns.keys());
+  room.hostSeat = nextHost;
+  const hostName = room.slots.find(s => s.seat === nextHost)?.name || tr('common.player2', { v: nextHost + 1 });
+  room.broadcast({ t: 'hostChanged', host: nextHost, hostName });
+  if (room.started) {
+    room.log(`👑 ${hostName}`, 'turn');
+  }
+  console.log(`[room ${room.code}] host transferred to seat ${nextHost} (${hostName})`);
+}
+
+function handleLeave(ws, explicitLeave = false) {
   const room = ws._room;
   if (!room) return;
   const seat = ws._seat;
   if (room.conns.get(seat) !== ws) return;
   room.conns.delete(seat);
-  if (room.conns.size === 0) return destroyRoom(room.code);
+  ws._room = null;
+  ws._seat = -1;
 
   if (!room.started) {
+    if (room.conns.size === 0) {
+      if (explicitLeave) return destroyRoom(room.code);
+      // Keep solo lobby briefly so a refreshing host can reclaim via sessionToken
+      if (room._emptyTimer) clearTimeout(room._emptyTimer);
+      room._emptyTimer = setTimeout(() => {
+        if (room.conns.size === 0) destroyRoom(room.code);
+      }, EMPTY_LOBBY_GRACE_MS);
+      room._emptyTimer.unref?.();
+      return;
+    }
     // 大厅中离开：移除座位，必要时移交房主
     room.slots = room.slots.filter(s => s.seat !== seat);
-    if (room.hostSeat === seat) room.hostSeat = Math.min(...room.conns.keys());
+    transferHostIfNeeded(room, seat);
     room.broadcastLobby();
-  } else {
-    // 游戏中掉线：AI 托管
-    room.aiManaged.add(seat);
-    const p = room.game.players[seat];
-    if (p) p.isAI = true;
-    room.resolveSeatDefaults(seat);
-    room.log(tr('server.protocol.disconnectedAiTakingOver', { v: p?.name ?? tr('server.protocol.disconnectedAiTakingOver.player', { seat1: seat + 1 }) }), 'bad');
-    room.update();
+    return;
   }
+
+  // 游戏中掉线 / 离开：AI 托管，必要时移交房主，保留房间供重连
+  room.aiManaged.add(seat);
+  const p = room.game?.players?.[seat];
+  if (p) p.isAI = true;
+  room.resolveSeatDefaults(seat);
+  transferHostIfNeeded(room, seat);
+  room.log(tr('server.protocol.disconnectedAiTakingOver', { v: p?.name ?? tr('server.protocol.disconnectedAiTakingOver.player', { seat1: seat + 1 }) }), 'bad');
+  room.update();
+
+  if (room.conns.size === 0) {
+    if (room._emptyTimer) clearTimeout(room._emptyTimer);
+    room._emptyTimer = setTimeout(() => {
+      if (room.conns.size === 0) destroyRoom(room.code);
+    }, EMPTY_MATCH_GRACE_MS);
+    room._emptyTimer.unref?.();
+  }
+}
+
+export function onClose(ws) {
+  handleLeave(ws, false);
 }

@@ -40,6 +40,7 @@ export class Room {
     this._sleeps = new Set();
     this.destroyed = false;
     this._destroyTimer = null;
+    this._emptyTimer = null;
     this.lastActivity = Date.now();
   }
 
@@ -50,16 +51,17 @@ export class Room {
     const s = JSON.stringify(obj);
     for (const [seat, ws] of this.conns) if (seat !== exceptSeat && ws.readyState === 1) ws.send(s);
   }
-  snapshot() {
+  snapshot(opts = {}) {
     return serializeState(this.game, {
       round: this.round,
       activeSeat: this.activeSeat,
       turnPhase: this.turnPhase,
       turnTimer: this.turnTimer,
+      includeKline: !!opts.includeKline,
     });
   }
   log(html, cls = '') { this.broadcast({ t: 'log', html, cls }); }
-  update() { this.broadcast({ t: 'state', state: this.snapshot() }); }
+  update(opts = {}) { this.broadcast({ t: 'state', state: this.snapshot(opts) }); }
   say(seat, text) { if (text) this.broadcast({ t: 'say', seat, text }); }
 
   sleep(ms) {
@@ -180,11 +182,14 @@ export class Room {
     this.started = true;
     const sorted = [...this.slots].sort((a, b) => a.seat - b.seat);
     const newConns = new Map();
+    let newHostSeat = 0;
     sorted.forEach((s, i) => {
+      if (s.seat === this.hostSeat) newHostSeat = i;
       const ws = this.conns.get(s.seat);
       if (ws) { ws._seat = i; newConns.set(i, ws); }
       s.seat = i;
     });
+    this.hostSeat = newHostSeat;
     this.slots = sorted;
     this.conns = newConns;
 
@@ -208,7 +213,7 @@ export class Room {
       isAI: s.isAI,
       tokenIdx: s.tokenIdx ?? (s.seat % 8),
     }));
-    const initState = this.snapshot();
+    const initState = this.snapshot({ includeKline: true });
     for (const [seat, ws] of this.conns) {
       this.send(ws, {
         t: 'begin',
@@ -274,7 +279,7 @@ export function makeNetAdapter(room) {
         room.broadcast({
           t: 'newRound',
           round: room.round,
-          state: room.snapshot(),
+          state: room.snapshot({ includeKline: true }),
         });
       }
     },

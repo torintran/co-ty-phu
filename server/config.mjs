@@ -71,3 +71,5 @@ export const LOBBY_IDLE_TTL_MS = 30 * 60_000;  // Expire unstarted idle lobbies 
 export const MSG_RATE_WINDOW_MS = 1000;        // Per-socket message rate window
 export const MSG_RATE_MAX = 30;                // Max messages per socket per window
 export const CHAT_COOLDOWN_MS = 500;           // Minimum interval between chat messages
+export const EMPTY_MATCH_GRACE_MS = FAST ? 10_000 : 2 * 60_000; // Keep empty started match alive for rejoin
+export const EMPTY_LOBBY_GRACE_MS = FAST ? 5_000 : 30_000;      // Keep empty lobby alive briefly for refresh

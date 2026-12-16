@@ -68,6 +68,7 @@ export async function runTrade(room, offer) {
   }, ASK_TIMEOUT);
   room.pending.set(reqId, {
     cat: 'trade', seat: sellerId, timer, def: false,
+    ctx: { fromId: buyerId, fromName: buyer.name, tileIdx, price },
     resolve: (accept) => {
       if (accept) {
         execute(price);

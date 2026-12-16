@@ -844,10 +844,10 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
 #hand-fan {
   position: fixed;
   left: 50%;
-  /* 抬高到操作台之上，留出空隙，悬停上移也不会压住按钮 */
-  bottom: calc(14px + 118px);
+  /* Placed cleanly above #actions (even with 2-row Tycoon HUD + rent meter) and above #actions z-index so card clicks are never intercepted */
+  bottom: calc(14px + 156px);
   transform: translateX(-50%);
-  z-index: 18;
+  z-index: 32;
   width: min(960px, 98vw);
   height: 156px;
   pointer-events: none;
@@ -1137,7 +1137,7 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
 
 @media (max-width: 640px) {
   #hand-fan {
-    bottom: calc(14px + 160px);
+    bottom: calc(14px + 190px);
     height: 132px;
   }
   .hand-card {

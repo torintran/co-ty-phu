@@ -20,7 +20,11 @@ import { onMessage, onClose } from './protocol.mjs';
 import { destroyRoom, pruneIdleLobbies, rooms } from './rooms.mjs';
 
 const server = http.createServer(serveStatic);
-const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD });
+const wss = new WebSocketServer({
+  noServer: true,
+  maxPayload: MAX_PAYLOAD,
+  perMessageDeflate: false,
+});
 const connsByIp = new Map();
 let shuttingDown = false;
 
@@ -49,6 +53,7 @@ server.on('upgrade', (req, socket, head) => {
       socket.destroy();
       return;
     }
+    socket.setNoDelay(true);
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws._ip = ip;
       connsByIp.set(ip, (connsByIp.get(ip) || 0) + 1);
@@ -73,6 +78,14 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('message', (raw) => {
+    let msg;
+    try { msg = JSON.parse(raw); } catch { return; }
+    if (!msg || typeof msg !== 'object') return;
+    // Fast-path ping/pong: respond immediately without rate-limit penalty
+    if ((msg.t || msg.type) === 'ping') {
+      if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'pong', ts: Number(msg.ts) || 0 }));
+      return;
+    }
     const now = Date.now();
     if (now >= ws._rateReset) {
       ws._rateCount = 0;
@@ -84,9 +97,6 @@ wss.on('connection', (ws) => {
       }
       return;
     }
-    let msg;
-    try { msg = JSON.parse(raw); } catch { return; }
-    if (!msg || typeof msg !== 'object') return;
     try { onMessage(ws, msg); } catch (err) { console.error('onMessage error:', err); }
   });
 

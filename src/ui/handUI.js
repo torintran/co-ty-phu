@@ -167,8 +167,6 @@ class HandUI {
     this._items = items;
     const activeSet = new Set(active || []);
     const { root } = ensureRoot();
-    root.innerHTML = '';
-    root.classList.remove('hidden');
 
     const list = [];
     for (const item of HAND_ITEMS) {
@@ -187,10 +185,23 @@ class HandUI {
       list.push({ item, n, canClick, isPassive, reason, active: activeSet.has(item) });
     }
 
+    const sig = `${mode}|${interactive ? 1 : 0}|${this._busy ? 1 : 0}|`
+      + list.map((x) => `${x.item}:${x.n}:${x.canClick ? 1 : 0}:${x.isPassive ? 1 : 0}:${x.active ? 1 : 0}:${x.reason || ''}`).join(',');
+
     if (!list.length) {
+      this._lastSig = sig;
+      root.innerHTML = '';
       root.classList.add('hidden');
       return;
     }
+
+    // Skip rebuilding DOM when nothing changed so incoming state messages never destroy a button mid-click
+    if (sig === this._lastSig && root.children.length === list.length && !root.classList.contains('hidden')) {
+      return;
+    }
+    this._lastSig = sig;
+    root.innerHTML = '';
+    root.classList.remove('hidden');
 
     const n = list.length;
     // 横向拉开：中心间距随数量变化，避免叠成一坨
@@ -264,6 +275,20 @@ class HandUI {
           this.hideCardPop(0);
           this._click(info.item);
         };
+      } else {
+        el.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const msg = info.reason || tr('ui.handUI.inventoryCardUsedInBuild');
+          const toast = document.getElementById('toast');
+          if (toast) {
+            toast.textContent = `${meta.icon || '🃏'} ${meta.name}: ${msg}`;
+            toast.classList.remove('hidden');
+            clearTimeout(this._toastT);
+            this._toastT = setTimeout(() => toast.classList.add('hidden'), 2000);
+          }
+          this.showCardPop(el, info, meta);
+        };
       }
       root.appendChild(el);
     });
@@ -279,10 +304,12 @@ class HandUI {
     this._onUse = null;
     this._items = null;
     this._busy = false;
+    this._lastSig = null;
   }
 
   refresh() {
     this.hideCardPop(0);
+    this._lastSig = null;
     if (this._items) this.setHand(this._items, this._opts || { mode: this._mode, interactive: !!this._onUse, onUse: this._onUse });
   }
 
