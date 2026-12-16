@@ -156,6 +156,7 @@ export class UI {
           resolve({ continue: true });
         };
         $('#btn-delete-save').onclick = () => {
+          if (!window.confirm(L('Xóa bản lưu ván trước? Không thể khôi phục lại.', 'Delete the saved game? This cannot be undone.'))) return;
           localStorage.removeItem('df_save_v1');
           saveInfo = null;
           continueWrap.classList.add('hidden');

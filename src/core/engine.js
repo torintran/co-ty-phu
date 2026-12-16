@@ -172,6 +172,11 @@ export class Engine {
       `Phí bảo trì BĐS của ${this._tag(p)} <span class="bad">-${formatMoney(maint)}</span> (Số dư ${formatMoney(p.money)})`,
       `${this._tag(p)}'s property upkeep <span class="bad">-${formatMoney(maint)}</span> (Bal ${formatMoney(p.money)})`,
     ), 'bad');
+    if (p.bankrupt) {
+      this.a.log(L(`${this._tag(p)} không đủ chi trả phí đầu lượt và đã phá sản!`, `${this._tag(p)} couldn't cover start-of-turn costs and went bankrupt!`), 'bad');
+      this.a.update();
+      return;
+    }
 
     const audit = this.g.regulatorAudit(p);
     if (audit) {
@@ -208,11 +213,12 @@ export class Engine {
         if (props.length) {
           const tiles = this._tiles();
           const i = props[Math.floor(this.g.rng() * props.length)];
+          const fc = this.g.forecloseProperty(p, i);
           this.a.log(L(
-            `🚨 Thu hồi nợ! ${this._tag(p)} nợ liên tiếp ${p._debtTurns} lượt, ${tiles[i].name} bị cưỡng chế phát mãi`,
-            `🚨 Debt collection! ${this._tag(p)} stayed in debt for ${p._debtTurns} turns — ${tiles[i].name} forced to auction`,
+            `🚨 Thu hồi nợ! ${this._tag(p)} nợ liên tiếp ${p._debtTurns} lượt, ${tiles[i].name} bị ngân hàng phát mãi (trừ nợ ${formatMoney(fc?.repaid || 0)})`,
+            `🚨 Debt collection! ${this._tag(p)} stayed in debt for ${p._debtTurns} turns — the bank foreclosed ${tiles[i].name} (debt cut ${formatMoney(fc?.repaid || 0)})`,
           ), 'bad');
-          this.g.forcePay(p, tiles[i].price, null);
+          this.a.update();
         }
         p._debtTurns = 0;
       }
@@ -338,8 +344,8 @@ export class Engine {
         this.a.update();
         return;
       }
-      const { from, passedGo } = this.g.moveSteps(p, total);
-      await this.a.animateMove(p, from, total);
+      const { from, passedGo, steps: moved } = this.g.moveSteps(p, total, { dice: true });
+      await this.a.animateMove(p, from, moved);
       if (passedGo) {
         this.a.log(L(
           `${this._tag(p)} đi qua điểm Xuất phát, nhận vốn <span class="gold">${formatMoney(GO_SALARY)}</span>`,
@@ -353,16 +359,16 @@ export class Engine {
             text: this.g.formatDrawLoot(loot), auto: true, duration: 3600,
           });
         }
-    }
-    // 满手超限自动挂黑市
-    if (p.isAI && p.pendingListings?.length) {
-      const listed = this.g.resolvePendingListings(p);
-      if (listed.length) {
-        const txt = listed.map(l => `${ITEMS[l.item]?.icon || '🃏'}${ITEMS[l.item]?.name || l.item} ${formatMoney(l.price)}`).join(', ');
-        this.a.log(L(`🏴 ${this._tag(p)} đầy bài trên tay, rao lên Chợ Đen: ${txt}`, `🏴 ${this._tag(p)}'s hand is full — listed on Black Market: ${txt}`), 'card');
       }
-    }
-    this.a.update();
+      // 满手超限自动挂黑市
+      if (p.isAI && p.pendingListings?.length) {
+        const listed = this.g.resolvePendingListings(p);
+        if (listed.length) {
+          const txt = listed.map(l => `${ITEMS[l.item]?.icon || '🃏'}${ITEMS[l.item]?.name || l.item} ${formatMoney(l.price)}`).join(', ');
+          this.a.log(L(`🏴 ${this._tag(p)} đầy bài trên tay, rao lên Chợ Đen: ${txt}`, `🏴 ${this._tag(p)}'s hand is full — listed on Black Market: ${txt}`), 'card');
+        }
+      }
+      this.a.update();
       await this._resolveLanding(p, total, 0);
       this.a.update();
       if (p.bankrupt || this.g.winner()) return;
@@ -455,7 +461,8 @@ export class Engine {
       this.a.log(L(`${this._tag(p)} quá 3 lần không ra đôi, bắt buộc nộp ${formatMoney(JAIL_FINE)} bảo lãnh`, `${this._tag(p)} failed 3 times — forced to pay ${formatMoney(JAIL_FINE)} bail`), 'bad');
       const from = p.position;
       const r = this.g.forcePay(p, JAIL_FINE, null);
-      p.inJail = !r.bankrupt;
+      this._logForcePay(p, r);
+      p.inJail = false;
       p.jailTurns = 0;
       if (r.bankrupt) { this.a.log(L(`${this._tag(p)} không đủ tiền nộp bảo lãnh, phá sản!`, `${this._tag(p)} couldn't pay bail and went bankrupt!`), 'bad'); return true; }
       this.g.moveSteps(p, d1 + d2);
@@ -533,7 +540,7 @@ export class Engine {
       case 'chance':
       case 'chest': {
         if (depth >= MAX_CARD_CHAIN) { this.a.log(L('Mọi chuyện êm ả, không có gì xảy ra.', 'All calm — nothing happened.')); break; }
-        const { card, deck } = this.g.drawCard(t.type);
+        const { card, deck } = this.g.drawCard(t.type, p);
         await this.a.showCard(p, card, deck);
         await this._applyCard(p, card, diceSum, depth);
         break;
@@ -815,8 +822,9 @@ export class Engine {
         const target = this.g.nearestOfType(from, a.target);
         const steps = (target - from + len) % len;
         if (steps > 0) {
-          this.g.moveSteps(p, steps);
+          const r = this.g.moveSteps(p, steps);
           await this.a.animateMove(p, from, steps);
+          if (r.passedGo) this.a.log(L(`Qua điểm Xuất phát, nhận vốn ${formatMoney(GO_SALARY)}`, `Passed GO and collected ${formatMoney(GO_SALARY)}`), 'good');
           this.a.update();
           await this._resolveLanding(p, diceSum, depth + 1);
         }

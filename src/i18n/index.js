@@ -18,16 +18,15 @@ export const STATIC_DICT = {
   vi: {
     'app.title': 'Cờ Tỷ Phú 3D · Đế Chế Kinh Doanh AI',
     'start.titleHtml': '🌆 CỜ TỶ PHÚ <span>3D</span>',
-    'start.subtitle': 'Kinh tế Đồng Tỷ Phú Ŧ · 2~34 người chơi · DeepSeek AI · Chiến tranh ngành · Chứng khoán IPO',
+    'start.subtitle': 'Bản đồ Việt Nam · Nhật Bản · Châu Âu · 2–34 người chơi · Đối thủ AI · Chu kỳ ngành · Chứng khoán IPO',
     'start.continue': '🕒 Tiếp tục ván trước',
     'start.deleteSave': 'Xóa bản lưu',
     'start.divider': 'hoặc tạo ván mới',
     'start.playLocal': '🎮 Chơi đơn / Tại máy',
-    'start.playOnline': '🌐 Đấu trực tuyến (Theo lượt)',
+    'start.playOnline': '🌐 Đấu trực tuyến với bạn bè',
     'start.hintHtml':
       'Mua đất xây cao ốc thu tiền thuê · Chu kỳ ngành tác động lợi nhuận · Vay ngân hàng đòn bẩy · Lập công ty IPO · Thẻ bài xoay chuyển cục diện<br/>' +
-      'Kéo chuột xoay · Cuộn thu phóng · <b>WASD</b> di chuyển (Shift tăng tốc) · <b>Nhấp đúp</b> điều khiển góc nhìn (Esc thoát) · F đổi camera · Space tung xúc xắc · M tắt tiếng<br/>' +
-      'Chơi trực tuyến cần chạy máy chủ trước: <code>npm run server</code>',
+      'Kéo chuột xoay · Cuộn thu phóng · <b>WASD</b> di chuyển (Shift tăng tốc) · <b>Nhấp đúp</b> điều khiển góc nhìn (Esc thoát) · F đổi camera · Space tung xúc xắc · M tắt tiếng',
     'bm.title': '🏴 Chợ Đen Thẻ Bài',
     'bm.closeTitle': 'Đóng Chợ Đen',
     'clock.title': 'Mỗi vòng tất cả người chơi đi xong = 1 ngày giao dịch T+\nNhấn để đổi tốc độ đồng hồ',
@@ -65,16 +64,15 @@ export const STATIC_DICT = {
   en: {
     'app.title': 'Tycoon Empire 3D · AI Monopoly',
     'start.titleHtml': '🌆 TYCOON EMPIRE <span>3D</span>',
-    'start.subtitle': 'Tycoon Coin Ŧ Economy · 2–34 Players · DeepSeek AI · Industry Wars · IPO Stocks',
+    'start.subtitle': 'Vietnam · Japan · Europe maps · 2–34 Players · AI Rivals · Industry Cycles · IPO Stocks',
     'start.continue': '🕒 Continue Last Game',
     'start.deleteSave': 'Delete Save',
     'start.divider': 'or start a new game',
     'start.playLocal': '🎮 Single / Local Match',
-    'start.playOnline': '🌐 Online Multiplayer (Turn-based)',
+    'start.playOnline': '🌐 Play Online with Friends',
     'start.hintHtml':
       'Buy land & build towers for rent · Industry cycles drive profits · Bank loans & leverage · Found IPO companies · Tactical cards shift the game<br/>' +
-      'Drag to orbit · Scroll to zoom · <b>WASD</b> pan (Shift boost) · <b>Double-click</b> free-look (Esc exit) · F camera mode · Space roll · M mute<br/>' +
-      'Online mode requires starting the server first: <code>npm run server</code>',
+      'Drag to orbit · Scroll to zoom · <b>WASD</b> pan (Shift boost) · <b>Double-click</b> free-look (Esc exit) · F camera mode · Space roll · M mute',
     'bm.title': '🏴 Card Black Market',
     'bm.closeTitle': 'Close Black Market',
     'clock.title': '1 full round by all players = 1 trading day (T+)\nClick to cycle clock speed',

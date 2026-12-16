@@ -16,6 +16,13 @@ const delay = (ms) => new Promise(r => setTimeout(r, ms));
 const ownable = (t) => ['property', 'railroad', 'utility'].includes(t.type);
 const SAVE_KEY = 'df_save_v1';
 
+/** Phím tắt toàn cục không được kích hoạt khi người chơi đang gõ chữ */
+function isTypingTarget(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
 class BrowserAdapter {
   constructor(world, ui, game, brain, clock = null) {
     this.world = world;
@@ -1057,6 +1064,12 @@ if (setup.online) {
   // ---------- Online Mode ----------
   const { startOnline } = await import('./net/online.js');
   addEventListener('keydown', (e) => {
+    if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'Space' && !ui.modalOpen && !document.getElementById('btn-roll').disabled) {
+      e.preventDefault();
+      document.getElementById('btn-roll').click();
+    }
+    if (e.code === 'KeyF') document.getElementById('btn-camera')?.click();
     if (e.code === 'KeyM') ui.toast(soundManager.toggle() ? L('🔊 Đã bật âm thanh', '🔊 Sound ON') : L('🔇 Đã tắt âm thanh', '🔇 Sound OFF'));
   });
   await startOnline(world, ui);
@@ -1148,6 +1161,13 @@ function startLocalGame(game, resumeFrom, clockData = null) {
   };
 
   addEventListener('keydown', (e) => {
+    // Không bắt phím tắt khi đang gõ chat / tên người chơi
+    if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'Escape' && ui.modalOpen) {
+      // Đóng hộp thoại có nút đóng (không tự chọn thay người chơi ở hộp thoại bắt buộc)
+      document.querySelector('#modal-box [data-close]')?.click();
+      return;
+    }
     if (e.code === 'Space' && !document.getElementById('btn-roll').disabled && !ui.modalOpen) {
       e.preventDefault();
       document.getElementById('btn-roll').click();

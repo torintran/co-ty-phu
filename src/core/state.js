@@ -215,8 +215,12 @@ export class GameState {
     if (player.ledger.length > 150) player.ledger.splice(0, player.ledger.length - 150);
   }
 
-  moveSteps(player, steps) {
-    if (player.reverseWalk) {
+  /**
+   * @param {{ dice?: boolean }} [opts] dice=true 表示掷骰移动：仅此时消耗「反向卡」
+   * @returns {{ from, to, passedGo, steps }} steps 为实际带方向的步数（供动画使用）
+   */
+  moveSteps(player, steps, opts = {}) {
+    if (opts.dice && player.reverseWalk) {
       steps = -steps;
       player.reverseWalk = false;
     }
@@ -236,7 +240,7 @@ export class GameState {
       player.doubleGo = false;
       this.recordTransaction(player, GO_SALARY, L('Gọi vốn nhân đôi', 'Double GO funding'));
     }
-    return { from, to, passedGo };
+    return { from, to, passedGo, steps };
   }
 
   moveTo(player, target, collectGo) {
@@ -1533,6 +1537,29 @@ export class GameState {
     return avg;
   }
 
+  /**
+   * 催收法拍：地产（含建筑）收归银行，所得优先偿还贷款，余额返还现金
+   * @returns {{ tileIdx, proceeds, repaid }}
+   */
+  forecloseProperty(player, tileIdx) {
+    const t = this.tiles[tileIdx];
+    if (this.owner[tileIdx] !== player.id) return null;
+    let proceeds = 0;
+    while (this.houses[tileIdx] > 0) {
+      this.houses[tileIdx]--;
+      proceeds += Math.floor((t.houseCost || 0) / 2);
+    }
+    if (!this.isMortgaged(tileIdx)) proceeds += this.mortgageValue(tileIdx);
+    this.mortgaged.delete(tileIdx);
+    this.owner[tileIdx] = -1;
+    if (t.type === 'property' && this.stockGroups.includes(t.color)) this.onPropertyReleased(t.color);
+    const repaid = Math.min(proceeds, player.debt);
+    player.debt -= repaid;
+    player.money += proceeds - repaid;
+    this.recordTransaction(player, proceeds - repaid, L(`Phát mãi ${t.name}`, `Foreclosed ${t.name}`));
+    return { tileIdx, proceeds, repaid };
+  }
+
   // ---------- 支付 / 破产 ----------
   /**
    * 强制支付：自动卖房 → 自动抵押 → 信用贷款 → 破产
@@ -1645,11 +1672,11 @@ export class GameState {
    * AI 随机抽卡：按局势加权，再与牌堆结合
    * - 穷则多偏向得钱/道具；富则多偏向风险/行业波动
    */
-  drawCard(deck) {
+  drawCard(deck, player = null) {
     const pool = deck === 'chance' ? this.chanceCards : this.chestCards;
     const d = deck === 'chance' ? this.chanceDeck : this.chestDeck;
-    // AI 权重：根据「当前回合玩家」若不可得则用均值
-    const p = this.players[this.turn % Math.max(1, this.players.length)] || this.alivePlayers()[0];
+    // 按抽卡玩家的现金加权（未传入时退回首个存活玩家）
+    const p = player || this.alivePlayers()[0];
     const money = p?.money ?? 1000;
     const weights = pool.map((card) => {
       let w = 1;
