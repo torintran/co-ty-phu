@@ -9,7 +9,7 @@ import { ITEMS, PLAYABLE_ITEMS, MAX_SHARES_PER_IND, HAND_CAP } from '../data/til
 import { PLAYER_COLORS, PLAYER_COLORS_CSS, TOKEN_NAMES } from '../three/world.js';
 import { getMap, listMaps, getGameMode, DEFAULT_MAP_ID } from '../maps/registry.js';
 import { setActiveCurrency } from '../data/currency.js';
-import { L, onLangChange } from '../i18n/index.js';
+import { tr, onLangChange } from '../i18n/index.js';
 
 const $ = (s) => document.querySelector(s);
 const ownable = (t) => ['property', 'railroad', 'utility'].includes(t.type);
@@ -28,14 +28,14 @@ const ACTIVE_CARD_KEYS = [
 
 function waitLabel(kind) {
   const map = {
-    buy: L('cân nhắc mua đất', 'deciding to buy'),
-    jail: L('rời Cục Giám sát', 'leaving custody'),
-    itemUse: L('chọn dùng thẻ', 'deciding card use'),
-    roll: L('tung xúc xắc', 'rolling dice'),
-    endTurn: L('kết thúc lượt', 'ending turn'),
-    trade: L('cân nhắc giao dịch', 'reviewing trade'),
+    buy: tr('online.decidingToBuy'),
+    jail: tr('online.leavingCustody'),
+    itemUse: tr('online.decidingCardUse'),
+    roll: tr('online.rollingDice'),
+    endTurn: tr('online.endingTurn'),
+    trade: tr('online.reviewingTrade'),
   };
-  return map[kind] || L('thao tác', 'acting');
+  return map[kind] || tr('online.acting');
 }
 
 async function copyText(text) {
@@ -178,7 +178,7 @@ export async function startOnline(world, ui) {
   ui.bindWorld?.(world);
 
   const session = await connectAndLobby(ui).catch(err => {
-    ui.toast(err.message || L('Kết nối trực tuyến thất bại', 'Online connection failed'));
+    ui.toast(err.message || tr('online.onlineConnectionFailed'));
     return null;
   });
   if (!session) return; // 用户放弃或失败（界面已提示）
@@ -252,12 +252,12 @@ export async function startOnline(world, ui) {
 
   const cardsBtn = document.createElement('button');
   cardsBtn.id = 'btn-cards';
-  cardsBtn.textContent = `🃏 ${L('Thẻ bài', 'Cards')}`;
+  cardsBtn.textContent = `🃏 ${tr('online.cards')}`;
   cardsBtn.disabled = true;
   $('#btn-company').after(cardsBtn);
   const marketBtn = document.createElement('button');
   marketBtn.id = 'btn-market';
-  marketBtn.textContent = `🏴 ${L('Chợ đen', 'Market')}`;
+  marketBtn.textContent = `🏴 ${tr('online.market')}`;
   if (activeMode.enableStocks === false) marketBtn.classList.add('hidden');
   cardsBtn.after(marketBtn);
 
@@ -281,10 +281,10 @@ export async function startOnline(world, ui) {
   $('#btn-trade').onclick = () => tryOpen('invest', openInvest);
 
   const syncOnlineBtnLabels = () => {
-    cardsBtn.textContent = `🃏 ${L('Thẻ bài', 'Cards')}`;
-    marketBtn.textContent = `🏴 ${L('Chợ đen', 'Market')}`;
-    ui.el.btnRoll.textContent = `🎲 ${L('Tung xúc xắc', 'Roll Dice')}`;
-    ui.el.btnEnd.textContent = `✅ ${L('Kết thúc lượt', 'End Turn')}`;
+    cardsBtn.textContent = `🃏 ${tr('online.cards')}`;
+    marketBtn.textContent = `🏴 ${tr('online.market')}`;
+    ui.el.btnRoll.textContent = `🎲 ${tr('online.rollDice')}`;
+    ui.el.btnEnd.textContent = `✅ ${tr('online.endTurn')}`;
   };
   syncOnlineBtnLabels();
   onLangChange(() => {
@@ -296,7 +296,7 @@ export async function startOnline(world, ui) {
     if (myRoundEnded || !acting) return;
     ui.el.btnRoll.disabled = true;
     send({ t: 'roll' });
-    ui.toast(L('Đã gửi lệnh tung xúc xắc…', 'Roll sent…'), 800);
+    ui.toast(tr('online.rollSent'), 800);
   };
   ui.el.btnEnd.onclick = () => {
     if (myRoundEnded) return;
@@ -306,7 +306,7 @@ export async function startOnline(world, ui) {
     ui.setButtons({ stock: true, roll: false });
     setActing(false);
     ui.el.itemBar.innerHTML = '';
-    ui.setTurnInfo(L('⏳ Đã kết thúc lượt, đang chờ người chơi khác…', '⏳ Turn ended, waiting for other players…'));
+    ui.setTurnInfo(tr('online.turnEndedWaitingForOther'));
     if (panelOpen === 'stock') stockUi?.refresh?.();
     else if (panelOpen === 'invest') investUi?.refresh?.();
     else if (panelOpen) { closeModal(); panelOpen = null; }
@@ -315,13 +315,13 @@ export async function startOnline(world, ui) {
     const mode = world.cycleCameraMode();
     ui.setCameraLabel(mode);
     const tips = {
-      follow: L('📷 Theo dõi người chơi hiện tại', '📷 Following active player'),
-      free: L('📷 Góc nhìn tự do (cận cảnh xúc xắc không cướp camera)', '📷 Free camera (dice close-up will not hijack view)'),
-      orbit: L('🎥 Quay toàn cảnh · Tự động xoay quanh bàn cờ', '🎥 Orbit view · Auto-orbiting board'),
+      follow: tr('common.followingActivePlayer'),
+      free: tr('common.freeCameraDiceCloseUp'),
+      orbit: tr('common.orbitViewAutoOrbitingBoard'),
     };
     ui.toast(tips[mode] || tips.follow, 1600);
   };
-  $('#btn-settings').onclick = () => ui.toast(L('Chế độ trực tuyến: AI do máy chủ điều khiển', 'Online mode: AI is hosted on the server'));
+  $('#btn-settings').onclick = () => ui.toast(tr('online.onlineModeAiIsHosted'));
 
   ui.onChatSend = (text) => send({ t: 'chat', text });
 
@@ -370,12 +370,12 @@ export async function startOnline(world, ui) {
       const ratio = (p.stamina || 0) / STAMINA_MAX;
       fill.style.width = `${ratio * 100}%`;
       fill.style.background = ratio > 0.5 ? '#6dff9a' : ratio > 0.2 ? '#f0c75e' : '#e74c3c';
-      bar.title = `${L('Thể lực', 'Stamina')} ${p.stamina || 0}/${STAMINA_MAX}`;
+      bar.title = `${tr('online.stamina')} ${p.stamina || 0}/${STAMINA_MAX}`;
     });
   }
   renderMirror();
-  ui.log(L(`Đã vào phòng <b>${code}</b>, bạn là ${myName} (Vị trí #${mySeat + 1})`, `Joined room <b>${code}</b> as ${myName} (Seat #${mySeat + 1})`), 'turn');
-  ui.chatAdd({ sys: true, text: L(`Bắt đầu đấu trực tuyến! Mã phòng ${code}`, `Online match started! Room ${code}`) });
+  ui.log(tr('online.joinedRoomAsSeat', { code, myName, v: mySeat + 1 }), 'turn');
+  ui.chatAdd({ sys: true, text: tr('online.onlineMatchStartedRoom', { code }) });
 
   // ================= Step 3: Message Routing (Per-player animation queues + auto-reconnect) =================
   let queue = Promise.resolve(); // UI prompts / modals stay sequential
@@ -418,16 +418,13 @@ export async function startOnline(world, ui) {
       case 'chat': ui.chatAdd({ from: m.name, color: PLAYER_COLORS_CSS[m.seat], text: m.text }); break;
       case 'say': {
         const p = mirror.players[m.seat];
-        ui.chatAdd({ from: p ? p.name : `${L('Người chơi', 'Player')} ${m.seat + 1}`, color: PLAYER_COLORS_CSS[m.seat], text: m.text });
+        ui.chatAdd({ from: p ? p.name : `${tr('common.player')} ${m.seat + 1}`, color: PLAYER_COLORS_CSS[m.seat], text: m.text });
         break;
       }
       case 'wait': {
         if (m.playerId !== mySeat) {
           const p = mirror.players[m.playerId];
-          ui.setTurnInfo(L(
-            `⏳ Đang chờ ${p ? p.name : 'đối thủ'} ${waitLabel(m.kind)}…`,
-            `⏳ Waiting for ${p ? p.name : 'opponent'} (${waitLabel(m.kind)})…`,
-          ));
+          ui.setTurnInfo(tr('online.waitingFor', { v: p ? p.name : tr('online.waitingFor.opponent'), waitLabel: waitLabel(m.kind) }));
         }
         break;
       }
@@ -453,14 +450,14 @@ export async function startOnline(world, ui) {
       }); break;
       case 'card': enqueue(() => ui.showCard(m.card, m.deck, m.player !== mySeat)); break;
       case 'itemCast': enqueue(async () => {
-        const pl = mirror.players[m.playerId] || { id: m.playerId, name: m.name || L('Người chơi', 'Player') };
+        const pl = mirror.players[m.playerId] || { id: m.playerId, name: m.name || tr('common.player') };
         const mine = m.playerId === mySeat;
         await ui.showItemCast?.(pl, m.item, { silent: mine, skipFx: mine });
       }); break;
       case 'holo': enqueue(() => ui.showHoloNotice({
         kind: m.kind || 'notice',
         icon: m.icon || '📡',
-        title: m.title || L('Thông báo', 'Notice'),
+        title: m.title || tr('online.notice'),
         text: m.text || '',
         auto: m.auto !== false,
         duration: m.duration || 3800,
@@ -479,10 +476,7 @@ export async function startOnline(world, ui) {
     const delays = [1000, 2000, 4000, 8000, 8000];
     for (let attempt = 0; attempt < delays.length; attempt++) {
       if (over) { hideReconnectBanner(); return; }
-      showReconnectBanner(L(
-        `🔄 Mất kết nối · Đang kết nối lại (lần ${attempt + 1}/${delays.length})…`,
-        `🔄 Disconnected · Reconnecting (attempt ${attempt + 1}/${delays.length})…`,
-      ));
+      showReconnectBanner(tr('online.disconnectedReconnectingAttempt', { v: attempt + 1, delaysLength: delays.length }));
       await new Promise(r => setTimeout(r, delays[attempt]));
       if (over) { hideReconnectBanner(); return; }
       try {
@@ -497,13 +491,13 @@ export async function startOnline(world, ui) {
         ws.send(JSON.stringify({ t: 'join', code, name: myName, sessionToken }));
         hideReconnectBanner();
         reconnecting = false;
-        ui.toast(L('✅ Đã kết nối lại phòng đấu!', '✅ Reconnected to match!'), 2200);
+        ui.toast(tr('online.reconnectedToMatch'), 2200);
         return;
       } catch { /* retry next backoff */ }
     }
     hideReconnectBanner();
     reconnecting = false;
-    ui.toast(L('❌ Không thể kết nối lại với máy chủ', '❌ Failed to reconnect to server'), 5000);
+    ui.toast(tr('online.failedToReconnectToServer'), 5000);
   };
 
   const handleClose = () => {
@@ -525,21 +519,15 @@ export async function startOnline(world, ui) {
     const myP = me();
     const useStamina = activeMode.enableStamina !== false;
     ui.setTurnInfo(useStamina
-      ? L(
-        `🔄 Vòng ${m.round + 1} · Hành động đồng thời · Thể lực ${myP ? (myP.stamina || 0) : '?'}/${STAMINA_MAX}`,
-        `🔄 Round ${m.round + 1} · Simultaneous turn · Stamina ${myP ? (myP.stamina || 0) : '?'}/${STAMINA_MAX}`,
-      )
-      : L(
-        `🔄 Vòng ${m.round + 1} · Hành động đồng thời`,
-        `🔄 Round ${m.round + 1} · Simultaneous turn`,
-      ));
+      ? tr('online.roundSimultaneousTurnStamina', { v: m.round + 1, v2: myP ? (myP.stamina || 0) : '?', STAMINA_MAX })
+      : tr('online.roundSimultaneousTurn', { v: m.round + 1 }));
     setActing(true);
     const staminaOk = !useStamina || (myP && (myP.stamina || 0) >= STAMINA_DICE);
     ui.setButtons({ roll: staminaOk && !myRoundEnded, end: true, build: true, bank: true, trade: true, company: true, stock: true });
     if (staminaOk) {
-      ui.toast(L(`🔄 Bắt đầu vòng ${m.round + 1}!`, `🔄 Round ${m.round + 1} started!`));
+      ui.toast(tr('online.roundStarted', { v: m.round + 1 }));
     } else {
-      ui.toast(L(`🔄 Bắt đầu vòng ${m.round + 1}! Thiếu thể lực, chờ hồi phục vòng sau…`, `🔄 Round ${m.round + 1}! Out of stamina, recovering next round…`));
+      ui.toast(tr('online.roundOutOfStaminaRecovering', { v: m.round + 1 }));
       ui.setButtons({ roll: false, end: true, build: false, bank: false, trade: false, company: false, stock: true });
     }
     world.clearHandCards();
@@ -556,14 +544,8 @@ export async function startOnline(world, ui) {
     const myP = me();
     const useStamina = activeMode.enableStamina !== false;
     ui.setTurnInfo(useStamina
-      ? L(
-        `🔄 Vòng ${m.round + 1} · Hành động đồng thời · Thể lực ${myP ? (myP.stamina || 0) : '?'}/${STAMINA_MAX}`,
-        `🔄 Round ${m.round + 1} · Simultaneous turn · Stamina ${myP ? (myP.stamina || 0) : '?'}/${STAMINA_MAX}`,
-      )
-      : L(
-        `🔄 Vòng ${m.round + 1} · Hành động đồng thời`,
-        `🔄 Round ${m.round + 1} · Simultaneous turn`,
-      ));
+      ? tr('online.roundSimultaneousTurnStamina', { v: m.round + 1, v2: myP ? (myP.stamina || 0) : '?', STAMINA_MAX })
+      : tr('online.roundSimultaneousTurn', { v: m.round + 1 }));
     setActing(true);
     const staminaOk = !useStamina || (myP && (myP.stamina || 0) >= STAMINA_DICE);
     ui.setButtons({ roll: staminaOk && !myRoundEnded, end: true, build: true, bank: true, trade: true, company: true, stock: true });
@@ -574,7 +556,7 @@ export async function startOnline(world, ui) {
     if (m.state) { mirror = revive(m.state, activeMapId, activeModeId); renderMirror(); }
     const p = mirror.players[m.seat];
     if (p) {
-      ui.log(L(`🏁 ${p.name} đã kết thúc lượt`, `🏁 ${p.name} ended turn`), 'muted');
+      ui.log(tr('online.endedTurn', { pName: p.name }), 'muted');
     }
     if (activeMode.enableStamina !== false) updateStaminaBars();
   }
@@ -585,7 +567,7 @@ export async function startOnline(world, ui) {
     if (m.name === 'turnStart') {
       activeId = m.playerId;
       world.setFollow(m.playerId);
-      ui.setTurnInfo(L(`🎯 ${p ? p.name : ''} đang hành động`, `🎯 ${p ? p.name : ''} acting`));
+      ui.setTurnInfo(tr('online.acting2', { v: p ? p.name : '' }));
       if (m.playerId === mySeat) {
         setActing(true);
         ui.setButtons({ roll: (me().stamina || 0) >= STAMINA_DICE, build: true, bank: true, trade: true, company: true, stock: true });
@@ -597,17 +579,11 @@ export async function startOnline(world, ui) {
       updateStaminaBars();
     } else if (m.name === 'waitRoll' && m.playerId !== mySeat) {
       world.clearHandCards();
-      ui.setTurnInfo(L(
-        `⏳ ${p ? p.name : 'Đối thủ'} đang đi… · Nhấn «Chứng khoán» để xem bảng giá`,
-        `⏳ ${p ? p.name : 'Opponent'} rolling… · Click "Stocks" to spectate`,
-      ));
+      ui.setTurnInfo(tr('online.rollingClickStocksToSpectate', { v: p ? p.name : tr('online.rollingClickStocksToSpectate.opponent') }));
       ui.setButtons({ stock: true });
     } else if (m.name === 'endTurn' && m.playerId !== mySeat) {
       world.clearHandCards();
-      ui.setTurnInfo(L(
-        `⏳ ${p ? p.name : 'Đối thủ'} đang thao tác… · Nhấn «Chứng khoán» để xem bảng giá`,
-        `⏳ ${p ? p.name : 'Opponent'} acting… · Click "Stocks" to spectate`,
-      ));
+      ui.setTurnInfo(tr('online.actingClickStocksToSpectate', { v: p ? p.name : tr('online.actingClickStocksToSpectate.opponent') }));
       ui.setButtons({ stock: true });
     }
   }
@@ -647,16 +623,13 @@ export async function startOnline(world, ui) {
     const tiles = mirror.tiles || TILES;
     const t = tiles[m.tileIdx];
     openModal(`
-      <h2>🤝 ${L('Đề nghị mua lại', 'Buyout Offer')}</h2>
+      <h2>🤝 ${tr('online.buyoutOffer')}</h2>
       <div class="modal-body">
-        <p>${L(
-          `<b>${m.fromName}</b> muốn mua <b>${t.name}</b> của bạn với giá <b style="color:var(--gold)">${formatMoney(m.price)}</b> (giá thị trường ${formatMoney(t.price)}).`,
-          `<b>${m.fromName}</b> offers <b style="color:var(--gold)">${formatMoney(m.price)}</b> to buy your <b>${t.name}</b> (market value ${formatMoney(t.price)}).`,
-        )}</p>
+        <p>${tr('online.offersToBuyYourMarket', { mFromName: m.fromName, tName: t.name, money: formatMoney(m.price), money2: formatMoney(t.price) })}</p>
       </div>
       <div class="btn-row">
-        <button class="primary" data-a="1">✅ ${L('Đồng ý bán', 'Accept')}</button>
-        <button class="danger" data-a="0">❌ ${L('Từ chối', 'Reject')}</button>
+        <button class="primary" data-a="1">✅ ${tr('online.accept')}</button>
+        <button class="danger" data-a="0">❌ ${tr('common.reject')}</button>
       </div>`);
     return new Promise((res) => {
       modalBox().querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
@@ -686,7 +659,7 @@ export async function startOnline(world, ui) {
     ui.setButtons({});
     setActing(false);
     ui.el.itemBar.innerHTML = '';
-    ui.setTurnInfo(L('Trận đấu kết thúc', 'Game Over'));
+    ui.setTurnInfo(tr('common.gameOver'));
     const winner = mirror.players[m.winnerId];
     await ui.showGameOver(winner, mirror);
     location.reload();
@@ -737,7 +710,7 @@ export async function startOnline(world, ui) {
     }
     const c = p.company;
     const groups = mirror.groups || INDUSTRIES;
-    const ind = groups[c.industry] || { icon: '🏢', name: L('Công ty', 'Company'), css: '#888' };
+    const ind = groups[c.industry] || { icon: '🏢', name: tr('common.company'), css: '#888' };
     const st = INDUSTRY_STATES[mirror.industry[c.industry] ?? 1];
     const charters = p.items?.charter || 0;
     const held = c.holders?.[mySeat] ?? 0;
@@ -756,43 +729,43 @@ export async function startOnline(world, ui) {
             <div class="co-hero-meta">
               <h2>🏢 ${p.name} · ${ind.name}
                 <span class="co-badge lv">Lv${c.level}/${COMPANY_MAX_LEVEL}</span>
-                ${c.ipo ? '<span class="co-badge ipo">IPO</span>' : `<span class="co-badge private">${L('Chưa IPO', 'Private')}</span>`}
+                ${c.ipo ? '<span class="co-badge ipo">IPO</span>' : `<span class="co-badge private">${tr('common.private')}</span>`}
               </h2>
-              <div class="co-sub">${ind.name} · ${L('Chu kỳ', 'Cycle')} ${st.icon}${st.name}
-                · ${L('Tiền mặt', 'Cash')} ${formatMoney(p.money)} · 📜 ${L('Giấy phép CT', 'Charter')} ${charters}</div>
+              <div class="co-sub">${ind.name} · ${tr('common.cycle')} ${st.icon}${st.name}
+                · ${tr('common.cash')} ${formatMoney(p.money)} · 📜 ${tr('common.charter')} ${charters}</div>
             </div>
           </div>
         </header>
         <div class="company-fs-body">
           <div class="co-panel co-panel-kpis">
             <div class="co-kpi-grid">
-              <div class="co-kpi"><div class="k">${L('Định giá', 'Valuation')}</div><div class="v">${formatMoney(value)}</div></div>
-              <div class="co-kpi"><div class="k">${L('Giá / CP', 'Price / Sh')}</div><div class="v">${formatMoney(unit)}</div></div>
-              <div class="co-kpi"><div class="k">${L('Doanh thu lượt này', 'Turn Revenue')}</div><div class="v">${formatMoney(myRev)}</div></div>
-              <div class="co-kpi"><div class="k">${L('Giữ / Thế chấp / IPO', 'Held / Pledged / Float')}</div>
+              <div class="co-kpi"><div class="k">${tr('common.valuation')}</div><div class="v">${formatMoney(value)}</div></div>
+              <div class="co-kpi"><div class="k">${tr('online.priceSh')}</div><div class="v">${formatMoney(unit)}</div></div>
+              <div class="co-kpi"><div class="k">${tr('online.turnRevenue')}</div><div class="v">${formatMoney(myRev)}</div></div>
+              <div class="co-kpi"><div class="k">${tr('online.heldPledgedFloat')}</div>
                 <div class="v soft">${held} / ${c.pledged || 0} / ${c.freeFloat || 0}</div></div>
             </div>
           </div>
           <div class="co-panel co-panel-ops" style="grid-column:1/-1;grid-row:2">
-            <h3>${L('Điều hành doanh nghiệp', 'Operations')}</h3>
+            <h3>${tr('common.operations')}</h3>
             <div class="co-actions">
               <button type="button" class="co-act primary-act" data-up ${mirror.canUpgradeCompany(p) ? '' : 'disabled'}>
-                <div class="t">⬆️ ${L('Nâng cấp', 'Upgrade')}</div><div class="d">${L('Cần 📜 Giấy phép CT', 'Requires 📜 Charter')}</div>
+                <div class="t">⬆️ ${tr('online.upgrade')}</div><div class="d">${tr('online.requiresCharter')}</div>
               </button>
               <button type="button" class="co-act" data-ipo>
-                <div class="t">📢 IPO</div><div class="d">${c.ipo ? L('Đã niêm yết', 'IPO Listed') : L('Niêm yết IPO', 'Launch IPO')}</div>
+                <div class="t">📢 IPO</div><div class="d">${c.ipo ? tr('online.ipoListed') : tr('common.launchIpo')}</div>
               </button>
               <button type="button" class="co-act danger-act" data-pledge>
-                <div class="t">🏦 ${L('Thế chấp 5 CP', 'Pledge 5 Sh')}</div><div class="d">${L('Vay ngân hàng', 'Bank loan')}</div>
+                <div class="t">🏦 ${tr('online.pledge5Sh')}</div><div class="d">${tr('common.bankLoan')}</div>
               </button>
               <button type="button" class="co-act" data-close>
-                <div class="t">${L('Đóng', 'Close')}</div><div class="d">${L('Về bàn cờ', 'Back to board')}</div>
+                <div class="t">${tr('common.close')}</div><div class="d">${tr('online.backToBoard')}</div>
               </button>
             </div>
           </div>
         </div>
         <footer class="company-fs-foot btn-row">
-          <button type="button" class="primary" data-close>${L('Hoàn tất', 'Done')}</button>
+          <button type="button" class="primary" data-close>${tr('common.done')}</button>
         </footer>
       </div>`, { layout: 'wide', kind: 'company' });
     modalBox().querySelector('[data-up]')?.addEventListener('click', () => send({ t: 'op', op: 'upgradeCompany' }));
@@ -849,21 +822,21 @@ export async function startOnline(world, ui) {
     let rows = '';
     for (const i of props) {
       const t = tiles[i], h = mirror.houses[i];
-      const stars = h >= 5 ? `🏙️ ${L('Biểu tượng', 'Landmark')}` : '🏬'.repeat(h) + '·'.repeat(4 - h);
+      const stars = h >= 5 ? `🏙️ ${tr('common.landmark')}` : '🏬'.repeat(h) + '·'.repeat(4 - h);
       rows += `<div class="build-prop">
         <span class="bp-name">${(groups[t.color]?.icon) || ''}${t.name}</span>
         <span class="bp-houses">${stars}</span>
-        <button data-build="${i}" ${mirror.canBuild(p, i) ? '' : 'disabled'}>＋${L('Xây', 'Build')} ${formatMoney(t.houseCost)}</button>
-        <button data-sell="${i}" ${mirror.canSellHouse(p, i) ? '' : 'disabled'}>－${L('Bán', 'Sell')}</button>
+        <button data-build="${i}" ${mirror.canBuild(p, i) ? '' : 'disabled'}>＋${tr('common.build')} ${formatMoney(t.houseCost)}</button>
+        <button data-sell="${i}" ${mirror.canSellHouse(p, i) ? '' : 'disabled'}>－${tr('common.sell')}</button>
       </div>`;
     }
     openModal(`
-      <h2>🏠 ${L('Xây dựng Cao ốc', 'Build Towers')} <small style="color:#9ab">${L('Tiền mặt', 'Cash')} ${formatMoney(p.money)} · 🏗️ ${L('Giấy phép XD', 'Permit')} ${permits} · ${L('Mỗi cấp tốn 1 thẻ', '1 per level')}</small></h2>
+      <h2>🏠 ${tr('common.buildTowers')} <small style="color:#9ab">${tr('common.cash')} ${formatMoney(p.money)} · 🏗️ ${tr('online.permit')} ${permits} · ${tr('online.n1PerLevel')}</small></h2>
       <div class="modal-body">
-        ${permits < 1 ? `<p style="color:#e67e22">${L('Chưa có Giấy phép Xây dựng, không thể xây nhà.', 'No Build Permit available.')}</p>` : ''}
-        ${rows || `<p class="muted">${L('Bạn chưa sở hữu bất động sản nào.', 'You do not own any property yet.')}</p>`}
+        ${permits < 1 ? `<p style="color:#e67e22">${tr('online.noBuildPermitAvailable')}</p>` : ''}
+        ${rows || `<p class="muted">${tr('online.youDoNotOwnAny')}</p>`}
       </div>
-      <div class="btn-row"><button class="primary" data-close>${L('Hoàn tất', 'Done')}</button></div>`);
+      <div class="btn-row"><button class="primary" data-close>${tr('common.done')}</button></div>`);
     modalBox().querySelectorAll('[data-build]').forEach(b => b.onclick = () => send({ t: 'op', op: 'build', tileIdx: +b.dataset.build }));
     modalBox().querySelectorAll('[data-sell]').forEach(b => b.onclick = () => send({ t: 'op', op: 'sellHouse', tileIdx: +b.dataset.sell }));
     bindClose();
@@ -883,34 +856,34 @@ export async function startOnline(world, ui) {
       const mort = mirror.isMortgaged(i);
       rows += `<div class="panel-row">
         <span class="grow">${t.type === 'property' ? (groups[t.color]?.icon || '') : ''}${t.name}
-          ${mirror.houses[i] > 0 ? `<span class="tag">${L(`Cấp ${mirror.houses[i]}`, `Lv${mirror.houses[i]}`)}</span>` : ''}
-          ${mort ? `<span class="mort-flag">${L('Đã thế chấp', 'Mortgaged')}</span>` : ''}</span>
+          ${mirror.houses[i] > 0 ? `<span class="tag">${tr('online.lv', { mirrorHouses: mirror.houses[i] })}</span>` : ''}
+          ${mort ? `<span class="mort-flag">${tr('common.mortgaged')}</span>` : ''}</span>
         ${mort
-          ? `<button data-unmort="${i}" ${mirror.canUnmortgage(p, i) ? '' : 'disabled'}>${L('Chuộc', 'Redeem')} ${formatMoney(mirror.unmortgageCost(i))}</button>`
-          : `<button data-mort="${i}" ${mirror.canMortgage(p, i) ? '' : 'disabled'}>${L('Thế chấp', 'Mortgage')} +${formatMoney(mirror.mortgageValue(i))}</button>`}
+          ? `<button data-unmort="${i}" ${mirror.canUnmortgage(p, i) ? '' : 'disabled'}>${tr('online.redeem')} ${formatMoney(mirror.unmortgageCost(i))}</button>`
+          : `<button data-mort="${i}" ${mirror.canMortgage(p, i) ? '' : 'disabled'}>${tr('common.mortgage')} +${formatMoney(mirror.mortgageValue(i))}</button>`}
       </div>`;
     }
     openModal(`
-      <h2>🏦 ${L('Ngân hàng Đế Chế', 'Empire Bank')}</h2>
+      <h2>🏦 ${tr('common.empireBank')}</h2>
       <div class="modal-body">
         <div class="panel-section">
-          <h3>💰 ${L('Tín dụng', 'Credit')} <small class="muted">${L('Lãi suất nợ 5% mỗi lượt', '5% interest per turn')}</small></h3>
-          <div class="panel-row"><span class="grow">${L('Tiền mặt', 'Cash')} <b style="color:var(--gold)">${formatMoney(p.money)}</b>  ${L('Nợ', 'Debt')} <b class="debt">${formatMoney(p.debt)}</b></span></div>
-          <div class="panel-row"><span class="grow">${L('Hạn mức tín dụng', 'Credit limit')} ${formatMoney(limit)}, ${L('còn lại', 'avail')} <b>${formatMoney(avail)}</b></span></div>
-          <div class="panel-row"><span>${L('Vay:', 'Borrow:')}</span>
+          <h3>💰 ${tr('common.credit')} <small class="muted">${tr('online.n5InterestPerTurn')}</small></h3>
+          <div class="panel-row"><span class="grow">${tr('common.cash')} <b style="color:var(--gold)">${formatMoney(p.money)}</b>  ${tr('common.debt')} <b class="debt">${formatMoney(p.debt)}</b></span></div>
+          <div class="panel-row"><span class="grow">${tr('common.creditLimit')} ${formatMoney(limit)}, ${tr('online.avail')} <b>${formatMoney(avail)}</b></span></div>
+          <div class="panel-row"><span>${tr('common.borrow')}</span>
             ${[ttc(100), ttc(300), ttc(500)].map(v => `<button data-borrow="${v}" ${mirror.canBorrow(p, v) ? '' : 'disabled'}>+${formatMoney(v)}</button>`).join('')}
           </div>
-          <div class="panel-row"><span>${L('Trả nợ:', 'Repay:')}</span>
+          <div class="panel-row"><span>${tr('common.repay')}</span>
             ${[ttc(100), ttc(500)].map(v => `<button data-repay="${v}" ${p.debt > 0 && p.money > 0 ? '' : 'disabled'}>-${formatMoney(v)}</button>`).join('')}
-            <button data-repay="all" ${p.debt > 0 && p.money > 0 ? '' : 'disabled'}>${L('Trả hết', 'Pay All')}</button>
+            <button data-repay="all" ${p.debt > 0 && p.money > 0 ? '' : 'disabled'}>${tr('common.payAll')}</button>
           </div>
         </div>
         <div class="panel-section">
-          <h3>🏢 ${L('Thế chấp BĐS', 'Property Mortgage')}</h3>
-          ${rows || `<p class="muted">${L('Bạn chưa có bất động sản nào', 'No properties owned')}</p>`}
+          <h3>🏢 ${tr('common.propertyMortgage')}</h3>
+          ${rows || `<p class="muted">${tr('online.noPropertiesOwned')}</p>`}
         </div>
       </div>
-      <div class="btn-row"><button class="primary" data-close>${L('Đóng', 'Close')}</button></div>`);
+      <div class="btn-row"><button class="primary" data-close>${tr('common.close')}</button></div>`);
     modalBox().querySelectorAll('[data-borrow]').forEach(b => b.onclick = () => send({ t: 'op', op: 'borrow', amount: +b.dataset.borrow }));
     modalBox().querySelectorAll('[data-repay]').forEach(b => b.onclick = () => {
       const v = b.dataset.repay === 'all' ? me().debt : +b.dataset.repay;
@@ -939,8 +912,8 @@ export async function startOnline(world, ui) {
             style="border-color:${ind.css}44;--ind:${ind.css}">
             <div class="fi">${ind.icon}</div>
             <div class="fn">${ind.name}</div>
-            <div class="fs">${L('Chu kỳ', 'Cycle')} ${st.icon}${st.name} · ×${st.mult}</div>
-            <div class="fm"><span>${L('Chọn ngành này', 'Select Sector')}</span></div>
+            <div class="fs">${tr('common.cycle')} ${st.icon}${st.name} · ×${st.mult}</div>
+            <div class="fm"><span>${tr('common.selectSector')}</span></div>
           </button>`;
         }).join('');
       openModal(`
@@ -949,21 +922,21 @@ export async function startOnline(world, ui) {
             <div class="co-hero-top">
               <div class="co-hero-icon">🏢</div>
               <div class="co-hero-meta">
-                <h2>${L('Thành lập Công ty', 'Found Your Company')}</h2>
-                <div class="co-sub">${L('Phí đăng ký', 'Registration')} <b style="color:var(--gold)">${formatMoney(COMPANY_FOUND_COST)}</b>
-                  · 📜 ${L('Giấy phép CT', 'Charter')} ${charters} · ${L('Tiền mặt', 'Cash')} ${formatMoney(p.money)}</div>
-                ${charters < 1 ? `<div class="co-sub" style="color:#e67e22;margin-top:6px">${L('Chưa có Giấy phép Công ty, không thể thành lập', 'No Company Charter available')}</div>` : ''}
+                <h2>${tr('common.foundYourCompany')}</h2>
+                <div class="co-sub">${tr('common.registration')} <b style="color:var(--gold)">${formatMoney(COMPANY_FOUND_COST)}</b>
+                  · 📜 ${tr('common.charter')} ${charters} · ${tr('common.cash')} ${formatMoney(p.money)}</div>
+                ${charters < 1 ? `<div class="co-sub" style="color:#e67e22;margin-top:6px">${tr('online.noCompanyCharterAvailable')}</div>` : ''}
               </div>
             </div>
           </header>
           <div class="company-fs-body co-found-layout">
             <div class="co-panel co-panel-span">
-              <h3>${L('Chọn lĩnh vực', 'Choose Sector')}</h3>
+              <h3>${tr('online.chooseSector')}</h3>
               <div class="co-found-grid">${cards}</div>
             </div>
           </div>
           <footer class="company-fs-foot btn-row">
-            <button type="button" data-close>${L('Để sau', 'Maybe Later')}</button>
+            <button type="button" data-close>${tr('common.maybeLater')}</button>
           </footer>
         </div>`, { layout: 'wide', kind: 'company' });
       modalBox().querySelectorAll('[data-ind]').forEach(b => {
@@ -985,13 +958,13 @@ export async function startOnline(world, ui) {
         const c = ITEMS[k] || { icon: '🃏', name: k, desc: '' };
         return `<div class="panel-row">
           <span class="grow">${c.icon} ${c.name} ×${p.items[k]} <small class="muted">${c.desc}</small></span>
-          <button data-card="${k}">${L('Dùng', 'Use')}</button>
+          <button data-card="${k}">${tr('online.use')}</button>
         </div>`;
       }).join('');
     openModal(`
-      <h2>🃏 ${L('Thẻ vật phẩm', 'Item Cards')} <small style="color:#9ab">${L('Chỉ dùng trong lượt của bạn', 'Usable on your turn')}</small></h2>
-      <div class="modal-body">${rows || `<p class="muted">${L('Không có thẻ chủ động nào (Xúc xắc điều khiển / Tăng tốc dùng khi tung xúc xắc).', 'No active cards available (Loaded Dice & Turbo Boost are used when rolling).')}</p>`}</div>
-      <div class="btn-row"><button class="primary" data-close>${L('Đóng', 'Close')}</button></div>`);
+      <h2>🃏 ${tr('online.itemCards')} <small style="color:#9ab">${tr('online.usableOnYourTurn')}</small></h2>
+      <div class="modal-body">${rows || `<p class="muted">${tr('online.noActiveCardsAvailableLoaded')}</p>`}</div>
+      <div class="btn-row"><button class="primary" data-close>${tr('common.close')}</button></div>`);
     modalBox().querySelectorAll('[data-card]').forEach(b => b.onclick = () => useCard(b.dataset.card));
     bindClose();
   }
@@ -1029,8 +1002,8 @@ export async function startOnline(world, ui) {
       return `<div class="panel-row">
         <span class="grow">${meta.icon} ${meta.name} · ${seller.name} · <b style="color:var(--gold)">${formatMoney(e.price)}</b></span>
         ${isMine
-          ? `<button data-bm="unlist" data-id="${e.id}" ${room <= 0 ? 'disabled' : ''}>${L('Gỡ bán', 'Unlist')}</button>`
-          : `<button data-bm="buy" data-id="${e.id}" ${room <= 0 ? 'disabled' : ''}>${L('Mua', 'Buy')}</button>`}
+          ? `<button data-bm="unlist" data-id="${e.id}" ${room <= 0 ? 'disabled' : ''}>${tr('common.unlist')}</button>`
+          : `<button data-bm="buy" data-id="${e.id}" ${room <= 0 ? 'disabled' : ''}>${tr('common.buy')}</button>`}
       </div>`;
     };
 
@@ -1039,7 +1012,7 @@ export async function startOnline(world, ui) {
         const meta = ITEMS[item] || { icon: '🃏', name: item };
         const base = 100000;
         return `<div class="panel-row">
-          <span class="grow">📦 ${L('Chờ định giá', 'Price')}: ${meta.icon} ${meta.name} · ${L('Tham chiếu', 'Ref')} ${formatMoney(base)}</span>
+          <span class="grow">📦 ${tr('common.price')}: ${meta.icon} ${meta.name} · ${tr('common.ref')} ${formatMoney(base)}</span>
           <button data-bm="price" data-idx="${idx}" data-item="${item}" data-val="${Math.round(base*0.5)}">½</button>
           <button data-bm="price" data-idx="${idx}" data-item="${item}" data-val="${base}">1×</button>
           <button data-bm="price" data-idx="${idx}" data-item="${item}" data-val="${Math.round(base*2)}">2×</button>
@@ -1049,27 +1022,27 @@ export async function startOnline(world, ui) {
 
     body.innerHTML = `
       <div class="bm-section">
-        <div class="bm-info">${L('Bài trên tay', 'Hand')} <b style="color:var(--gold)">${total}</b>/10 · ${L('Mua thêm tối đa', 'Can buy')} <b style="color:#6dff9a">${room}</b></div>
-        ${room <= 0 ? `<div class="bm-warn">${L('⚠️ Bài trên tay đã đầy, không thể mua hoặc gỡ bán', '⚠️ Hand is full, cannot buy or unlist')}</div>` : ''}
+        <div class="bm-info">${tr('common.hand')} <b style="color:var(--gold)">${total}</b>/10 · ${tr('online.canBuy')} <b style="color:#6dff9a">${room}</b></div>
+        ${room <= 0 ? `<div class="bm-warn">${tr('common.handIsFullCannotBuy')}</div>` : ''}
       </div>
       ${pending.length
         ? `<div class="bm-section">
-          <h3 style="color:#f0c75e">📦 ${L(`Chờ định giá (${pending.length})`, `Pending Pricing (${pending.length})`)}</h3>
+          <h3 style="color:#f0c75e">📦 ${tr('common.pendingPricing', { pendingLength: pending.length })}</h3>
           ${pendingRows}
         </div>`
         : ''}
       ${myListings.length
         ? `<div class="bm-section">
-          <h3 style="color:#9fd4ff">${L(`Thẻ tôi đang rao (${myListings.length})`, `My Listings (${myListings.length})`)}</h3>
+          <h3 style="color:#9fd4ff">${tr('common.myListings', { myListingsLength: myListings.length })}</h3>
           ${myListings.map(e => row(e, true)).join('')}
         </div>`
-        : `<div class="bm-section"><p class="muted">${L('Bạn chưa rao bán thẻ bài nào', 'You have no active listings')}</p></div>`}
+        : `<div class="bm-section"><p class="muted">${tr('common.youHaveNoActiveListings')}</p></div>`}
       ${otherListings.length
         ? `<div class="bm-section">
-          <h3 style="color:#6dff9a">${L(`Đang rao bán (${otherListings.length})`, `For Sale (${otherListings.length})`)}</h3>
+          <h3 style="color:#6dff9a">${tr('common.forSale', { otherListingsLength: otherListings.length })}</h3>
           ${otherListings.map(e => row(e, false)).join('')}
         </div>`
-        : `<div class="bm-section"><p class="muted">${L('Chưa có người chơi nào khác rao bán', 'No listings from other players')}</p></div>`}`;
+        : `<div class="bm-section"><p class="muted">${tr('common.noListingsFromOtherPlayers')}</p></div>`}`;
 
     body.querySelectorAll('[data-bm="buy"]').forEach(b => {
       b.onclick = () => { send({ t: 'op', op: 'buyCard', listingId: +b.dataset.id }); };
@@ -1094,8 +1067,8 @@ export async function startOnline(world, ui) {
     }
     if (item === 'rob' || item === 'hibernate') {
       const targets = mirror.players.filter(q => q.id !== mySeat && !q.bankrupt);
-      pickRow(L('Chọn người chơi mục tiêu', 'Choose Target Player'), targets.map(q => ({
-        label: `${q.name} (${L('Tiền mặt', 'Cash')} ${formatMoney(q.money)})`,
+      pickRow(tr('online.chooseTargetPlayer'), targets.map(q => ({
+        label: `${q.name} (${tr('common.cash')} ${formatMoney(q.money)})`,
         cb: () => send({ t: 'op', op: 'playCard', item, targetId: q.id }),
       })), back);
       return;
@@ -1108,10 +1081,10 @@ export async function startOnline(world, ui) {
           if (mirror.houses[i] > 0) targets.push({ i, owner: q });
         }
       }
-      if (!targets.length) { ui.toast(L('Không có công trình nào để phá dỡ', 'No buildings to demolish')); return; }
+      if (!targets.length) { ui.toast(tr('common.noBuildingsToDemolish')); return; }
       targets.sort((a, b) => mirror.houses[b.i] - mirror.houses[a.i]);
-      pickRow(L('💥 Chọn công trình cần phá dỡ', '💥 Choose Target Building'), targets.slice(0, 8).map(({ i, owner }) => ({
-        label: `${tiles[i].name} (${owner.name}, ${mirror.houses[i] >= 5 ? L('Biểu tượng', 'Landmark') : L(`Cấp ${mirror.houses[i]}`, `Lv${mirror.houses[i]}`)})`,
+      pickRow(tr('online.chooseTargetBuilding'), targets.slice(0, 8).map(({ i, owner }) => ({
+        label: `${tiles[i].name} (${owner.name}, ${mirror.houses[i] >= 5 ? tr('common.landmark') : tr('online.lv', { mirrorHouses: mirror.houses[i] })})`,
         cb: () => send({ t: 'op', op: 'playCard', item: 'demolish', tileIdx: i }),
       })), back);
       return;
@@ -1119,15 +1092,15 @@ export async function startOnline(world, ui) {
     if (item === 'swap') {
       const tradable = (pid) => mirror.playerProperties(pid).filter(i => mirror.houses[i] === 0 && !mirror.isMortgaged(i));
       const mine = tradable(mySeat);
-      if (!mine.length) { ui.toast(L('Bạn không có đất để đổi (phải chưa xây và chưa thế chấp)', 'You have no swappable property (unbuilt & unmortgaged)')); return; }
+      if (!mine.length) { ui.toast(tr('online.youHaveNoSwappableProperty')); return; }
       const others = mirror.players.filter(q => q.id !== mySeat && !q.bankrupt && tradable(q.id).length);
-      if (!others.length) { ui.toast(L('Đối thủ không có đất để đổi', 'No rival has swappable property')); return; }
-      pickRow(L('🔁 Bước 1: Chọn đối thủ hoán đổi', '🔁 Step 1: Pick Rival'), others.map(q => ({
+      if (!others.length) { ui.toast(tr('online.noRivalHasSwappableProperty')); return; }
+      pickRow(tr('online.step1PickRival'), others.map(q => ({
         label: q.name,
-        cb: () => pickRow(L('🔁 Bước 2: Chọn đất của đối thủ', '🔁 Step 2: Pick Rival Property'), tradable(q.id).map(j => ({
-          label: `${tiles[j].name} (${L('Giá', 'Value')} ${formatMoney(tiles[j].price)})`,
-          cb: () => pickRow(L('🔁 Bước 3: Chọn đất của bạn để đổi', '🔁 Step 3: Pick Your Property'), mine.map(i => ({
-            label: `${tiles[i].name} (${L('Giá', 'Value')} ${formatMoney(tiles[i].price)})`,
+        cb: () => pickRow(tr('online.step2PickRivalProperty'), tradable(q.id).map(j => ({
+          label: `${tiles[j].name} (${tr('online.value')} ${formatMoney(tiles[j].price)})`,
+          cb: () => pickRow(tr('online.step3PickYourProperty'), mine.map(i => ({
+            label: `${tiles[i].name} (${tr('online.value')} ${formatMoney(tiles[i].price)})`,
             cb: () => send({ t: 'op', op: 'playCard', item: 'swap', myTile: i, targetTile: j }),
           })), back),
         })), back),
@@ -1136,15 +1109,15 @@ export async function startOnline(world, ui) {
     }
     if (item === 'intel') {
       const keys = mirror.stockGroups || STOCK_INDUSTRIES;
-      pickRow(L('📰 Hướng tin tức', '📰 News Direction'), [
-        { label: L('📈 Tung tin tốt', '📈 Bullish News'), cb: () => {
-          pickRow(L('Chọn ngành', 'Choose Sector'), keys.filter(k => groups[k]).map(k => ({
+      pickRow(tr('common.newsDirection'), [
+        { label: tr('online.bullishNews'), cb: () => {
+          pickRow(tr('online.chooseSector2'), keys.filter(k => groups[k]).map(k => ({
             label: `${groups[k].icon} ${groups[k].name}`,
             cb: () => send({ t: 'op', op: 'intel', industry: k, mode: 'up' }),
           })), back);
         }},
-        { label: L('📉 Tung tin xấu', '📉 Bearish News'), cb: () => {
-          pickRow(L('Chọn ngành', 'Choose Sector'), keys.filter(k => groups[k]).map(k => ({
+        { label: tr('online.bearishNews'), cb: () => {
+          pickRow(tr('online.chooseSector2'), keys.filter(k => groups[k]).map(k => ({
             label: `${groups[k].icon} ${groups[k].name}`,
             cb: () => send({ t: 'op', op: 'intel', industry: k, mode: 'down' }),
           })), back);
@@ -1154,16 +1127,16 @@ export async function startOnline(world, ui) {
     }
     if (item === 'audit' || item === 'freeze') {
       const targets = mirror.players.filter(q => q.id !== mySeat && !q.bankrupt);
-      pickRow(L('Chọn người chơi mục tiêu', 'Choose Target Player'), targets.map(q => ({
-        label: `${q.name} (${L('Tiền mặt', 'Cash')} ${formatMoney(q.money)})`,
+      pickRow(tr('online.chooseTargetPlayer'), targets.map(q => ({
+        label: `${q.name} (${tr('common.cash')} ${formatMoney(q.money)})`,
         cb: () => send({ t: 'op', op: 'playCard', item, targetId: q.id }),
       })), back);
       return;
     }
     if (item === 'poach') {
       const targets = mirror.players.filter(q => q.id !== mySeat && !q.bankrupt && Object.values(q.items || {}).some(v => v > 0));
-      if (!targets.length) { ui.toast(L('Không đối thủ nào có thẻ vật phẩm', 'No rival holds any item cards')); return; }
-      pickRow(L('Chọn người chơi mục tiêu', 'Choose Target Player'), targets.map(q => ({
+      if (!targets.length) { ui.toast(tr('online.noRivalHoldsAnyItem')); return; }
+      pickRow(tr('online.chooseTargetPlayer'), targets.map(q => ({
         label: `${q.name}`,
         cb: () => send({ t: 'op', op: 'playCard', item, targetId: q.id }),
       })), back);
@@ -1171,8 +1144,8 @@ export async function startOnline(world, ui) {
     }
     if (item === 'warp') {
       const mine = mirror.playerProperties(mySeat);
-      if (!mine.length) { ui.toast(L('Bạn chưa có bất động sản nào', 'You own no properties')); return; }
-      pickRow(L('Chọn điểm đến dịch chuyển', 'Choose Warp Destination'), mine.map(i => ({
+      if (!mine.length) { ui.toast(tr('online.youOwnNoProperties')); return; }
+      pickRow(tr('online.chooseWarpDestination'), mine.map(i => ({
         label: `${tiles[i].name} (${formatMoney(tiles[i].price)})`,
         cb: () => send({ t: 'op', op: 'playCard', item: 'warp', tileIdx: i }),
       })), back);
@@ -1185,9 +1158,9 @@ export async function startOnline(world, ui) {
     openModal(`
       <h2>${title}</h2>
       <div class="modal-body">
-        ${options.map((o, idx) => `<div class="panel-row"><span class="grow">${o.label}</span><button data-pick="${idx}">${L('Chọn', 'Pick')}</button></div>`).join('')}
+        ${options.map((o, idx) => `<div class="panel-row"><span class="grow">${o.label}</span><button data-pick="${idx}">${tr('online.pick')}</button></div>`).join('')}
       </div>
-      <div class="btn-row"><button data-back>${L('Quay lại', 'Back')}</button></div>`);
+      <div class="btn-row"><button data-back>${tr('online.back')}</button></div>`);
     modalBox().querySelectorAll('[data-pick]').forEach(b => b.onclick = () => options[+b.dataset.pick].cb());
     modalBox().querySelector('[data-back]').onclick = onBack;
   }
@@ -1218,7 +1191,7 @@ function connectAndLobby(ui) {
       isHost: false,
       sessionToken: savedSess?.sessionToken || '',
       savedUrl: savedSess?.url || defaultWsUrl(),
-      savedName: savedSess?.name || `${L('Người chơi', 'Player')}${Math.floor(Math.random() * 900 + 100)}`,
+      savedName: savedSess?.name || `${tr('common.player')}${Math.floor(Math.random() * 900 + 100)}`,
       savedCode: urlRoom || savedSess?.code || '',
     };
 
@@ -1249,26 +1222,26 @@ function connectAndLobby(ui) {
       view = 'connect';
       const hasInvite = !!urlRoom;
       const el = showOverlay(`
-        <h1>🌐 ${L('Đấu Trực Tuyến', 'Online Multiplayer')}</h1>
+        <h1>🌐 ${tr('online.onlineMultiplayer')}</h1>
         ${hasInvite ? `<div style="margin:-6px 0 12px;padding:8px 12px;border-radius:8px;background:rgba(240,199,94,.14);border:1px solid rgba(240,199,94,.4);color:#f0c75e;font-size:13px;text-align:center;">
-          🎟️ ${L(`Bạn được mời vào phòng <b>${urlRoom}</b> — nhấn «Vào phòng» để tham gia ngay!`, `Invited to room <b>${urlRoom}</b> — click "Join Room" to enter!`)}
+          🎟️ ${tr('online.invitedToRoomClickJoin', { urlRoom })}
         </div>` : ''}
-        <div class="ol-field"><label>${L('Tên hiển thị', 'Your Nickname')}</label>
+        <div class="ol-field"><label>${tr('online.yourNickname')}</label>
           <input id="ol-name" maxlength="12" value="${sess.savedName}" /></div>
         <div class="ol-row" style="margin-top:10px;">
-          <input id="ol-code" maxlength="4" value="${sess.savedCode}" placeholder="${L('Mã phòng', 'Room Code')}" style="flex:1;padding:11px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#fff;text-transform:uppercase;text-align:center;letter-spacing:3px;font-weight:bold;" />
-          <button class="ol-btn${hasInvite ? ' primary' : ''}" id="ol-join" style="flex:2;margin-top:0;">${L('Vào phòng', 'Join Room')}</button>
+          <input id="ol-code" maxlength="4" value="${sess.savedCode}" placeholder="${tr('online.roomCode')}" style="flex:1;padding:11px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#fff;text-transform:uppercase;text-align:center;letter-spacing:3px;font-weight:bold;" />
+          <button class="ol-btn${hasInvite ? ' primary' : ''}" id="ol-join" style="flex:2;margin-top:0;">${tr('online.joinRoom')}</button>
         </div>
-        <button class="ol-btn${hasInvite ? '' : ' primary'}" id="ol-create">${L('Tạo phòng mới (2–8 người)', 'Create New Room (2–8P)')}</button>
+        <button class="ol-btn${hasInvite ? '' : ' primary'}" id="ol-create">${tr('online.createNewRoom28p')}</button>
         <details style="margin-top:10px;font-size:12px;color:#8fa0bd;">
-          <summary style="cursor:pointer;user-select:none;">⚙️ ${L('Tùy chỉnh địa chỉ máy chủ (mặc định tự động)', 'Custom Server URL (auto-detected)')}</summary>
+          <summary style="cursor:pointer;user-select:none;">⚙️ ${tr('online.customServerUrlAutoDetected')}</summary>
           <div class="ol-field" style="margin-top:8px;margin-bottom:4px;">
             <input id="ol-url" value="${sess.savedUrl}" />
           </div>
         </details>
         <div id="ol-room-list" style="margin-top:12px;max-height:160px;overflow-y:auto"></div>
-        <button class="ol-btn" id="ol-refresh" style="margin-top:8px;width:100%;">🔄 ${L('Làm mới danh sách phòng', 'Refresh Room List')}</button>
-        <p class="ol-hint">${L('Mã phòng gồm 4 ký tự · Hỗ trợ 2–8 người chơi & link mời 1 chạm · Tự động kết nối lại nếu rớt mạng', '4-char room code · Supports 2–8 players & 1-click invite links · Auto-reconnects on drop')}</p>`);
+        <button class="ol-btn" id="ol-refresh" style="margin-top:8px;width:100%;">🔄 ${tr('online.refreshRoomList')}</button>
+        <p class="ol-hint">${tr('online.n4CharRoomCodeSupports')}</p>`);
       el.querySelector('#ol-create').onclick = () => doConnect('create');
       el.querySelector('#ol-join').onclick = () => doConnect('join');
 
@@ -1285,7 +1258,7 @@ function connectAndLobby(ui) {
                 listEl.innerHTML = data.list.map(r => `
                   <div class="ol-room-row" data-room-code="${r.code}" style="padding:6px 8px;margin:4px 0;border-radius:6px;background:rgba(255,255,255,0.05);cursor:pointer">
                     <span style="color:var(--gold)">🏠 ${r.code}</span>
-                    <span style="margin-left:8px;color:#9ab">${r.name} · ${L(`${r.humans} người · ${r.seats} ghế`, `${r.humans}P · ${r.seats} seats`)}</span>
+                    <span style="margin-left:8px;color:#9ab">${r.name} · ${tr('online.pSeats', { rHumans: r.humans, rSeats: r.seats })}</span>
                   </div>`).join('');
                 listEl.querySelectorAll('[data-room-code]').forEach(row => {
                   row.onclick = () => {
@@ -1293,11 +1266,11 @@ function connectAndLobby(ui) {
                     const inp = $('#ol-code');
                     if (inp) inp.value = rc;
                     sess.savedCode = rc;
-                    ui.toast(L(`Đã điền mã phòng: ${rc}`, `Filled room code: ${rc}`));
+                    ui.toast(tr('online.filledRoomCode', { rc }));
                   };
                 });
               } else {
-                listEl.innerHTML = `<p class="ol-hint">${L('Chưa có phòng nào đang mở, hãy tạo phòng mới!', 'No open rooms yet — create your own!')}</p>`;
+                listEl.innerHTML = `<p class="ol-hint">${tr('online.noOpenRoomsYetCreate')}</p>`;
               }
             }
           } catch {}
@@ -1305,7 +1278,7 @@ function connectAndLobby(ui) {
         };
         sock.onerror = () => {
           const listEl = $('#ol-room-list');
-          if (listEl) listEl.innerHTML = `<p class="ol-hint" style="color:#e67e22">${L('Không thể kết nối máy chủ để lấy danh sách phòng', 'Cannot connect to server to fetch rooms')}</p>`;
+          if (listEl) listEl.innerHTML = `<p class="ol-hint" style="color:#e67e22">${tr('online.cannotConnectToServerTo')}</p>`;
         };
       };
       el.querySelector('#ol-refresh').onclick = () => doListRooms();
@@ -1314,24 +1287,24 @@ function connectAndLobby(ui) {
 
     async function doConnect(mode) {
       const url = ($('#ol-url')?.value || sess.savedUrl || defaultWsUrl()).trim();
-      const name = $('#ol-name').value.trim() || L('Người chơi', 'Player');
+      const name = $('#ol-name').value.trim() || tr('common.player');
       const code = $('#ol-code')?.value.trim().toUpperCase() || '';
       sess.savedUrl = url;
       sess.savedName = name;
       sess.savedCode = code;
-      if (mode === 'join' && code.length !== 4) { ui.toast(L('Vui lòng nhập mã phòng 4 ký tự', 'Please enter a 4-character room code')); return; }
+      if (mode === 'join' && code.length !== 4) { ui.toast(tr('online.pleaseEnterA4Character')); return; }
       sess.myName = name;
       try {
         ws = await new Promise((res, rej) => {
           const s = new WebSocket(url);
           s.onopen = () => res(s);
-          s.onerror = () => rej(new Error(L('Không thể kết nối máy chủ', 'Cannot connect to server')));
+          s.onerror = () => rej(new Error(tr('online.cannotConnectToServer')));
         });
       } catch {
-        return fail(L('Không thể kết nối máy chủ, hãy kiểm tra địa chỉ', 'Cannot connect to server — check the address'));
+        return fail(tr('online.cannotConnectToServerCheck'));
       }
       ws.onmessage = onLobbyMsg;
-      ws.onclose = () => { if (!settled) fail(L('Kết nối đã bị ngắt', 'Connection lost')); };
+      ws.onclose = () => { if (!settled) fail(tr('online.connectionLost')); };
       const payload = mode === 'create'
         ? { t: 'create', name }
         : { t: 'join', code, name, sessionToken: sess.sessionToken || undefined };
@@ -1394,17 +1367,17 @@ function connectAndLobby(ui) {
         return `
         <div class="ol-player">
           <span class="ol-dot" style="background:${PLAYER_COLORS_CSS[p.seat]}"></span>
-          <span>${p.seat + 1}. ${p.name}${p.seat === sess.mySeat ? L(' (Bạn)', ' (You)') : ''}</span>
+          <span>${p.seat + 1}. ${p.name}${p.seat === sess.mySeat ? tr('online.you') : ''}</span>
           ${tName ? `<span class="setup-token-badge">${tName}</span>` : ''}
           ${p.isAI ? '<span class="ol-ai">AI</span>' : ''}
-          ${p.seat === m.host ? `<span class="ol-host">👑 ${L('Chủ phòng', 'Host')}</span>` : ''}
+          ${p.seat === m.host ? `<span class="ol-host">👑 ${tr('online.host')}</span>` : ''}
           ${!p.isAI && p.seat !== m.host
             ? (p.ready
-              ? `<span class="ol-ready">✅ ${L('Sẵn sàng', 'Ready')}</span>`
-              : `<span class="ol-unready">⏳ ${L('Chờ', 'Wait')}</span>`)
+              ? `<span class="ol-ready">✅ ${tr('online.ready')}</span>`
+              : `<span class="ol-unready">⏳ ${tr('online.wait')}</span>`)
             : ''}
           ${sess.isHost && p.seat !== m.host
-            ? `<button type="button" class="ol-kick" data-kick="${p.seat}" title="${L('Mời ra khỏi phòng', 'Kick')}">✕</button>`
+            ? `<button type="button" class="ol-kick" data-kick="${p.seat}" title="${tr('online.kick')}">✕</button>`
             : ''}
         </div>`;
       }).join('');
@@ -1416,49 +1389,49 @@ function connectAndLobby(ui) {
       const configHtml = sess.isHost
         ? `<div class="ol-cfg-box">
             <div class="ol-cfg-row">
-              <label>${L('Bản đồ', 'Map')}</label>
+              <label>${tr('online.map')}</label>
               <select id="ol-map">${mapOptionsHtml}</select>
             </div>
             <div class="ol-cfg-row">
-              <label>${L('Chế độ', 'Mode')}</label>
+              <label>${tr('online.mode')}</label>
               <select id="ol-mode">
-                <option value="party" ${curModeId === 'party' ? 'selected' : ''}>🎉 ${L('Party Mode — Chơi nhanh (45s)', 'Party Mode — Quick (45s)')}</option>
-                <option value="tycoon" ${curModeId === 'tycoon' ? 'selected' : ''}>💼 ${L('Tycoon Mode — Nâng cao (60s)', 'Tycoon Mode — Full (60s)')}</option>
+                <option value="party" ${curModeId === 'party' ? 'selected' : ''}>🎉 ${tr('online.partyModeQuick45s')}</option>
+                <option value="tycoon" ${curModeId === 'tycoon' ? 'selected' : ''}>💼 ${tr('online.tycoonModeFull60s')}</option>
               </select>
             </div>
           </div>`
         : `<div class="ol-cfg-box">
-            <div class="ol-cfg-row"><label>${L('Bản đồ', 'Map')}</label><b style="color:#fff">${curMap.flag || '🗺️'} ${curMap.name}</b></div>
-            <div class="ol-cfg-row"><label>${L('Chế độ', 'Mode')}</label><b style="color:var(--gold)">${curModeId === 'party' ? '🎉' : '💼'} ${curMode.name}</b></div>
+            <div class="ol-cfg-row"><label>${tr('online.map')}</label><b style="color:#fff">${curMap.flag || '🗺️'} ${curMap.name}</b></div>
+            <div class="ol-cfg-row"><label>${tr('online.mode')}</label><b style="color:var(--gold)">${curModeId === 'party' ? '🎉' : '💼'} ${curMode.name}</b></div>
           </div>`;
 
       const el = showOverlay(`
-        <h1>🌐 ${L('Phòng chờ trực tuyến', 'Room Lobby')}</h1>
+        <h1>🌐 ${tr('online.roomLobby')}</h1>
         <div class="ol-code">${m.code}</div>
         <div class="ol-row" style="margin:6px 0 10px;">
-          <button class="ol-btn" id="ol-copy-code" style="margin-top:0;font-size:13px;padding:8px;">📋 ${L('Sao chép mã phòng', 'Copy Code')}</button>
-          <button class="ol-btn" id="ol-copy-link" style="margin-top:0;font-size:13px;padding:8px;">🔗 ${L('Sao chép link mời', 'Copy Invite Link')}</button>
+          <button class="ol-btn" id="ol-copy-code" style="margin-top:0;font-size:13px;padding:8px;">📋 ${tr('online.copyCode')}</button>
+          <button class="ol-btn" id="ol-copy-link" style="margin-top:0;font-size:13px;padding:8px;">🔗 ${tr('online.copyInviteLink')}</button>
         </div>
         ${configHtml}
-        <p class="ol-hint" style="margin:0 0 10px;">${L('Chia sẻ mã phòng hoặc link mời cho bạn bè (2–8 người chơi)', 'Share the room code or invite link with friends (2–8 players)')}</p>
+        <p class="ol-hint" style="margin:0 0 10px;">${tr('online.shareTheRoomCodeOr')}</p>
         ${rows}
         ${sess.isHost ? `
           <div class="ol-row">
             <button class="ol-btn" id="ol-addai">＋ AI</button>
             <button class="ol-btn" id="ol-rmai">－ AI</button>
           </div>
-          <button class="ol-btn primary" id="ol-start" ${m.players.length >= 2 ? '' : 'disabled'}>${L('Bắt đầu ván đấu', 'Start Match')}</button>`
+          <button class="ol-btn primary" id="ol-start" ${m.players.length >= 2 ? '' : 'disabled'}>${tr('online.startMatch')}</button>`
         : `
-          <button class="ol-btn${amReady ? '' : ' primary'}" id="ol-ready">${amReady ? L('Hủy sẵn sàng', 'Unready') : L('✅ Sẵn sàng', '✅ Ready')}</button>
-          <p class="ol-wait">${L('Đang chờ chủ phòng bắt đầu…', 'Waiting for host to start…')}</p>`}`);
+          <button class="ol-btn${amReady ? '' : ' primary'}" id="ol-ready">${amReady ? tr('online.unready') : tr('online.ready2')}</button>
+          <p class="ol-wait">${tr('online.waitingForHostToStart')}</p>`}`);
 
       el.querySelector('#ol-copy-code').onclick = async () => {
         const ok = await copyText(m.code);
-        ui.toast(ok ? L(`✅ Đã sao chép mã phòng: ${m.code}`, `✅ Copied room code: ${m.code}`) : m.code, 2000);
+        ui.toast(ok ? tr('online.copiedRoomCode', { mCode: m.code }) : m.code, 2000);
       };
       el.querySelector('#ol-copy-link').onclick = async () => {
         const ok = await copyText(inviteUrl);
-        ui.toast(ok ? L('✅ Đã sao chép link mời! Gửi cho bạn bè để vào ngay', '✅ Invite link copied! Send it to friends to join in 1 click') : inviteUrl, 2400);
+        ui.toast(ok ? tr('online.inviteLinkCopiedSendIt') : inviteUrl, 2400);
       };
       if (sess.isHost) {
         const mapSel = el.querySelector('#ol-map');

@@ -1,6 +1,6 @@
 // GameState mixin: buying, building, mortgaging and rent of properties.
 import { MAX_HOUSES, RAILROAD_RENTS, STAMINA_BUILD, ttc } from '../../data/tiles.js';
-import { L } from '../../i18n/index.js';
+import { tr } from '../../i18n/index.js';
 import { PROPERTY_TYPES } from './shared.js';
 
 export class PropertyMixin {
@@ -48,7 +48,7 @@ export class PropertyMixin {
     const t = this.tiles[tileIdx];
     const cost = customPrice != null ? Math.max(0, Math.round(customPrice)) : t.price;
     player.money -= cost;
-    this.recordTransaction(player, -cost, L(`Mua ${t.name}`, `Bought ${t.name}`));
+    this.recordTransaction(player, -cost, tr('rules.property.bought', { tName: t.name }));
     this.owner[tileIdx] = player.id;
     if (t.type === 'property' && this.stockGroups.includes(t.color)) this.onPropertyAcquired(t.color);
   }
@@ -73,7 +73,7 @@ export class PropertyMixin {
     if (this.mode.enableStamina) {
       player.stamina = Math.max(0, (player.stamina || 0) - STAMINA_BUILD);
     }
-    this.recordTransaction(player, -t.houseCost, L(`Xây dựng ${t.name}`, `Built on ${t.name}`));
+    this.recordTransaction(player, -t.houseCost, tr('rules.property.builtOn', { tName: t.name }));
     if (player.rushBuild) {
       player.rushBuild = false;
     } else {
@@ -94,7 +94,7 @@ export class PropertyMixin {
     const t = this.tiles[tileIdx];
     const val = Math.floor(t.houseCost / 2);
     player.money += val;
-    this.recordTransaction(player, val, L(`Bán công trình ${t.name}`, `Sold building on ${t.name}`));
+    this.recordTransaction(player, val, tr('rules.property.soldBuildingOn', { tName: t.name }));
   }
 
   playerProperties(playerId) {

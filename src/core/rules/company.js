@@ -1,7 +1,7 @@
 // GameState mixin: founding companies, IPO, shares, dividends, HQ.
 import { normalizeCompany } from './shared.js';
 import { COMPANY_FOUND_COST, COMPANY_IPO_FLOAT, COMPANY_IPO_MIN_LEVEL, COMPANY_MAX_LEVEL, COMPANY_MAX_SELL_PCT, COMPANY_TOTAL_SHARES, companyBaseRevenue, companyUpgradeCost, ttc } from '../../data/tiles.js';
-import { L } from '../../i18n/index.js';
+import { tr } from '../../i18n/index.js';
 
 export class CompanyMixin {
   // ---------- 公司（含股权 / IPO / 质押） ----------
@@ -16,7 +16,7 @@ export class CompanyMixin {
   foundCompany(player, industry) {
     if (!this.canFoundCompany(player)) return false;
     player.money -= COMPANY_FOUND_COST;
-    this.recordTransaction(player, -COMPANY_FOUND_COST, L(`Thành lập công ty ${this.groups[industry]?.name || industry}`, `Founded ${this.groups[industry]?.name || industry} company`));
+    this.recordTransaction(player, -COMPANY_FOUND_COST, tr('rules.company.foundedCompany', { v: this.groups[industry]?.name || industry }));
     player.items.charter = (player.items.charter || 0) - 1;
     player.company = {
       industry,
@@ -41,7 +41,7 @@ export class CompanyMixin {
   upgradeCompany(player) {
     if (!this.canUpgradeCompany(player)) return false;
     player.money -= companyUpgradeCost(player.company.level);
-    this.recordTransaction(player, -companyUpgradeCost(player.company.level), L(`Nâng cấp công ty lên Lv${player.company.level + 1}`, `Upgraded company to Lv${player.company.level + 1}`));
+    this.recordTransaction(player, -companyUpgradeCost(player.company.level), tr('rules.company.upgradedCompanyToLv', { v: player.company.level + 1 }));
     player.items.charter = (player.items.charter || 0) - 1;
     player.company.level++;
     return true;

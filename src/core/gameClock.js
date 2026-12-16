@@ -1,10 +1,8 @@
-import { L, getLang } from '../i18n/index.js';
+import { tr, trList } from '../i18n/index.js';
 
 export const SPEED_PRESETS = [0, 0.5, 1, 2, 4, 8];
 export const SESSION_HOURS_PER_REAL_SEC = 0.08;
 
-const WEEKDAY_VI = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-const WEEKDAY_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export class GameClock {
   constructor(opts = {}) {
@@ -23,7 +21,7 @@ export class GameClock {
   }
 
   get weekdayName() {
-    return getLang() === 'en' ? WEEKDAY_EN[this.weekdayIndex] : WEEKDAY_VI[this.weekdayIndex];
+    return trList('clock.weekdays')[this.weekdayIndex];
   }
 
   get isWeekend() {
@@ -78,16 +76,16 @@ export class GameClock {
     const p = this.parts;
     const hh = String(p.hour).padStart(2, '0');
     const mm = String(p.minute).padStart(2, '0');
-    const mkt = p.marketOpen ? L('Mở cửa', 'Open') : L('Nghỉ', 'Closed');
+    const mkt = p.marketOpen ? tr('gameClock.open') : tr('gameClock.closed');
     const tLabel = `T+${p.tPlus}`;
     return {
-      date: L(`${p.day}/${p.month}/${p.year} (${p.weekday})`, `${p.year}-${p.month}-${p.day} ${p.weekday}`),
+      date: tr('gameClock.text', { pDay: p.day, pMonth: p.month, pYear: p.year, pWeekday: p.weekday }),
       time: `${hh}:${mm}`,
-      dayLabel: L(`Ngày ${p.dayIndex}`, `Day ${p.dayIndex}`),
+      dayLabel: tr('gameClock.day', { pDayIndex: p.dayIndex }),
       tPlus: tLabel,
       market: mkt,
       marketOpen: p.marketOpen,
-      speedLabel: this.speed === 0 ? L('Tạm dừng', 'Paused') : `${this.speed}×`,
+      speedLabel: this.speed === 0 ? tr('gameClock.paused') : `${this.speed}×`,
       full: `📅 ${tLabel} · ${p.weekday} · ${mkt} · ${p.day}/${p.month}/${p.year} ${hh}:${mm}`,
       short: `${tLabel} · ${p.weekday} · ${mkt} · ${hh}:${mm}`,
     };

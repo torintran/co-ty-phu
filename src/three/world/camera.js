@@ -1,5 +1,5 @@
 // World mixin: camera modes (follow, overview, walk/look) and controls.
-import { L } from '../../i18n/index.js';
+import { tr } from '../../i18n/index.js';
 import { UP } from './layout.js';
 
 export class CameraMixin {
@@ -138,10 +138,7 @@ export class CameraMixin {
       try {
         canvas.requestPointerLock?.();
       } catch { /* */ }
-      this._flashCamHint(L(
-        '🖱️ Điều khiển góc nhìn: Di chuyển chuột xoay · WASD di chuyển · Esc thoát',
-        '🖱️ Free-look: Move mouse to turn · WASD to move · Esc to exit',
-      ));
+      this._flashCamHint(tr('world.camera.freeLookMoveMouseTo'));
     } else {
       this._lookMode = false;
       this.controls.enabled = true;
@@ -150,10 +147,7 @@ export class CameraMixin {
       if (document.pointerLockElement === canvas) {
         try { document.exitPointerLock?.(); } catch { /* */ }
       }
-      this._flashCamHint(L(
-        'Đã thoát góc nhìn tự do · Kéo chuột xoay / WASD di chuyển',
-        'Exited free-look · Drag to orbit / WASD to pan',
-      ));
+      this._flashCamHint(tr('world.camera.exitedFreeLookDragTo'));
     }
   }
 

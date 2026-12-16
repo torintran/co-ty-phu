@@ -1,7 +1,7 @@
 // AI end-of-turn actions on the server (build, mortgage, stock, company ops) for AI seats.
 import { STAMINA_BANK, STAMINA_COMPANY, STAMINA_INVEST, STAMINA_STOCK } from './config.mjs';
 import { formatMoney, ttc } from '../src/core/state.js';
-import { L } from '../src/i18n/index.js';
+import { tr } from '../src/i18n/index.js';
 
 // ---------- AI 回合末简单策略（建房/借贷/还贷/公司/拆迁卡） ----------
 export function aiEndTurnOps(room, p) {
@@ -16,12 +16,12 @@ export function aiEndTurnOps(room, p) {
   if (hasStamina(STAMINA_BANK) && p.money < ttc(160) && g.creditLimit(p) - p.debt >= ttc(300)) {
     spendStamina(STAMINA_BANK);
     g.borrow(p, ttc(300));
-    room.log(L(`${p.name} vay ngân hàng ${formatMoney(ttc(300))}`, `${p.name} borrowed ${formatMoney(ttc(300))} from the bank`), 'card');
+    room.log(tr('common.borrowedFromTheBank', { pName: p.name, money: formatMoney(ttc(300)) }), 'card');
   }
   if (hasStamina(STAMINA_BANK) && p.debt > 0 && p.money > ttc(800)) {
     spendStamina(STAMINA_BANK);
     const r = g.repay(p, p.debt);
-    if (r > 0) room.log(L(`${p.name} trả nợ ngân hàng ${formatMoney(r)}`, `${p.name} repaid ${formatMoney(r)} in loans`));
+    if (r > 0) room.log(tr('common.repaidInLoans', { pName: p.name, money: formatMoney(r) }));
   }
   // 建楼
   const target = p.money > ttc(1400) ? 5 : p.money > ttc(800) ? 3 : 2;
@@ -33,10 +33,7 @@ export function aiEndTurnOps(room, p) {
       .sort((a, b) => g.houses[a] - g.houses[b] || tiles[a].houseCost - tiles[b].houseCost);
     if (!c.length || !g.canBuild(p, c[0]) || p.money - tiles[c[0]].houseCost < ttc(150)) break;
     g.buyHouse(p, c[0]);
-    room.log(L(
-      `${p.name} dùng Giấy phép Xây dựng, nâng cấp công trình tại ${tiles[c[0]].name}`,
-      `${p.name} used a Build Permit to upgrade ${tiles[c[0]].name}`,
-    ), 'good');
+    room.log(tr('common.usedABuildPermitTo', { pName: p.name, tilesName: tiles[c[0]].name }), 'good');
   }
   // 公司（需公司卡）
   if (g.mode?.enableCompany && hasStamina(STAMINA_COMPANY)) {
@@ -46,18 +43,12 @@ export function aiEndTurnOps(room, p) {
       const ind = fav || keys[Math.floor(g.rng() * keys.length)];
       if (g.foundCompany(p, ind)) {
         spendStamina(STAMINA_COMPANY);
-        room.log(L(
-          `${p.name} dùng Giấy phép Công ty, thành lập công ty ${groups[ind].icon}${groups[ind].name}!`,
-          `${p.name} used a Company Charter to found a ${groups[ind].icon}${groups[ind].name} company!`,
-        ), 'good');
+        room.log(tr('common.usedACompanyCharterTo', { pName: p.name, groupsIcon: groups[ind].icon, groupsName: groups[ind].name }), 'good');
       }
     } else if (g.canUpgradeCompany(p) && p.money > ttc(900) && g.rng() < 0.6) {
       if (g.upgradeCompany(p)) {
         spendStamina(STAMINA_COMPANY);
-        room.log(L(
-          `${p.name} dùng Giấy phép Công ty, nâng cấp công ty lên Lv${p.company.level}`,
-          `${p.name} used a Company Charter to upgrade company to Lv${p.company.level}`,
-        ), 'good');
+        room.log(tr('common.usedACompanyCharterTo2', { pName: p.name, companyLevel: p.company.level }), 'good');
       }
     }
   }
@@ -66,7 +57,7 @@ export function aiEndTurnOps(room, p) {
     const r = g.doIPO(p);
     if (r) {
       spendStamina(STAMINA_COMPANY);
-      room.log(L(`${p.name} IPO công ty, huy động ${formatMoney(r.raised)}`, `${p.name} took their company public (IPO), raising ${formatMoney(r.raised)}`), 'good');
+      room.log(tr('server.aiOps.tookTheirCompanyPublicIpo', { pName: p.name, money: formatMoney(r.raised) }), 'good');
     }
   }
   if (g.mode?.enableCompany && hasStamina(STAMINA_INVEST) && p.money > ttc(500)) {
@@ -76,7 +67,7 @@ export function aiEndTurnOps(room, p) {
         const r = g.investCompany(p, f, 1, g.canInvestCompany(p, f, 1, true));
         if (r) {
           spendStamina(STAMINA_INVEST);
-          room.log(L(`${p.name} góp vốn 1 lô vào công ty của ${f.name} (${formatMoney(r.cost)})`, `${p.name} invested 1 share in ${f.name}'s company (${formatMoney(r.cost)})`), 'good'); break;
+          room.log(tr('server.aiOps.invested1ShareInS', { pName: p.name, fName: f.name, money: formatMoney(r.cost) }), 'good'); break;
         }
       }
     }
@@ -93,7 +84,7 @@ export function aiEndTurnOps(room, p) {
         spendStamina(STAMINA_STOCK);
         const r = g.sellStock(p, k, 1);
         if (r) {
-          room.log(L(`${p.name} bán 1 lô cổ phiếu ${groups[k].icon}${groups[k].name} (+${formatMoney(r.gain)})`, `${p.name} sold 1 ${groups[k].icon}${groups[k].name} stock (+${formatMoney(r.gain)})`), 'card');
+          room.log(tr('server.aiOps.sold1Stock', { pName: p.name, groupsIcon: groups[k].icon, groupsName: groups[k].name, money: formatMoney(r.gain) }), 'card');
           stockOps++;
         }
       }
@@ -109,7 +100,7 @@ export function aiEndTurnOps(room, p) {
         spendStamina(STAMINA_STOCK);
         const r = g.buyStock(p, k, 1);
         if (r) {
-          room.log(L(`${p.name} mua 1 lô cổ phiếu ${groups[k].icon}${groups[k].name} (${formatMoney(r.cost)})`, `${p.name} bought 1 ${groups[k].icon}${groups[k].name} stock (${formatMoney(r.cost)})`), 'good');
+          room.log(tr('server.aiOps.bought1Stock', { pName: p.name, groupsIcon: groups[k].icon, groupsName: groups[k].name, money: formatMoney(r.cost) }), 'good');
           stockOps++;
         }
       }
@@ -131,10 +122,7 @@ export function aiEndTurnOps(room, p) {
       g.useItem(p, 'demolish');
       g.houses[best]--;
       const owner = g.players[g.owner[best]];
-      room.log(L(
-        `${p.name} dùng 💥Thẻ Phá dỡ, hạ 1 cấp công trình tại ${tiles[best].name} của ${owner.name}!`,
-        `${p.name} played 💥Demolish on ${owner.name}'s ${tiles[best].name}!`,
-      ), 'bad');
+      room.log(tr('server.aiOps.playedDemolishOnS', { pName: p.name, tilesName: tiles[best].name, ownerName: owner.name }), 'bad');
     }
   }
   room.update();

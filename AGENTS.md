@@ -40,17 +40,18 @@ npm run dev            # Vite dev server (offline game in the browser)
 npm run build          # production bundle → dist/
 npm run server         # online server on :8081 (serves dist/ + WebSocket)
 npm run test:rules     # rule regression tests (fast, no browser)
+npm run test:i18n      # every language has every key, same placeholders
 npm run sim            # 300 headless games, checks invariants (no browser)
 npm run net-sim        # real server + 2 WebSocket clients + 2 AIs
 npm run smoke          # browser smoke test (needs Playwright + Chromium)
 ```
 
-Before you push: `npm run build && npm run test:rules && npm run sim && npm run net-sim`.
+Before you push: `npm run build && npm run test:rules && npm run test:i18n && npm run sim && npm run net-sim`.
 
 ## Conventions
 
-- Player-visible text is always bilingual (Vietnamese default, English). Use the i18n helpers in
-  `src/i18n/`, never a hard-coded string.
+- Player-visible text is never hard-coded: add a key to every file in `src/i18n/locales/` and call
+  `tr('key', vars)`. See [docs/I18N.md](docs/I18N.md) (adding a language = adding one file).
 - Money is stored in internal units; convert with `ttc()` and show with `formatMoney()` (`src/data/currency.js`).
 - Rules live in `src/core/` and must stay runnable in Node (the simulation and the server both use them).
   Presentation goes through the adapter (see ARCHITECTURE.md), never directly from the rules.

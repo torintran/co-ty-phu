@@ -35,7 +35,7 @@ How the parts talk: [../ARCHITECTURE.md](../ARCHITECTURE.md).
 | Map packs (Vietnam, Japan, Europe, Business) | `src/maps/vietnam.js`, `src/maps/world/*.js`, `src/maps/classic-biz.js`, registered in `src/maps/registry.js`, schema in `src/maps/schema.js` |
 | Game modes (Party / Tycoon) | `GAME_MODES` in `src/maps/schema.js`, read via `getGameMode()` in `registry.js` |
 | Default 40-tile board, constants | `src/data/tiles.js` |
-| Languages (VI / EN) | `src/i18n/index.js`; static HTML labels use `data-i18n` attributes in `index.html` |
+| Languages | text: `src/i18n/locales/<code>.js`; engine: `src/i18n/index.js`; static HTML labels use `data-i18n` in `index.html`; guide: [I18N.md](I18N.md); check: `test/i18n.mjs` |
 
 ## 3D view (`World`, `src/three/`)
 

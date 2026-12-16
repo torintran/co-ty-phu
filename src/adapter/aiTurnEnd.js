@@ -1,7 +1,7 @@
 // BrowserAdapter mixin (offline game): AI end-of-turn plans (DeepSeek or local heuristics) and AI card/trade actions.
 import { PLAYER_COLORS_CSS } from '../three/world.js';
 import { INDUSTRIES, TILES, formatMoney, ttc } from '../core/state.js';
-import { L } from '../i18n/index.js';
+import { tr } from '../i18n/index.js';
 import { ITEMS } from '../data/tiles.js';
 
 export class AiTurnEndMixin {
@@ -35,45 +35,45 @@ export class AiTurnEndMixin {
 
     if (op === 'borrow') {
       const amt = Math.max(ttc(50), Number(a.amount) || ttc(300));
-      if (g.borrow?.(p, amt)) this.log(L(`${p.name} vay ngân hàng ${formatMoney(amt)}`, `${p.name} borrowed ${formatMoney(amt)} from bank`), 'card');
+      if (g.borrow?.(p, amt)) this.log(tr('adapter.aiTurnEnd.borrowedFromBank', { pName: p.name, money: formatMoney(amt) }), 'card');
       return;
     }
     if (op === 'repay') {
       const amt = Math.max(0, Number(a.amount) || p.debt);
       const r = g.repay?.(p, amt);
-      if (r > 0) this.log(L(`${p.name} trả nợ ngân hàng ${formatMoney(r)}`, `${p.name} repaid ${formatMoney(r)} debt`));
+      if (r > 0) this.log(tr('adapter.aiTurnEnd.repaidDebt', { pName: p.name, money: formatMoney(r) }));
       return;
     }
     if (op === 'build') {
       const i = Number(a.tileIdx);
       if (g.canBuild(p, i) && g.buyHouse(p, i)) {
-        this.log(L(`${p.name} dùng Giấy phép Xây dựng, xây thêm 1 cấp tại ${tiles[i].name}`, `${p.name} built 1 level on ${tiles[i].name}`), 'good');
+        this.log(tr('adapter.aiTurnEnd.built1LevelOn', { pName: p.name, tilesName: tiles[i].name }), 'good');
       }
       return;
     }
     if (op === 'foundCompany') {
       const ind = a.ind;
       if (g.canFoundCompany(p) && groups[ind] && g.foundCompany(p, ind)) {
-        this.log(L(`${p.name} dùng Giấy phép Công ty, thành lập công ty ${groups[ind].icon}${groups[ind].name}!`, `${p.name} founded a ${groups[ind].icon}${groups[ind].name} company!`), 'good');
+        this.log(tr('adapter.aiTurnEnd.foundedACompany', { pName: p.name, groupsIcon: groups[ind].icon, groupsName: groups[ind].name }), 'good');
       }
       return;
     }
     if (op === 'upgradeCompany') {
       if (g.canUpgradeCompany(p) && g.upgradeCompany(p)) {
-        this.log(L(`${p.name} nâng cấp công ty lên Lv${p.company.level}`, `${p.name} upgraded company to Lv${p.company.level}`), 'good');
+        this.log(tr('adapter.aiTurnEnd.upgradedCompanyToLv', { pName: p.name, companyLevel: p.company.level }), 'good');
       }
       return;
     }
     if (op === 'ipo') {
       const r = g.doIPO?.(p);
-      if (r) this.log(L(`${p.name} niêm yết IPO công ty, huy động ${formatMoney(r.raised)}`, `${p.name} launched IPO, raised ${formatMoney(r.raised)}`), 'good');
+      if (r) this.log(tr('adapter.aiTurnEnd.launchedIpoRaised', { pName: p.name, money: formatMoney(r.raised) }), 'good');
       return;
     }
     if (op === 'buyStock') {
       const r = g.buyStock(p, a.ind, n);
       if (r) {
         const grp = groups[a.ind] || { icon: '📈', name: a.ind };
-        this.log(L(`${p.name} mua ${r.n} lô cổ phiếu ${grp.icon}${grp.name} (${formatMoney(r.cost)})`, `${p.name} bought ${r.n} lots of ${grp.icon}${grp.name} (${formatMoney(r.cost)})`), 'good');
+        this.log(tr('adapter.aiTurnEnd.boughtLotsOf', { pName: p.name, rN: r.n, grpIcon: grp.icon, grpName: grp.name, money: formatMoney(r.cost) }), 'good');
       }
       return;
     }
@@ -81,7 +81,7 @@ export class AiTurnEndMixin {
       const r = g.sellStock(p, a.ind, n);
       if (r) {
         const grp = groups[a.ind] || { icon: '📈', name: a.ind };
-        this.log(L(`${p.name} bán ${r.n} lô cổ phiếu ${grp.icon}${grp.name} (+${formatMoney(r.gain)})`, `${p.name} sold ${r.n} lots of ${grp.icon}${grp.name} (+${formatMoney(r.gain)})`), 'card');
+        this.log(tr('adapter.aiTurnEnd.soldLotsOf', { pName: p.name, rN: r.n, grpIcon: grp.icon, grpName: grp.name, money: formatMoney(r.gain) }), 'card');
       }
       return;
     }
@@ -89,7 +89,7 @@ export class AiTurnEndMixin {
       const r = g.openShort?.(p, a.ind, n);
       if (r) {
         const grp = groups[a.ind] || { icon: '📉', name: a.ind };
-        this.log(L(`${p.name} bán khống ${r.n} lô ${grp.icon}${grp.name} (+${formatMoney(r.gain)})`, `${p.name} shorted ${r.n} lots of ${grp.icon}${grp.name} (+${formatMoney(r.gain)})`), 'bad');
+        this.log(tr('adapter.aiTurnEnd.shortedLotsOf', { pName: p.name, rN: r.n, grpIcon: grp.icon, grpName: grp.name, money: formatMoney(r.gain) }), 'bad');
       }
       return;
     }
@@ -97,7 +97,7 @@ export class AiTurnEndMixin {
       const r = g.coverShort?.(p, a.ind, n);
       if (r) {
         const grp = groups[a.ind] || { icon: '📈', name: a.ind };
-        this.log(L(`${p.name} đóng khống ${r.n} lô ${grp.icon}${grp.name} (-${formatMoney(r.cost)})`, `${p.name} covered ${r.n} lots of ${grp.icon}${grp.name} (-${formatMoney(r.cost)})`), 'good');
+        this.log(tr('adapter.aiTurnEnd.coveredLotsOf', { pName: p.name, rN: r.n, grpIcon: grp.icon, grpName: grp.name, money: formatMoney(r.cost) }), 'good');
       }
       return;
     }
@@ -106,13 +106,13 @@ export class AiTurnEndMixin {
       if (!f?.company) return;
       const fromFloat = a.fromFloat !== false;
       const r = g.investCompany?.(p, f, n, fromFloat) || g.investCompany?.(p, f, n, !fromFloat);
-      if (r) this.log(L(`${p.name} góp vốn ${r.n || n} cổ phần công ty ${f.name} (${formatMoney(r.cost)})`, `${p.name} invested in ${r.n || n} shares of ${f.name}'s company (${formatMoney(r.cost)})`), 'good');
+      if (r) this.log(tr('adapter.aiTurnEnd.investedInSharesOfS', { pName: p.name, v: r.n || n, fName: f.name, money: formatMoney(r.cost) }), 'good');
       return;
     }
     if (op === 'paidDraw') {
       if (g.canPaidDraw?.(p) && g.countItems(p) < 6) {
         const r = g.takeDraw(p, 'paid');
-        if (r) this.log(L(`🃏 ${p.name} trả phí rút gói thẻ: ${g.formatDrawLoot(r.got)}`, `🃏 ${p.name} paid draw: ${g.formatDrawLoot(r.got)}`), 'card');
+        if (r) this.log(tr('adapter.aiTurnEnd.paidDraw', { pName: p.name, gFormatDrawLoot: g.formatDrawLoot(r.got) }), 'card');
       }
       return;
     }
@@ -133,7 +133,7 @@ export class AiTurnEndMixin {
       if (!g.useItem(p, 'equalize')) return;
       const v = g.playEqualize();
       this.ui.showItemCast?.(p, 'equalize');
-      this.log(L(`💳 ${p.name} dùng Thẻ Bình quân Tiền, tiền mặt cả bàn thành ${formatMoney(v)}`, `💳 ${p.name} played Wealth Equalizer — all cash set to ${formatMoney(v)}`), 'card');
+      this.log(tr('adapter.aiTurnEnd.playedWealthEqualizerAllCash', { pName: p.name, money: formatMoney(v) }), 'card');
       return;
     }
     if (item === 'rob') {
@@ -141,7 +141,7 @@ export class AiTurnEndMixin {
       if (!t || !g.useItem(p, 'rob')) return;
       const amt = g.playRob(p, t);
       this.ui.showItemCast?.(p, 'rob');
-      this.log(L(`🥷 ${p.name} chiếm đoạt ${formatMoney(amt)} từ ${t.name}!`, `🥷 ${p.name} stole ${formatMoney(amt)} from ${t.name}!`), 'bad');
+      this.log(tr('adapter.aiTurnEnd.stoleFrom', { pName: p.name, money: formatMoney(amt), tName: t.name }), 'bad');
       return;
     }
     if (item === 'hibernate') {
@@ -149,7 +149,7 @@ export class AiTurnEndMixin {
       if (!t || !g.useItem(p, 'hibernate')) return;
       g.playHibernate(t);
       this.ui.showItemCast?.(p, 'hibernate');
-      this.log(L(`😴 ${p.name} khiến ${t.name} ngủ đông 1 lượt`, `😴 ${p.name} put ${t.name} into hibernation`), 'card');
+      this.log(tr('adapter.aiTurnEnd.putIntoHibernation', { pName: p.name, tName: t.name }), 'card');
       return;
     }
     if (item === 'demolish') {
@@ -167,14 +167,14 @@ export class AiTurnEndMixin {
       g.houses[tile]--;
       this.ui.showItemCast?.(p, 'demolish');
       const owner = g.players[g.owner[tile]];
-      this.log(L(`${p.name} dùng 💥 Thẻ Phá dỡ, hạ 1 cấp công trình ${tiles[tile].name} của ${owner?.name}!`, `${p.name} used 💥 Demolish on ${owner?.name}'s ${tiles[tile].name}!`), 'bad');
+      this.log(tr('adapter.aiTurnEnd.usedDemolishOnS', { pName: p.name, tilesName: tiles[tile].name, ownerName: owner?.name }), 'bad');
       return;
     }
     if (item === 'reverse') {
       if (!g.useItem(p, 'reverse')) return;
       g.playReverse(p);
       this.ui.showItemCast?.(p, 'reverse');
-      this.log(L(`${p.name} kích hoạt 🔄 Thẻ Đảo chiều`, `${p.name} activated 🔄 Reverse Card`), 'card');
+      this.log(tr('adapter.aiTurnEnd.activatedReverseCard', { pName: p.name }), 'card');
       return;
     }
     if (item === 'swap') {
@@ -184,7 +184,7 @@ export class AiTurnEndMixin {
       if (!o || !g.useItem(p, 'swap')) return;
       if (g.playSwap(p, o, my, their)) {
         this.ui.showItemCast?.(p, 'swap');
-        this.log(L(`🔀 ${p.name} hoán đổi ${tiles[my].name} lấy ${tiles[their].name} của ${o.name}`, `🔀 ${p.name} swapped ${tiles[my].name} for ${o.name}'s ${tiles[their].name}`), 'good');
+        this.log(tr('adapter.aiTurnEnd.swappedForS', { pName: p.name, tilesName: tiles[my].name, tilesName2: tiles[their].name, oName: o.name }), 'good');
       }
       return;
     }
@@ -197,10 +197,7 @@ export class AiTurnEndMixin {
       if (news) {
         this.ui.showItemCast?.(p, 'intel');
         const grp = groups[ind] || { icon: '📰', name: ind };
-        this.log(L(
-          `📰 ${p.name} tung ${mode === 'up' ? 'tin tốt' : 'tin xấu'}: ${grp.icon}${grp.name}`,
-          `📰 ${p.name} published ${mode === 'up' ? 'bullish' : 'bearish'} news on ${grp.icon}${grp.name}`,
-        ), 'card');
+        this.log(tr('adapter.aiTurnEnd.publishedNewsOn', { pName: p.name, v: mode === 'up' ? tr('adapter.aiTurnEnd.publishedNewsOn.bullish') : tr('adapter.aiTurnEnd.publishedNewsOn.bearish'), grpIcon: grp.icon, grpName: grp.name }), 'card');
       }
       return;
     }
@@ -208,21 +205,21 @@ export class AiTurnEndMixin {
       if (!p.inJail || !g.useItem(p, 'bail')) return;
       g.playBail(p);
       this.ui.showItemCast?.(p, 'bail');
-      this.log(L(`${p.name} dùng 🔓 Lệnh Bảo lãnh, lập tức được thả!`, `${p.name} used 🔓 Bail Order to leave custody!`), 'good');
+      this.log(tr('common.usedBailOrderToLeave', { pName: p.name }), 'good');
       return;
     }
     if (item === 'subsidy') {
       if (!g.useItem(p, 'subsidy')) return;
       g.playSubsidy(p);
       this.ui.showItemCast?.(p, 'subsidy');
-      this.log(L(`${p.name} nhận 🎁 Trợ cấp Ngân sách +${formatMoney(ttc(200))}`, `${p.name} claimed 🎁 State Subsidy +${formatMoney(ttc(200))}`), 'good');
+      this.log(tr('common.claimedStateSubsidy', { pName: p.name, money: formatMoney(ttc(200)) }), 'good');
       return;
     }
     if (item === 'debtCut') {
       if (!g.useItem(p, 'debtCut')) return;
       const cut = g.playDebtCut(p);
       this.ui.showItemCast?.(p, 'debtCut');
-      if (cut > 0) this.log(L(`${p.name} dùng ✂️ Miễn giảm Nợ, xóa ${formatMoney(cut)}`, `${p.name} used ✂️ Debt Relief, cutting ${formatMoney(cut)}`), 'card');
+      if (cut > 0) this.log(tr('adapter.aiTurnEnd.usedDebtReliefCutting', { pName: p.name, money: formatMoney(cut) }), 'card');
       return;
     }
     if (item === 'audit') {
@@ -230,7 +227,7 @@ export class AiTurnEndMixin {
       if (!t || !g.useItem(p, 'audit')) return;
       g.playAudit(p, t);
       this.ui.showItemCast?.(p, 'audit');
-      this.log(L(`${p.name} tung 🧾 Bão Kiểm toán vào ${t.name}`, `${p.name} launched 🧾 Tax Audit on ${t.name}`), 'bad');
+      this.log(tr('adapter.aiTurnEnd.launchedTaxAuditOn', { pName: p.name, tName: t.name }), 'bad');
       return;
     }
     if (item === 'poach') {
@@ -241,7 +238,7 @@ export class AiTurnEndMixin {
       if (stolen) {
         this.ui.showItemCast?.(p, 'poach');
         const meta = ITEMS[stolen] || { icon: '🃏', name: stolen };
-        this.log(L(`${p.name} 🧲 chiêu mộ từ ${t.name}, lấy được ${meta.icon}${meta.name}`, `${p.name} 🧲 poached ${meta.icon}${meta.name} from ${t.name}`), 'card');
+        this.log(tr('adapter.aiTurnEnd.poachedFrom', { pName: p.name, tName: t.name, metaIcon: meta.icon, metaName: meta.name }), 'card');
       }
       return;
     }
@@ -249,14 +246,14 @@ export class AiTurnEndMixin {
       if (!g.useItem(p, 'hedge')) return;
       g.playHedge(p);
       this.ui.showItemCast?.(p, 'hedge');
-      this.log(L(`${p.name} kích hoạt ☂️ Bảo hiểm Phòng vệ: lần thuê kế giảm 50%`, `${p.name} activated ☂️ Rent Hedge: next rent halved`), 'card');
+      this.log(tr('adapter.aiTurnEnd.activatedRentHedgeNextRent', { pName: p.name }), 'card');
       return;
     }
     if (item === 'rush') {
       if (!g.useItem(p, 'rush')) return;
       g.playRush(p);
       this.ui.showItemCast?.(p, 'rush');
-      this.log(L(`${p.name} kích hoạt ⚡ Thẻ Thi công Nhanh`, `${p.name} activated ⚡ Fast-Track Build`), 'card');
+      this.log(tr('adapter.aiTurnEnd.activatedFastTrackBuild', { pName: p.name }), 'card');
       return;
     }
     if (item === 'warp') {
@@ -266,14 +263,14 @@ export class AiTurnEndMixin {
       if (target == null || !g.useItem(p, 'warp')) return;
       g.playWarp(p, target);
       this.ui.showItemCast?.(p, 'warp');
-      this.log(L(`${p.name} 🌀 dịch chuyển đến ${tiles[target].name}`, `${p.name} 🌀 warped to ${tiles[target].name}`), 'card');
+      this.log(tr('common.warpedTo', { pName: p.name, tilesName: tiles[target].name }), 'card');
       return;
     }
     if (item === 'doubleGo') {
       if (!g.useItem(p, 'doubleGo')) return;
       g.playDoubleGo(p);
       this.ui.showItemCast?.(p, 'doubleGo');
-      this.log(L(`${p.name} kích hoạt 🏦 Tài trợ Nhân đôi`, `${p.name} activated 🏦 Double GO Bonus`), 'card');
+      this.log(tr('adapter.aiTurnEnd.activatedDoubleGoBonus', { pName: p.name }), 'card');
       return;
     }
     if (item === 'freeze') {
@@ -281,14 +278,14 @@ export class AiTurnEndMixin {
       if (!t || !g.useItem(p, 'freeze')) return;
       g.playFreeze(p, t);
       this.ui.showItemCast?.(p, 'freeze');
-      this.log(L(`${p.name} ban 🛑 Lệnh Đình chỉ lên ${t.name}`, `${p.name} issued 🛑 Build Freeze on ${t.name}`), 'bad');
+      this.log(tr('adapter.aiTurnEnd.issuedBuildFreezeOn', { pName: p.name, tName: t.name }), 'bad');
       return;
     }
     if (item === 'equalizeDebt') {
       if (!g.useItem(p, 'equalizeDebt')) return;
       const avg = g.playEqualizeDebt();
       this.ui.showItemCast?.(p, 'equalizeDebt');
-      this.log(L(`💸 ${p.name} dùng Thẻ Bình quân Nợ, nợ cả bàn thành ${formatMoney(avg)}`, `💸 ${p.name} played Debt Equalizer — all debt set to ${formatMoney(avg)}`), 'card');
+      this.log(tr('common.playedDebtEqualizerAllDebt', { pName: p.name, money: formatMoney(avg) }), 'card');
       return;
     }
   }
@@ -308,14 +305,14 @@ export class AiTurnEndMixin {
         const offer = Math.round(t.price * 1.3);
         if (p.money < offer + ttc(120)) continue;
         this._tradeOffers.add(key);
-        this.log(L(`${p.name} muốn mua lại ${t.name} của ${human.name}…`, `${p.name} wants to buy ${human.name}'s ${t.name}…`));
+        this.log(tr('adapter.aiTurnEnd.wantsToBuyS', { pName: p.name, tName: t.name, humanName: human.name }));
         this._say(p, 'chatGeneric');
         const c = await this.ui.promptIncomingTrade({ buyerName: p.name, sellerName: human.name, tileIdx: i, price: offer, responder: 'seller', game: this.g });
         if (c === 'accept' && this.g.canTrade(p, human, i, offer)) {
           this.g.executeTrade(p, human, i, offer);
-          this.log(L(`🤝 ${human.name} đồng ý bán, ${p.name} mua ${t.name} với giá ${formatMoney(offer)}!`, `🤝 ${human.name} agreed — ${p.name} bought ${t.name} for ${formatMoney(offer)}!`), 'good');
+          this.log(tr('adapter.aiTurnEnd.agreedBoughtFor', { humanName: human.name, pName: p.name, tName: t.name, money: formatMoney(offer) }), 'good');
         } else {
-          this.log(L(`${human.name} từ chối lời đề nghị của ${p.name}`, `${human.name} rejected ${p.name}'s offer`));
+          this.log(tr('adapter.aiTurnEnd.rejectedSOffer', { humanName: human.name, pName: p.name }));
         }
         this.update();
         return;

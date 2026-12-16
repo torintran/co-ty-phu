@@ -1,42 +1,33 @@
 // Modular Map Pack schema, bilingual helpers, and Game Modes
-import { L } from '../i18n/index.js';
+import { tr } from '../i18n/index.js';
 import { ttc, formatMoney } from '../data/currency.js';
 
-/** Bilingual name property descriptor via getter */
-export const bi = (vi, en) => ({
+/** Translated `name` getter: `...bi('map.vietnam.haLongBay')` (text lives in src/i18n/locales/*.js). */
+export const bi = (key) => ({
   get name() {
-    return L(vi, en);
+    return tr(key);
   },
 });
 
-/** Bilingual text property descriptor (accepts string or lazy function) */
-export const biText = (vi, en) => ({
-  get text() {
-    const v = typeof vi === 'function' ? vi() : vi;
-    const e = typeof en === 'function' ? en() : en;
-    return L(v, e);
-  },
-});
-
-/** Bilingual description property descriptor (accepts string or lazy function) */
-export const biDesc = (vi, en) => ({
+/** Translated `desc` getter for a locale key. */
+export const biDesc = (key) => ({
   get desc() {
-    const v = typeof vi === 'function' ? vi() : vi;
-    const e = typeof en === 'function' ? en() : en;
-    return L(v, e);
+    return tr(key);
   },
 });
 
-/** Bilingual Chance / Chest card helper matching existing card schema */
-export const makeCard = (viFn, enFn, action) => ({
-  ...biText(viFn, enFn),
+/** Chance / Risk card: `textFn` returns the translated text, e.g. a tr() call with a map.<id>.* key. */
+export const makeCard = (textFn, action) => ({
+  get text() {
+    return textFn();
+  },
   action,
 });
 
 /** Tax tile description helper */
 export const taxDesc = (amount) => ({
   get desc() {
-    return L(`Nộp ${formatMoney(amount)}`, `Pay ${formatMoney(amount)}`);
+    return tr('common.pay', { money: formatMoney(amount) });
   },
 });
 
@@ -51,13 +42,10 @@ export const GAME_MODES = {
   party: {
     id: 'party',
     get name() {
-      return L('Tiệc Vui (Party)', 'Party Mode');
+      return tr('map.schema.partyMode');
     },
     get desc() {
-      return L(
-        'Nhanh gọn & sôi động · Đấu giá đất trống · Không chứng khoán, công ty hay thể lực · 45 giây/lượt',
-        'Fast & lively · Unbought land auctions · No stocks, companies, or stamina · 45s/turn',
-      );
+      return tr('map.schema.fastLivelyUnboughtLandAuctions');
     },
     enableStocks: false,
     enableCompany: false,
@@ -69,13 +57,10 @@ export const GAME_MODES = {
   tycoon: {
     id: 'tycoon',
     get name() {
-      return L('Tỷ Phú (Tycoon)', 'Tycoon Mode');
+      return tr('map.schema.tycoonMode');
     },
     get desc() {
-      return L(
-        'Đầy đủ chiều sâu chiến thuật · Chứng khoán IPO · Thành lập công ty · Thể lực & Phí sinh hoạt · 60 giây/lượt',
-        'Full strategic depth · IPO stocks · Companies · Stamina & living rent · 60s/turn',
-      );
+      return tr('map.schema.fullStrategicDepthIpoStocks');
     },
     enableStocks: true,
     enableCompany: true,
