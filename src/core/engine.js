@@ -347,18 +347,30 @@ export class Engine {
         this.a.update();
         return;
       }
+      const moneyBeforeMove = p.money;
       const { from, passedGo, steps: moved } = this.g.moveSteps(p, total, { dice: true });
       await this.a.animateMove(p, from, moved);
       if (passedGo) {
-        this.a.log(tr('engine.passedGoAndCollected', { who: this._tag(p), money: formatMoney(GO_SALARY) }), 'good');
+        const gained = Math.max(GO_SALARY, p.money - moneyBeforeMove);
+        this.a.log(tr('engine.passedGoAndCollected', { who: this._tag(p), money: formatMoney(gained) }), 'good');
         const loot = this.g.drawItemPack(p, GO_DRAW_N);
         if (loot.length) {
           this.a.log(tr('engine.goSupplyPack', { gFormatDrawLoot: this.g.formatDrawLoot(loot) }), 'card');
-          await this.a.showHoloNotice?.({
-            kind: 'notice', icon: '🎁', title: tr('engine.goSupplyPack2'),
-            text: this.g.formatDrawLoot(loot), auto: true, duration: 3600,
-          });
         }
+        this.a.update();
+        await this.a.showHoloNotice?.({
+          kind: 'notice',
+          icon: '💰',
+          title: tr('engine.passedGoBannerTitle', { money: formatMoney(gained) }),
+          text: tr('engine.passedGoBannerText', {
+            who: this._tag(p),
+            money: formatMoney(gained),
+            balance: formatMoney(p.money),
+            loot: loot.length ? ` · 🎁 ${this.g.formatDrawLoot(loot)}` : '',
+          }),
+          auto: true,
+          duration: 3000,
+        });
       }
       // 满手超限自动挂黑市
       if (p.isAI && p.pendingListings?.length) {
@@ -627,11 +639,39 @@ export class Engine {
     }
     const r = this.g.forcePay(p, rent, owner);
     this._logForcePay(p, r);
+    this.a.update();
     if (r.bankrupt) {
       this.a.log(tr('engine.paidAllRemainingToAnd', { who: this._tag(p), money: formatMoney(r.paid), who2: this._tag(owner) }), 'bad');
+      await this.a.showHoloNotice?.({
+        kind: 'notice',
+        icon: '💸',
+        title: tr('engine.rentPaidBannerTitle', { tileName: t.name }),
+        text: tr('engine.rentBankruptBannerText', {
+          who: this._tag(p),
+          owner: this._tag(owner),
+          paid: formatMoney(r.paid),
+        }),
+        auto: true,
+        duration: 3400,
+      });
     } else {
       this.a.log(tr('engine.paidTo', { who: this._tag(p), money: formatMoney(r.paid), who2: this._tag(owner) }));
       if (r.paid >= ttc(150)) this.a.onEvent?.(p, 'rent', { rent: r.paid });
+      if (r.paid > 0) {
+        await this.a.showHoloNotice?.({
+          kind: 'notice',
+          icon: '🏠',
+          title: tr('engine.rentPaidBannerTitle', { tileName: t.name }),
+          text: tr('engine.rentPaidBannerText', {
+            who: this._tag(p),
+            owner: this._tag(owner),
+            paid: formatMoney(r.paid),
+            balance: formatMoney(p.money),
+          }),
+          auto: true,
+          duration: 3200,
+        });
+      }
     }
   }
 

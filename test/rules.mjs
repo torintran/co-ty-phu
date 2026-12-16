@@ -591,6 +591,44 @@ await test('black market supports selling hand cards, buying, and unlisting with
   assert.equal(g.blackMarket.length, 0, 'bought card removed from black market');
 });
 
+await test('stock market tracks weighted avg cost basis, unrealized P&L, and survives save/load', () => {
+  const g = new GameState(twoPlayers(), { mode: 'tycoon' });
+  const p = g.players[0];
+  const ind = g.stockGroups[0];
+  // Own an unmortgaged property in `ind` to unlock trading
+  const propIdx = g.tiles.findIndex(t => t.type === 'property' && t.color === ind);
+  assert.ok(propIdx >= 0);
+  g.owner[propIdx] = p.id;
+  p.money = ttc(5000);
+
+  const p1 = g.stockPrice(ind);
+  const b1 = g.buyStock(p, ind, 2);
+  assert.ok(b1 && p.stockAvgCost[ind] === p1, 'avg cost equals first buy unit price');
+
+  // Price increases via industry boom, buy 2 more
+  g.industry[ind] = 3;
+  const p2 = g.stockPrice(ind);
+  assert.ok(p2 > p1);
+  g.buyStock(p, ind, 2);
+  const expectedAvg = Math.round((2 * p1 + 2 * p2) / 4);
+  assert.equal(p.stockAvgCost[ind], expectedAvg, 'weighted average cost updated accurately');
+
+  const pos = g.stockPositionSummary(p, ind);
+  assert.ok(pos && pos.side === 'long' && pos.qty === 4 && pos.avgPrice === expectedAvg);
+  assert.equal(pos.pnl, pos.marketValue - pos.costBasis);
+
+  const sum = g.stockPortfolioSummary(p);
+  assert.equal(sum.positions, 1);
+  assert.equal(sum.costBasis, pos.costBasis);
+
+  const restored = GameState.deserialize(g.serialize());
+  assert.equal(restored.players[0].stockAvgCost[ind], expectedAvg, 'stockAvgCost survives save/load');
+
+  // Selling all resets avg cost to 0
+  g.sellStock(p, ind, 4);
+  assert.equal(p.stockAvgCost[ind], 0);
+});
+
 let failed = 0;
 for (const [name, ok, err] of results) {
   console.log(`${ok ? '✅' : '❌'} ${name}`);

@@ -5,7 +5,7 @@ import {
   COMPANY_FOUND_COST, COMPANY_MAX_LEVEL, companyUpgradeCost,
   formatMoney, ttc, GO_SALARY, STAMINA_MAX, STAMINA_DICE, SHARE_PLEDGE_LOAN,
 } from '../core/state.js';
-import { ITEMS, PLAYABLE_ITEMS, MAX_SHARES_PER_IND, HAND_CAP, ITEM_MARKET_BASE } from '../data/tiles.js';
+import { ITEMS, PLAYABLE_ITEMS, MAX_SHARES_PER_IND, HAND_CAP, ITEM_MARKET_BASE, PAID_DRAW_COST } from '../data/tiles.js';
 import { PLAYER_COLORS, PLAYER_COLORS_CSS, TOKEN_NAMES, ownerInfo } from '../three/world.js';
 import { getMap, listMaps, getGameMode, DEFAULT_MAP_ID } from '../maps/registry.js';
 import { setActiveCurrency } from '../data/currency.js';
@@ -495,10 +495,16 @@ export async function startOnline(world, ui, opts = {}) {
       draw: canDraw,
       market: true,
     });
+    const costTxt = formatMoney(PAID_DRAW_COST);
     if (full) {
       ui.setDrawLabel?.(`🃏 ${tr('main.drawHandFull', { cur: count, max: HAND_CAP })}`);
     } else {
-      ui.setDrawLabel?.(canDraw ? `🃏 ${tr('common.draw')}(${left})` : `🃏 ${tr('common.draw')}`);
+      ui.setDrawLabel?.(canDraw ? `🃏 ${tr('common.draw')} · ${costTxt} (${left})` : `🃏 ${tr('common.draw')} · ${costTxt}`);
+    }
+    if (ui.el?.btnDraw) {
+      ui.el.btnDraw.title = full
+        ? tr('main.handFullUseOrSell', { cur: count, max: HAND_CAP })
+        : tr('hud.drawTitleCost', { cost: costTxt, left });
     }
     world.setHandCards(p.items, 'endTurn', (item) => {
       if (!pendingEndReq) return;
@@ -1651,31 +1657,47 @@ export async function startOnline(world, ui, opts = {}) {
       return;
     }
     if (item === 'demolish') {
-      const targets = mirror.cardTargetTiles(p, 'demolish').map(i => ({ i, owner: mirror.players[mirror.owner[i]] }));
-      if (!targets.length) { ui.toast(tr('common.noBuildingsToDemolish')); return; }
-      targets.sort((a, b) => mirror.houses[b.i] - mirror.houses[a.i]);
-      pickRow(tr('online.chooseTargetBuilding'), targets.map(({ i, owner }) => ({
-        label: `${escHtml(tiles[i].name)} (${escHtml(owner.name)}, ${mirror.houses[i] >= 5 ? tr('common.landmark') : tr('online.lv', { mirrorHouses: mirror.houses[i] })})`,
-        cb: () => send({ t: 'op', op: 'playCard', item: 'demolish', tileIdx: i }),
-      })), back);
+      const targetIds = mirror.cardTargetTiles(p, 'demolish');
+      if (!targetIds.length) { ui.toast(tr('common.noBuildingsToDemolish')); return; }
+      closeModal();
+      (async () => {
+        const tileIdx = await ui.pickTileOnMap(world, {
+          title: `💥 ${ITEMS.demolish.name}: ${tr('ui.pickers.clickHighlightedTileOnMap')}`,
+          sub: tr('ui.pickers.mapPickHint'),
+          tileIndices: targetIds,
+          color: 0xff5a5a,
+        });
+        if (tileIdx == null) return;
+        const ok = await ui.confirmDemolish(mirror, tileIdx);
+        if (ok) send({ t: 'op', op: 'playCard', item: 'demolish', tileIdx });
+      })();
       return;
     }
     if (item === 'swap') {
       const tradable = (pid) => mirror.playerProperties(pid).filter(i => mirror.houses[i] === 0 && !mirror.isMortgaged(i));
       const mine = tradable(mySeat);
       if (!mine.length) { ui.toast(tr('online.youHaveNoSwappableProperty')); return; }
-      const others = mirror.players.filter(q => q.id !== mySeat && !q.bankrupt && tradable(q.id).length);
-      if (!others.length) { ui.toast(tr('online.noRivalHasSwappableProperty')); return; }
-      pickRow(tr('online.step1PickRival'), others.map(q => ({
-        label: escHtml(q.name),
-        cb: () => pickRow(tr('online.step2PickRivalProperty'), tradable(q.id).map(j => ({
-          label: `${tiles[j].name} (${tr('online.value')} ${formatMoney(tiles[j].price)})`,
-          cb: () => pickRow(tr('online.step3PickYourProperty'), mine.map(i => ({
-            label: `${tiles[i].name} (${tr('online.value')} ${formatMoney(tiles[i].price)})`,
-            cb: () => send({ t: 'op', op: 'playCard', item: 'swap', myTile: i, targetTile: j }),
-          })), back),
-        })), back),
-      })), back);
+      const rivalTiles = mirror.players
+        .filter(q => q.id !== mySeat && !q.bankrupt)
+        .flatMap(q => tradable(q.id));
+      if (!rivalTiles.length) { ui.toast(tr('online.noRivalHasSwappableProperty')); return; }
+      closeModal();
+      (async () => {
+        const myTile = await ui.pickTileOnMap(world, {
+          title: `🔀 ${tr('ui.pickers.swapStep1Title')}`,
+          sub: tr('ui.pickers.mapPickHint'),
+          tileIndices: mine,
+          color: 0x4ade80,
+        });
+        if (myTile == null) return;
+        const theirTile = await ui.pickTileOnMap(world, {
+          title: `🔀 ${tr('ui.pickers.swapStep2Title', { tileName: tiles[myTile]?.name || '' })}`,
+          sub: tr('ui.pickers.mapPickHint'),
+          tileIndices: rivalTiles,
+          color: 0xfacc15,
+        });
+        if (theirTile != null) send({ t: 'op', op: 'playCard', item: 'swap', myTile, targetTile: theirTile });
+      })();
       return;
     }
     if (item === 'intel') {
@@ -1716,10 +1738,15 @@ export async function startOnline(world, ui, opts = {}) {
     if (item === 'warp') {
       const mine = mirror.playerProperties(mySeat);
       if (!mine.length) { ui.toast(tr('online.youOwnNoProperties')); return; }
-      pickRow(tr('online.chooseWarpDestination'), mine.map(i => ({
-        label: `${tiles[i].name} (${formatMoney(tiles[i].price)})`,
-        cb: () => send({ t: 'op', op: 'playCard', item: 'warp', tileIdx: i }),
-      })), back);
+      closeModal();
+      ui.pickTileOnMap(world, {
+        title: `🌀 ${ITEMS.warp.name}: ${tr('ui.pickers.clickHighlightedTileOnMap')}`,
+        sub: tr('ui.pickers.mapPickHint'),
+        tileIndices: mine,
+        color: 0x38bdf8,
+      }).then((tileIdx) => {
+        if (tileIdx != null) send({ t: 'op', op: 'playCard', item: 'warp', tileIdx });
+      });
       return;
     }
     send({ t: 'op', op: 'playCard', item });

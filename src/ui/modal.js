@@ -1,6 +1,8 @@
 // UI mixin: generic modal dialog used by panels and prompts.
 import { tr } from '../i18n/index.js';
 import { formatMoney } from '../data/tiles.js';
+import { PLAYER_COLORS_CSS } from '../three/world.js';
+import { escHtml, gameGroups, gameTiles } from './helpers.js';
 
 export class ModalMixin {
   // ---------- 弹窗基础（干净面板，无外挂金框以免挡操作） ----------
@@ -128,6 +130,65 @@ export class ModalMixin {
       <div class="btn-row">
         <button class="primary" data-choice="yes">${yesLabel}</button>
         <button data-choice="no">${noLabel}</button>
+      </div>`);
+    return this._modalButtons().then(c => c === 'yes');
+  }
+
+  /** Rich tile-inspection confirmation modal for Demolish card */
+  confirmDemolish(game, tileIdx) {
+    const tiles = gameTiles(game);
+    const groups = gameGroups(game);
+    const t = tiles[tileIdx] || {};
+    const grp = t.color ? groups[t.color] : null;
+    const ownerId = game.owner?.[tileIdx] ?? -1;
+    const owner = ownerId >= 0 ? game.players[ownerId] : null;
+    const ownerColor = ownerId >= 0 ? (PLAYER_COLORS_CSS[ownerId % PLAYER_COLORS_CSS.length] || '#ffd26a') : '#9ab';
+    const curLv = game.houses?.[tileIdx] || 0;
+    const nextLv = Math.max(0, curLv - 1);
+    const lvLabel = (lv) => (lv >= 5 ? `🏙️ ${tr('common.landmark')}` : `Lv${lv}`);
+    const curRent = typeof game.calcRent === 'function' ? game.calcRent(tileIdx) : (t.rents?.[curLv] || 0);
+    // Estimate post-demolish rent using the same multiplier ratio as curRent / baseRent
+    const baseCur = t.rents?.[curLv] || 0;
+    const baseNext = t.rents?.[nextLv] || 0;
+    const mult = baseCur > 0 ? curRent / baseCur : 1;
+    const nextRent = Math.round(baseNext * mult);
+
+    this._openModal(`
+      <h2>💥 ${tr('ui.pickers.confirmDemolishTitle')}</h2>
+      <div class="modal-body">
+        <div class="dm-card" style="--dm-accent:${grp?.css || '#ff5a5a'}">
+          <div class="dm-head">
+            <span class="dm-sector">${grp ? `${grp.icon} ${escHtml(grp.name)}` : ''}</span>
+            <div class="dm-name">${escHtml(t.name || `#${tileIdx}`)}</div>
+          </div>
+          <div class="dm-grid">
+            <div class="dm-row">
+              <span class="dm-k">${tr('ui.pickers.owner')}</span>
+              <span class="dm-v"><i class="dm-dot" style="background:${ownerColor}"></i>${escHtml(owner?.name || '???')}</span>
+            </div>
+            <div class="dm-row">
+              <span class="dm-k">${tr('ui.pickers.landPrice')}</span>
+              <span class="dm-v gold">${formatMoney(t.price || 0)}</span>
+            </div>
+            ${t.houseCost ? `<div class="dm-row">
+              <span class="dm-k">${tr('ui.pickers.buildCostPerLv')}</span>
+              <span class="dm-v">${formatMoney(t.houseCost)}</span>
+            </div>` : ''}
+            <div class="dm-row">
+              <span class="dm-k">${tr('ui.pickers.buildingLevel')}</span>
+              <span class="dm-v"><b>${lvLabel(curLv)}</b> → <b class="dm-drop">${lvLabel(nextLv)}</b></span>
+            </div>
+            <div class="dm-row">
+              <span class="dm-k">${tr('ui.pickers.rentImpact')}</span>
+              <span class="dm-v"><b>${formatMoney(curRent)}</b> → <b class="dm-drop">${formatMoney(nextRent)}</b></span>
+            </div>
+          </div>
+          <div class="dm-note">${tr('ui.pickers.consumesDemolishCard')}</div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="danger" data-choice="yes">💥 ${tr('ui.pickers.confirmDemolishBtn')}</button>
+        <button data-choice="no">${tr('common.cancel')}</button>
       </div>`);
     return this._modalButtons().then(c => c === 'yes');
   }

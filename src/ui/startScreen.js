@@ -71,8 +71,13 @@ export class StartScreenMixin {
       if (saveInfo && continueWrap) {
         renderSaveInfo();
         $('#btn-continue').onclick = () => finish({ continue: true });
-        $('#btn-delete-save').onclick = () => {
-          if (!window.confirm(tr('ui.startScreen.deleteTheSavedGameThis'))) return;
+        $('#btn-delete-save').onclick = async () => {
+          const ok = await this.confirmAction(
+            tr('ui.startScreen.deleteTheSavedGameThis'),
+            tr('ui.modal.confirm'),
+            tr('common.cancel'),
+          );
+          if (!ok) return;
           localStorage.removeItem('df_save_v1');
           saveInfo = null;
           continueWrap.classList.add('hidden');

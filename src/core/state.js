@@ -82,6 +82,8 @@ export class GameState {
       skipTurns: 0,
       stocks: this._emptyStocks(),
       shorts: this._emptyStocks(),
+      stockAvgCost: this._emptyStocks(),
+      shortAvgPrice: this._emptyStocks(),
       homeZone: null,
       items: {
         remote: 1, boost: 0, rentFree: 0, permit: 2, charter: 1,
@@ -512,6 +514,10 @@ export class GameState {
       else for (const k of g.stockGroups) if (p.stocks[k] == null) p.stocks[k] = 0;
       if (!p.shorts) p.shorts = g._emptyStocks();
       else for (const k of g.stockGroups) if (p.shorts[k] == null) p.shorts[k] = 0;
+      if (!p.stockAvgCost) p.stockAvgCost = g._emptyStocks();
+      else for (const k of g.stockGroups) if (p.stockAvgCost[k] == null) p.stockAvgCost[k] = 0;
+      if (!p.shortAvgPrice) p.shortAvgPrice = g._emptyStocks();
+      else for (const k of g.stockGroups) if (p.shortAvgPrice[k] == null) p.shortAvgPrice[k] = 0;
       if (!p.items) p.items = {};
       if (p.items.intel == null) p.items.intel = 0;
       if (p.items.permit == null) p.items.permit = 0;

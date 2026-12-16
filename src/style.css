@@ -384,8 +384,8 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   z-index: 10;
   display: flex;
   flex-direction: column;
-  width: 300px;
-  max-width: 340px;
+  width: 340px;
+  max-width: 380px;
   overflow-y: auto;
   overflow-x: hidden;
   pointer-events: auto;
@@ -415,26 +415,65 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   margin: 0;
 }
 #right-panel .log-panel .log-panel-title {
-  padding: 8px 12px;
+  padding: 10px 14px;
   margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffe29a;
+  border-bottom: 1px solid rgba(240, 199, 94, 0.2);
 }
 #right-panel #log.log-history {
-  min-height: 60px;
-  max-height: 25vh;
-  padding: 4px 12px 8px;
+  min-height: 180px;
+  max-height: 44vh;
+  padding: 8px 12px 10px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+#right-panel #log.log-history > div {
+  margin-bottom: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.035);
+  border-left: 3px solid rgba(160, 185, 220, 0.25);
+  word-break: break-word;
+}
+#right-panel #log.log-history > div.good {
+  background: rgba(34, 197, 94, 0.09);
+  border-left-color: #4ade80;
+}
+#right-panel #log.log-history > div.bad {
+  background: rgba(239, 68, 68, 0.1);
+  border-left-color: #f87171;
+}
+#right-panel #log.log-history > div.card {
+  background: rgba(56, 189, 248, 0.09);
+  border-left-color: #38bdf8;
+}
+#right-panel #log.log-history > div.turn {
+  background: rgba(240, 199, 94, 0.12);
+  border-left-color: #f0c75e;
+  text-align: center;
+  font-size: 13px;
+  padding: 5px 8px;
 }
 #right-panel #chat-wrap {
   position: static;
   flex: 0 0 auto;
-  border-top: 1px solid rgba(240, 199, 94, 0.22);
+  border-top: 1px solid rgba(240, 199, 94, 0.26);
   border-left: 1px solid rgba(240, 199, 94, 0.18);
   border-radius: 0 0 0 12px;
   margin: 0;
-  background: rgba(10, 18, 32, 0.88);
+  background: rgba(10, 18, 32, 0.9);
   backdrop-filter: blur(8px);
   width: 100%;
 }
-#right-panel #chat-log { height: 100px; }
+#right-panel #chat-log {
+  height: 180px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+#right-panel #chat-log > div { margin-bottom: 5px; }
 @media (max-width: 720px) {
   #right-panel { width: 260px; max-width: 280px; }
 }
@@ -1303,7 +1342,14 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   100% { opacity: 0; }
 }
 .cast-title {
-  margin-top: 18px;
+  position: relative;
+  z-index: 20;
+  margin-top: 34px;
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: rgba(10, 18, 34, 0.9);
+  border: 1px solid rgba(240, 199, 94, 0.48);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
   font-size: 18px;
   font-weight: 800;
   color: #f0c75e;
@@ -1311,6 +1357,7 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   letter-spacing: 0.06em;
   opacity: 0;
   text-align: center;
+  transform: translateZ(90px);
 }
 .cast-title .cast-who {
   font-weight: 800;
@@ -1320,10 +1367,10 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   animation: cast-title 2.4s ease-out forwards;
 }
 @keyframes cast-title {
-  0% { opacity: 0; transform: translateY(12px); }
-  10% { opacity: 1; transform: translateY(0); }
-  78% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-16px); }
+  0% { opacity: 0; transform: translate3d(0, 12px, 90px); }
+  10% { opacity: 1; transform: translate3d(0, 0, 90px); }
+  78% { opacity: 1; transform: translate3d(0, 0, 90px); }
+  100% { opacity: 0; transform: translate3d(0, -16px, 90px); }
 }
 .cast-sparkles {
   position: absolute;
@@ -1377,7 +1424,7 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   top: 56px;
   bottom: 180px;
   left: min(260px, 32vw);
-  right: 308px;
+  right: 348px;
   z-index: 15;
   pointer-events: none;
   overflow: hidden;
@@ -3698,115 +3745,79 @@ html[lang="en"] #stock-market.readonly .stock-market-head h2::after {
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse 55% 50% at 50% 58%, rgba(40, 180, 255, 0.12), transparent 70%),
-    rgba(4, 10, 20, 0.45);
-  animation: holo-fade-in 0.35s ease-out;
+  background: rgba(4, 10, 20, 0.42);
+  contain: layout style paint;
+  animation: holo-fade-in 0.2s ease-out;
+}
+#holo-hud.auto {
+  background: transparent;
+  align-items: flex-start;
+  padding-top: 72px;
 }
 #holo-hud.hidden { display: none; }
-#holo-hud.interactive { pointer-events: auto; }
-#holo-hud .holo-beam {
-  position: absolute;
-  left: 50%;
-  bottom: 12%;
-  width: 2px;
-  height: 38%;
-  transform: translateX(-50%);
-  background: linear-gradient(to top, rgba(80, 220, 255, 0.75), rgba(80, 220, 255, 0.05));
-  box-shadow: 0 0 18px 4px rgba(60, 200, 255, 0.45);
-  opacity: 0.85;
-  animation: holo-beam-pulse 1.8s ease-in-out infinite;
+#holo-hud.interactive:not(.auto) { pointer-events: auto; }
+#holo-hud .holo-beam,
+#holo-hud .holo-projector,
+#holo-hud .holo-scanlines {
+  display: none;
 }
 #holo-hud .holo-stage {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  transform-style: preserve-3d;
-  animation: holo-float 3.2s ease-in-out infinite;
-}
-#holo-hud .holo-projector {
-  width: 120px;
-  height: 120px;
-  object-fit: contain;
-  margin-bottom: -18px;
-  filter: drop-shadow(0 0 16px rgba(60, 200, 255, 0.7));
-  opacity: 0.95;
-  z-index: 1;
 }
 #holo-hud .holo-card-wrap {
   position: relative;
-  width: min(360px, 86vw);
-  aspect-ratio: 3 / 4;
-  transform: perspective(900px) rotateX(6deg);
-  filter: drop-shadow(0 0 28px rgba(40, 190, 255, 0.45));
+  width: min(380px, 88vw);
   z-index: 2;
 }
+#holo-hud.auto .holo-card-wrap {
+  width: min(440px, 90vw);
+}
 #holo-hud .holo-card-frame {
-  position: absolute;
-  inset: 0;
-  background-size: 100% 100%;
-  background-repeat: no-repeat;
-  background-position: center;
-  pointer-events: none;
-  opacity: 0.98;
-  z-index: 3;
-  /* 默认旧贴图；JS 会换成绿幕抠像后的艺术框 */
-  mix-blend-mode: normal;
-}
-#holo-hud .holo-card-frame.keyed-frame {
-  mix-blend-mode: normal;
-  filter: drop-shadow(0 0 12px rgba(240, 199, 94, 0.25));
-}
-#holo-hud.chance .holo-card-frame:not(.keyed-frame) {
-  background-image: url('/textures/hud/holo_card_chance.png');
-  mix-blend-mode: screen;
-}
-#holo-hud.chest .holo-card-frame:not(.keyed-frame) {
-  background-image: url('/textures/hud/holo_card_chest.png');
-  mix-blend-mode: screen;
-}
-#holo-hud.notice .holo-card-frame:not(.keyed-frame) {
-  background-image: url('/textures/hud/holo_panel.png');
-  background-size: cover;
-  mix-blend-mode: screen;
+  display: none;
 }
 #holo-hud .holo-card-body {
-  position: absolute;
-  inset: 8% 7% 9%;
+  position: relative;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
   justify-items: center;
-  padding: 16px 18px;
+  padding: 18px 22px;
   text-align: center;
   color: #e8f6ff;
-  background:
-    linear-gradient(180deg, rgba(8, 30, 50, 0.78), rgba(6, 18, 36, 0.92));
-  border-radius: 12px;
-  backdrop-filter: blur(5px);
+  background: linear-gradient(180deg, rgba(16, 28, 48, 0.96), rgba(9, 16, 30, 0.97));
+  border: 1.5px solid rgba(100, 200, 255, 0.48);
+  border-radius: 16px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62);
   overflow: hidden;
   z-index: 2;
 }
-#holo-hud .holo-card-icon {
-  font-size: 46px;
-  line-height: 1;
-  margin: 4px 0 2px;
-  filter: drop-shadow(0 0 12px rgba(100, 220, 255, 0.8));
-  animation: holo-icon-flicker 2.4s steps(2, end) infinite;
+#holo-hud.chance .holo-card-body {
+  border-color: rgba(240, 199, 94, 0.58);
 }
+#holo-hud.auto .holo-card-body {
+  padding: 14px 18px;
+  gap: 5px;
+}
+#holo-hud .holo-card-icon {
+  font-size: 38px;
+  line-height: 1;
+  margin: 2px 0;
+}
+#holo-hud.auto .holo-card-icon { font-size: 28px; }
 #holo-hud.chance .holo-card-icon { color: #ffb060; }
 #holo-hud.chest .holo-card-icon { color: #7ec8ff; }
 #holo-hud .holo-card-title {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   color: #9ae8ff;
-  text-shadow: 0 0 12px rgba(80, 200, 255, 0.9), 0 0 2px #000;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
-#holo-hud.chance .holo-card-title { color: #ffc878; text-shadow: 0 0 12px rgba(255, 160, 60, 0.85); }
+#holo-hud.chance .holo-card-title { color: #ffc878; }
 #holo-hud .holo-card-text {
   width: 100%;
   max-height: 100%;
@@ -4529,6 +4540,280 @@ select:focus-visible {
   pointer-events: none;
 }
 .hand-card.no-img .hand-card-label { display: none; }
+
+/* Banner chọn trực tiếp ô đất trên bàn 3D (không che bàn cờ) */
+.map-pick-banner {
+  position: fixed;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 44;
+  max-width: min(620px, calc(100vw - 24px));
+  pointer-events: auto;
+}
+.map-pick-banner.hidden { display: none !important; }
+.mpb-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(16, 26, 46, 0.95), rgba(10, 16, 30, 0.94));
+  border: 1.5px solid rgba(255, 210, 106, 0.65);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58), 0 0 22px rgba(255, 210, 106, 0.22);
+  backdrop-filter: blur(10px);
+}
+.mpb-text { min-width: 0; }
+.mpb-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffe29a;
+  line-height: 1.3;
+}
+.mpb-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #b7c8e0;
+}
+.mpb-cancel {
+  flex-shrink: 0;
+  padding: 7px 14px !important;
+  border-radius: 10px !important;
+  background: rgba(230, 75, 75, 0.24) !important;
+  border: 1px solid rgba(255, 130, 130, 0.5) !important;
+  color: #ffd6d2 !important;
+  font-size: 12.5px !important;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mpb-cancel:hover { background: rgba(230, 75, 75, 0.4) !important; }
+
+/* Hộp thoại xác nhận phá dỡ chi tiết ô đất */
+.dm-card {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: 3px solid var(--dm-accent, #ff5a5a);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.dm-head { margin-bottom: 10px; }
+.dm-sector { font-size: 11.5px; color: #9fb4d1; font-weight: 600; }
+.dm-name { font-size: 17px; font-weight: 800; color: #ffe29a; margin-top: 2px; }
+.dm-grid { display: flex; flex-direction: column; gap: 6px; }
+.dm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  padding: 4px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+}
+.dm-row:last-child { border-bottom: none; }
+.dm-k { color: #9fb4d1; }
+.dm-v { color: #eef5ff; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.dm-v.gold { color: #ffe08a; font-weight: 800; }
+.dm-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.dm-drop { color: #ff8a80; }
+.dm-note { margin-top: 10px; font-size: 12px; color: #b7c8e0; text-align: center; }
+
+/* Nhãn trạng thái buff/debuff đang hiệu lực trên thẻ người chơi */
+.pstatus-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.pstatus-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.pstatus-pill.is-shield {
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #bae6fd;
+}
+.pstatus-pill.is-buff {
+  background: rgba(34, 197, 94, 0.2);
+  border: 1px solid rgba(74, 222, 128, 0.5);
+  color: #bbf7d0;
+}
+.pstatus-pill.is-warn {
+  background: rgba(192, 132, 252, 0.22);
+  border: 1px solid rgba(192, 132, 252, 0.5);
+  color: #e9d5ff;
+}
+.pstatus-pill.is-debuff {
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.52);
+  color: #fecaca;
+}
+
+/* Thanh tổng quan danh mục & P&L chuyên nghiệp cho Bảng Chứng Khoán */
+.stock-portfolio-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 18px;
+  background: linear-gradient(90deg, rgba(16, 26, 46, 0.96), rgba(10, 18, 34, 0.96));
+  border-bottom: 1px solid rgba(240, 199, 94, 0.24);
+}
+.spb-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+.spb-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.spb-k {
+  font-size: 11px;
+  color: #8fa6c4;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.spb-v {
+  font-size: 14px;
+  font-weight: 800;
+  color: #edf4ff;
+}
+.spb-v.gold { color: #ffe08a; }
+.spb-v.up { color: #4ade80; }
+.spb-v.down { color: #f87171; }
+.spb-v small { font-weight: 700; font-size: 11.5px; }
+.spb-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.spb-filter {
+  padding: 5px 11px !important;
+  border-radius: 999px !important;
+  font-size: 12px !important;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #c5d6ec !important;
+  cursor: pointer;
+}
+.spb-filter.active {
+  background: rgba(240, 199, 94, 0.22) !important;
+  border-color: #f0c75e !important;
+  color: #ffe8a8 !important;
+}
+.stock-empty-filter {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 36px 16px;
+  color: #9ab0cc;
+  font-size: 14px;
+}
+
+/* Dải vị thế + giá mua TB + lãi/lỗ trên từng mã cổ phiếu */
+.stock-pos-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #dce7f7;
+}
+.stock-pos-strip.up {
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(74, 222, 128, 0.38);
+}
+.stock-pos-strip.down {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(248, 113, 113, 0.38);
+}
+.sps-badge {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.sps-badge.long { background: rgba(59, 130, 246, 0.3); color: #bfdbfe; }
+.sps-badge.short { background: rgba(249, 115, 22, 0.3); color: #fed7aa; }
+.sps-arrow { color: #8fa6c4; }
+.sps-pnl { margin-left: auto; font-weight: 800; }
+.sps-pnl.up { color: #4ade80; }
+.sps-pnl.down { color: #f87171; }
+
+/* Hộp thoại xác nhận bán khống tùy biến bên trong Bảng Chứng Khoán */
+.stock-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 9, 18, 0.72);
+  backdrop-filter: blur(6px);
+}
+.stock-confirm-box {
+  width: min(420px, 94vw);
+  border-radius: 16px;
+  padding: 18px 20px 16px;
+  background: linear-gradient(180deg, rgba(22, 32, 54, 0.98), rgba(12, 18, 34, 0.98));
+  border: 1.5px solid rgba(251, 146, 60, 0.55);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.7), 0 0 24px rgba(251, 146, 60, 0.16);
+  color: #eef5ff;
+}
+.scb-head {
+  font-size: 16px;
+  font-weight: 800;
+  color: #fdba74;
+  margin-bottom: 12px;
+  text-align: center;
+}
+.scb-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.scb-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  padding: 4px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.09);
+  color: #a9bed8;
+}
+.scb-row b { color: #f3f7ff; }
+.scb-row b.gold { color: #ffe08a; }
+.scb-row b.danger { color: #f87171; }
+.scb-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #b7c8e0;
+}
+.scb-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.scb-actions button { width: 100%; padding: 9px 12px; font-weight: 700; }
 
 /* Mobile/tablet non-overlapping HUD sidebars so the 3D board stays visible and playable */
 @media (max-width: 768px) {

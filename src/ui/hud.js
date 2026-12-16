@@ -172,6 +172,32 @@ export class HudMixin {
         ? `${(gameGroups(game)[p.company.industry]?.name) || tr('common.company')} Lv${p.company.level}`
         : tr('common.company');
       div.style.setProperty('--player-color', PLAYER_COLORS_CSS[p.id]);
+      const statusPills = [];
+      if (!p.bankrupt) {
+        if ((p.items?.rentFree || 0) > 0) {
+          statusPills.push(`<span class="pstatus-pill is-shield" title="${escHtml(tr('ui.hud.status.rentFreeTip'))}">🛡️ ${tr('ui.hud.status.rentFree')}${p.items.rentFree > 1 ? `×${p.items.rentFree}` : ''}</span>`);
+        }
+        if (p.hedgeRent) {
+          statusPills.push(`<span class="pstatus-pill is-buff" title="${escHtml(tr('ui.hud.status.hedgeTip'))}">☂️ ${tr('ui.hud.status.hedge')}</span>`);
+        }
+        if (p.rushBuild) {
+          statusPills.push(`<span class="pstatus-pill is-buff" title="${escHtml(tr('ui.hud.status.rushTip'))}">⚡ ${tr('ui.hud.status.rush')}</span>`);
+        }
+        if (p.doubleGo) {
+          statusPills.push(`<span class="pstatus-pill is-buff" title="${escHtml(tr('ui.hud.status.doubleGoTip'))}">🏦 ${tr('ui.hud.status.doubleGo')}</span>`);
+        }
+        if (p.reverseWalk) {
+          statusPills.push(`<span class="pstatus-pill is-warn" title="${escHtml(tr('ui.hud.status.reverseTip'))}">🔄 ${tr('ui.hud.status.reverse')}</span>`);
+        }
+        if ((p.noBuildTurns || 0) > 0) {
+          statusPills.push(`<span class="pstatus-pill is-debuff" title="${escHtml(tr('ui.hud.status.freezeTip', { n: p.noBuildTurns }))}">🛑 ${tr('ui.hud.status.freeze')}${p.noBuildTurns > 1 ? `×${p.noBuildTurns}` : ''}</span>`);
+        }
+        if ((p.skipTurns || 0) > 0) {
+          statusPills.push(`<span class="pstatus-pill is-debuff" title="${escHtml(tr('ui.hud.status.skipTip', { n: p.skipTurns }))}">😴 ${tr('ui.hud.status.skip')}${p.skipTurns > 1 ? `×${p.skipTurns}` : ''}</span>`);
+        }
+      }
+      const statusRowHtml = statusPills.length ? `<div class="pstatus-row">${statusPills.join('')}</div>` : '';
+
       div.innerHTML = `
         <div class="rank-main">
           <div class="pname">
@@ -196,8 +222,8 @@ export class HudMixin {
             <span class="pmeta-sep">·</span>
             <span class="pmeta-item" title="${tr('hand.aria')}">🃏 ${itemCount}</span>
             ${p.jailCards ? `<span class="pmeta-sep">·</span><span class="pmeta-item" title="${escHtml(tr('ui.hud.bail'))}">🔑${p.jailCards}</span>` : ''}
-            ${(p.skipTurns || 0) > 0 ? '<span class="pmeta-sep">·</span><span class="pmeta-item">😴</span>' : ''}
           </div>
+          ${statusRowHtml}
           <div class="phand">${handHtml}</div>
           <div class="pprops" aria-label="${tr('ui.hud.propertiesOwned')}"><span class="pprops-title" style="color:${PLAYER_COLORS_CSS[p.id]}">🚩 ${tr('ui.hud.propertiesOwned')}</span>${propsHtml}</div>
         </div>`;

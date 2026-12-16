@@ -2,7 +2,7 @@
 import { World, PLAYER_COLORS, PLAYER_COLORS_CSS, ownerInfo, preloadTextures, preloadCardTextures } from './three/world.js';
 import { UI } from './ui/ui.js';
 import { handUI } from './ui/handUI.js';
-import { GameState, TILES, HAND_CAP, formatMoney, ttc } from './core/state.js';
+import { GameState, TILES, HAND_CAP, PAID_DRAW_COST, formatMoney, ttc } from './core/state.js';
 import { cryptoShuffle } from './core/rng.js';
 import { setActiveCurrency } from './data/currency.js';
 import { Engine } from './core/engine.js';
@@ -400,10 +400,16 @@ class BrowserAdapter {
       this.ui.setButtons({
         end: true, build: true, bank: true, trade: true, company: true, stock: true, draw: can, market: true,
       });
+      const costTxt = formatMoney(PAID_DRAW_COST);
       if (full) {
         this.ui.setDrawLabel(`🃏 ${tr('main.drawHandFull', { cur: count, max: HAND_CAP })}`);
       } else {
-        this.ui.setDrawLabel(can ? `🃏 ${tr('common.draw')}(${left})` : `🃏 ${tr('common.draw')}`);
+        this.ui.setDrawLabel(can ? `🃏 ${tr('common.draw')} · ${costTxt} (${left})` : `🃏 ${tr('common.draw')} · ${costTxt}`);
+      }
+      if (this.ui.el.btnDraw) {
+        this.ui.el.btnDraw.title = full
+          ? tr('main.handFullUseOrSell', { cur: count, max: HAND_CAP })
+          : tr('hud.drawTitleCost', { cost: costTxt, left });
       }
     };
     const refreshHand = () => {

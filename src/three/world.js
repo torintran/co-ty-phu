@@ -343,10 +343,138 @@ export class World {
       ptr.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
       ray.setFromCamera(ptr, this.camera);
       const hits = ray.intersectObjects(this.tileMeshes, false);
-      if (hits.length) cb(hits[0].object.userData.tileIndex, e.clientX, e.clientY);
+      if (hits.length) {
+        const tileIdx = hits[0].object.userData.tileIndex;
+        if (this._tilePickInterceptor) {
+          if (this._tilePickInterceptor.validSet.has(tileIdx)) {
+            this._tilePickInterceptor.onPick(tileIdx);
+          }
+          return;
+        }
+        cb(tileIdx, e.clientX, e.clientY);
+      }
     };
     el.addEventListener('pointerdown', this._pickDown);
     el.addEventListener('pointerup', this._pickUp);
+  }
+
+  /** Highlight eligible tiles on the 3D board with pulsing glowing pads & floating beacons */
+  setPickHighlights(tileIndices = [], colorHex = 0xffd26a) {
+    this.clearPickHighlights();
+    if (!tileIndices?.length) return;
+    const group = new THREE.Group();
+    const padGeo = new THREE.PlaneGeometry(1.88, 1.88);
+    padGeo.rotateX(-Math.PI / 2);
+    const padMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ringGeo = new THREE.RingGeometry(0.84, 1.04, 4);
+    ringGeo.rotateX(-Math.PI / 2);
+    ringGeo.rotateY(Math.PI / 4);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const coneGeo = new THREE.ConeGeometry(0.32, 0.56, 4);
+    coneGeo.rotateX(Math.PI); // point downwards toward the tile
+    const coneMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.95,
+    });
+
+    const beacons = [];
+    for (const idx of tileIndices) {
+      const pos = tilePosition(idx);
+      const pad = new THREE.Mesh(padGeo, padMat);
+      pad.position.set(pos.x, TILE_H + 0.04, pos.z);
+      group.add(pad);
+
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.set(pos.x, TILE_H + 0.06, pos.z);
+      group.add(ring);
+
+      const cone = new THREE.Mesh(coneGeo, coneMat);
+      cone.position.set(pos.x, TILE_H + 1.85, pos.z);
+      cone.userData.baseY = TILE_H + 1.85;
+      group.add(cone);
+      beacons.push(cone);
+    }
+
+    this.scene.add(group);
+    this._pickHighlight = {
+      group,
+      beacons,
+      padMat,
+      ringMat,
+      geometries: [padGeo, ringGeo, coneGeo],
+      materials: [padMat, ringMat, coneMat],
+    };
+  }
+
+  clearPickHighlights() {
+    if (!this._pickHighlight) return;
+    const h = this._pickHighlight;
+    this.scene.remove(h.group);
+    for (const g of h.geometries) g.dispose();
+    for (const m of h.materials) m.dispose();
+    this._pickHighlight = null;
+  }
+
+  _updatePickHighlights(now) {
+    const h = this._pickHighlight;
+    if (!h) return;
+    const t = now * 0.005;
+    const pulse = 0.5 + 0.5 * Math.sin(t);
+    h.padMat.opacity = 0.22 + pulse * 0.26;
+    h.ringMat.opacity = 0.68 + pulse * 0.32;
+    const bob = Math.sin(t * 1.15) * 0.24;
+    for (const c of h.beacons) {
+      c.position.y = c.userData.baseY + bob;
+      c.rotation.y = t * 0.45;
+    }
+  }
+
+  startTilePick(tileIndices, { color = 0xffd26a, onPick } = {}) {
+    this.stopTilePick();
+    const validSet = new Set(tileIndices);
+    this._tilePickInterceptor = { validSet, onPick };
+    this.setPickHighlights(tileIndices, color);
+    // Pause auto-follow while picking so player can freely orbit/zoom the whole board
+    this._manualUntil = performance.now() + 60_000;
+
+    const el = this.renderer.domElement;
+    const ray = new THREE.Raycaster();
+    const ptr = new THREE.Vector2();
+    this._pickHoverMove = (e) => {
+      if (!this._tilePickInterceptor) return;
+      ptr.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+      ray.setFromCamera(ptr, this.camera);
+      const hits = ray.intersectObjects(this.tileMeshes, false);
+      const hit = hits.length && validSet.has(hits[0].object.userData.tileIndex);
+      el.style.cursor = hit ? 'pointer' : '';
+    };
+    el.addEventListener('pointermove', this._pickHoverMove);
+  }
+
+  stopTilePick() {
+    this._tilePickInterceptor = null;
+    this.clearPickHighlights();
+    const el = this.renderer?.domElement;
+    if (el) {
+      if (this._pickHoverMove) {
+        el.removeEventListener('pointermove', this._pickHoverMove);
+        this._pickHoverMove = null;
+      }
+      el.style.cursor = '';
+    }
   }
 
   /** Smooth dark tabletop texture with soft center radial glow & vignette (replaces debug grid). */
@@ -453,6 +581,7 @@ export class World {
 
       // free / 默认：OrbitControls（look 模式已禁用）
       if (!this._lookMode) this.controls.update();
+      this._updatePickHighlights(now);
       this._tickWorldDanmaku(now);
       this.renderer.render(this.scene, this.camera);
       this.labelRenderer?.render(this.scene, this.camera);

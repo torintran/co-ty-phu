@@ -128,6 +128,11 @@ export class ChatLogMixin {
    */
   _spawnChatBarrage({ from, color, text, sys = false }) {
     const layer = this.el.chatDanmaku || document.getElementById('chat-danmaku-layer');
+    if (!layer || layer.classList.contains('hidden')) return;
+    const ts = performance.now();
+    if (this._lastChatBarrageAt && ts - this._lastChatBarrageAt < 1500) return;
+    if (layer.children.length >= 2) return;
+    this._lastChatBarrageAt = ts;
     if (!layer || layer.classList.contains('hidden')) {
       // 未进局时也允许弹（去掉 hidden 仅当层存在且游戏中）
       if (!layer) return;

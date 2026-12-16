@@ -1,6 +1,6 @@
 // Fullscreen Stock Market: 100% custom zero-dependency HTML5 Canvas 2D Candlestick Chart + News Ticker
 import {
-  INDUSTRIES, INDUSTRY_STATES, STOCK_INDUSTRIES,
+  INDUSTRIES, INDUSTRY_STATES, STOCK_INDUSTRIES, DIVIDEND_PER_SHARE,
   MAX_SHARES_PER_IND, MAX_MARKET_SHARES, MAX_SHORT_PER_IND, formatMoney,
 } from '../data/tiles.js';
 import { tr } from '../i18n/index.js';
@@ -15,6 +15,8 @@ const CHART_FONT = "'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif";
  */
 function createCustomCandleChart(container, initialData = [], opts = {}) {
   const accentColor = opts.accentColor || '#6eb0ff';
+  const avgEntry = Number(opts.avgEntry) > 0 ? Number(opts.avgEntry) : 0;
+  const entrySide = opts.entrySide || null;
   container.innerHTML = '';
   container.style.position = 'relative';
 
@@ -81,6 +83,10 @@ function createCustomCandleChart(container, initialData = [], opts = {}) {
     for (const c of candles) {
       if (c.low < minP) minP = c.low;
       if (c.high > maxP) maxP = c.high;
+    }
+    if (avgEntry > 0) {
+      if (avgEntry < minP) minP = avgEntry;
+      if (avgEntry > maxP) maxP = avgEntry;
     }
     if (!Number.isFinite(minP) || !Number.isFinite(maxP)) {
       ctx.restore();
@@ -177,6 +183,39 @@ function createCustomCandleChart(container, initialData = [], opts = {}) {
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
+
+    // Average entry cost-basis dashed line when holding Long or Short position
+    if (avgEntry > 0) {
+      const entryY = yOf(avgEntry);
+      const entryCol = entrySide === 'short' ? '#fb923c' : '#f0c75e';
+      ctx.strokeStyle = entryCol;
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, entryY);
+      ctx.lineTo(pad.left + plotW, entryY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+
+      const tagTxt = `${entrySide === 'short' ? 'SHORT' : 'AVG'} ${formatMoney(Math.round(avgEntry))}`;
+      ctx.font = `700 8.5px ${CHART_FONT}`;
+      const tw = ctx.measureText(tagTxt).width;
+      const tagH = 14;
+      const tagY = Math.max(pad.top + 1, Math.min(pad.top + plotH - tagH - 1, entryY - tagH / 2));
+      ctx.fillStyle = 'rgba(11, 18, 34, 0.92)';
+      ctx.strokeStyle = entryCol;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(pad.left + 3, tagY, tw + 8, tagH, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = entryCol;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tagTxt, pad.left + 7, tagY + tagH / 2 + 0.5);
+    }
 
     // Highlighted right-axis price pill
     ctx.fillStyle = lastCol;
@@ -383,13 +422,63 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
     }
   };
 
+  let filterMode = 'all'; // 'all' | 'held' | 'tradeable'
+  let portfolioBar = root.querySelector('.stock-portfolio-bar');
+  if (!portfolioBar) {
+    portfolioBar = document.createElement('div');
+    portfolioBar.className = 'stock-portfolio-bar';
+    const head = root.querySelector('.stock-market-head');
+    if (head) head.insertAdjacentElement('afterend', portfolioBar);
+    else root.prepend(portfolioBar);
+  }
+
+  const renderPortfolioBar = () => {
+    const sum = player && typeof game.stockPortfolioSummary === 'function'
+      ? game.stockPortfolioSummary(player)
+      : { costBasis: 0, marketValue: 0, pnl: 0, pnlPct: 0, dividend: 0, positions: 0 };
+    const pnlCls = sum.pnl > 0 ? 'up' : sum.pnl < 0 ? 'down' : 'flat';
+    const pnlSign = sum.pnl > 0 ? '+' : '';
+    const divCls = sum.dividend > 0 ? 'up' : sum.dividend < 0 ? 'down' : 'flat';
+    const divSign = sum.dividend > 0 ? '+' : '';
+    const tradeableCount = player ? stockKeys.filter(k => game.canTradeStock?.(player, k)).length : 0;
+
+    portfolioBar.innerHTML = `
+      <div class="spb-kpis">
+        <div class="spb-kpi">
+          <span class="spb-k">${tr('ui.stockMarket.costBasis')}</span>
+          <b class="spb-v">${formatMoney(sum.costBasis)}</b>
+        </div>
+        <div class="spb-kpi">
+          <span class="spb-k">${tr('ui.stockMarket.marketValue')}</span>
+          <b class="spb-v gold">${formatMoney(sum.marketValue)}</b>
+        </div>
+        <div class="spb-kpi">
+          <span class="spb-k">${tr('ui.stockMarket.unrealizedPnl')}</span>
+          <b class="spb-v ${pnlCls}">${pnlSign}${formatMoney(sum.pnl)} <small>(${pnlSign}${sum.pnlPct.toFixed(1)}%)</small></b>
+        </div>
+        <div class="spb-kpi">
+          <span class="spb-k">${tr('ui.stockMarket.estDividend')}</span>
+          <b class="spb-v ${divCls}">${divSign}${formatMoney(sum.dividend)}</b>
+        </div>
+      </div>
+      <div class="spb-filters">
+        <button type="button" class="spb-filter${filterMode === 'all' ? ' active' : ''}" data-sf="all">${tr('ui.stockMarket.filterAll')} (${stockKeys.length})</button>
+        <button type="button" class="spb-filter${filterMode === 'held' ? ' active' : ''}" data-sf="held">${tr('ui.stockMarket.filterHeld')} (${sum.positions})</button>
+        ${player ? `<button type="button" class="spb-filter${filterMode === 'tradeable' ? ' active' : ''}" data-sf="tradeable">${tr('ui.stockMarket.filterTradeable')} (${tradeableCount})</button>` : ''}
+      </div>`;
+    portfolioBar.querySelectorAll('[data-sf]').forEach((b) => {
+      b.onclick = () => {
+        filterMode = b.dataset.sf;
+        renderGrid();
+      };
+    });
+  };
+
   let banner = root.querySelector('.stock-closed-banner');
   if (!banner) {
     banner = document.createElement('div');
     banner.className = 'stock-closed-banner hidden';
-    const head = root.querySelector('.stock-market-head');
-    if (head) head.insertAdjacentElement('afterend', banner);
-    else root.prepend(banner);
+    portfolioBar.insertAdjacentElement('afterend', banner);
   }
   const refreshBanner = () => {
     if (!isOpen()) {
@@ -491,11 +580,11 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
       .map(([, v]) => v);
   };
 
-  const mountChart = (el, data, accentColor) => {
+  const mountChart = (el, data, accentColor, chartOpts = {}) => {
     if (!el || closed) return null;
     const bars = sanitizeBars(data);
     if (!el.style.minHeight) el.style.minHeight = '140px';
-    const chart = createCustomCandleChart(el, bars, { accentColor });
+    const chart = createCustomCandleChart(el, bars, { accentColor, ...chartOpts });
     charts.push({ chart, key: el.dataset.key });
     return chart;
   };
@@ -528,8 +617,27 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
     charts.length = 0;
     grid.innerHTML = '';
     refreshCash();
+    renderPortfolioBar();
 
-    for (const key of stockKeys) {
+    const visibleKeys = stockKeys.filter((key) => {
+      if (!groups[key]) return false;
+      if (filterMode === 'held') {
+        const h = player ? (game.ensureStocks?.(player)?.[key] || player.stocks?.[key] || 0) : 0;
+        const s = player ? (game.ensureShorts?.(player)?.[key] || player.shorts?.[key] || 0) : 0;
+        return h > 0 || s > 0;
+      }
+      if (filterMode === 'tradeable') {
+        return player ? !!game.canTradeStock?.(player, key) : false;
+      }
+      return true;
+    });
+
+    if (!visibleKeys.length) {
+      grid.innerHTML = `<div class="stock-empty-filter">${tr('ui.stockMarket.noMatchingStocks')}</div>`;
+      return;
+    }
+
+    for (const key of visibleKeys) {
       const ind = groups[key];
       if (!ind) continue;
       const st = INDUSTRY_STATES[game.industry?.[key] ?? 1] || INDUSTRY_STATES[1];
@@ -537,6 +645,22 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
       const shortN = player
         ? (game.ensureShorts?.(player)?.[key] || player.shorts?.[key] || 0)
         : 0;
+      const pos = player && typeof game.stockPositionSummary === 'function'
+        ? game.stockPositionSummary(player, key)
+        : null;
+      const posHtml = pos ? (() => {
+        const cls = pos.pnl > 0 ? 'up' : pos.pnl < 0 ? 'down' : 'flat';
+        const sign = pos.pnl > 0 ? '+' : '';
+        const diffUnit = pos.side === 'short' ? (pos.avgPrice - pos.curPrice) : (pos.curPrice - pos.avgPrice);
+        const diffSign = diffUnit > 0 ? '+' : '';
+        return `<div class="stock-pos-strip ${cls}">
+          <span class="sps-badge ${pos.side}">${pos.side === 'short' ? 'SHORT' : 'LONG'} ×${pos.qty}</span>
+          <span class="sps-item">${tr('ui.stockMarket.avgPrice')} <b>${formatMoney(pos.avgPrice)}</b></span>
+          <span class="sps-arrow">→</span>
+          <span class="sps-item">${tr('ui.stockMarket.exitPrice')} <b>${formatMoney(pos.curPrice)}</b> <small>(${diffSign}${formatMoney(diffUnit)})</small></span>
+          <span class="sps-pnl ${cls}">${sign}${formatMoney(pos.pnl)} (${sign}${pos.pnlPct.toFixed(1)}%)</span>
+        </div>`;
+      })() : '';
       const total = game.totalShares?.(key) ?? 0;
       const heat = game.marketHeat?.[key] || 0;
       const price = game.stockPrice?.(key) ?? 0;
@@ -577,6 +701,7 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
           <span class="change-pct ${pct >= 0 ? 'up' : 'down'}">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</span>
         </div>
         <div class="stock-card-chart" data-key="${key}"></div>
+        ${posHtml}
         <div class="stock-card-meta">
           ${tr('common.sell')} ${formatMoney(sellP)}
           · ${tr('ui.stockMarket.totalLong')} <b>${total}</b>/${MAX_MARKET_SHARES}
@@ -625,7 +750,7 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           if (closed || gen !== mountGen || !chartEl?.isConnected) return;
-          mountChart(chartEl, kdata, ind.css);
+          mountChart(chartEl, kdata, ind.css, pos ? { avgEntry: pos.avgPrice, entrySide: pos.side } : {});
         });
       });
 
@@ -657,22 +782,22 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         });
         if (buyBtn) {
           const bn = Math.min(n, maxB || 1);
-          buyBtn.textContent = maxB > 0 ? `${tr('common.buy')} ${bn}` : tr('common.buy');
+          buyBtn.textContent = maxB > 0 ? `${tr('common.buy')} ${bn} · ${formatMoney(price * bn)}` : tr('common.buy');
           buyBtn.disabled = maxB <= 0 || !game.canBuyStock(player, key, bn);
         }
         if (sellBtn) {
           const sn = Math.min(n, maxS || 1);
-          sellBtn.textContent = maxS > 0 ? `${tr('common.sell')} ${sn}` : tr('common.sell');
+          sellBtn.textContent = maxS > 0 ? `${tr('common.sell')} ${sn} · ${formatMoney(sellP * sn)}` : tr('common.sell');
           sellBtn.disabled = maxS <= 0;
         }
         if (shortBtn) {
           const sn = Math.min(n, maxSO || 1);
-          shortBtn.textContent = maxSO > 0 ? `${tr('common.short')} ${sn}` : tr('ui.stockMarket.short');
+          shortBtn.textContent = maxSO > 0 ? `${tr('common.short')} ${sn} · ${formatMoney(sellP * sn)}` : tr('ui.stockMarket.short');
           shortBtn.disabled = maxSO <= 0;
         }
         if (coverBtn) {
           const cn = Math.min(n, maxSC || 1);
-          coverBtn.textContent = maxSC > 0 ? `${tr('ui.stockMarket.cover2')} ${cn}` : tr('ui.stockMarket.cover');
+          coverBtn.textContent = maxSC > 0 ? `${tr('ui.stockMarket.cover2')} ${cn} · ${formatMoney(price * cn)}` : tr('ui.stockMarket.cover');
           coverBtn.disabled = maxSC <= 0;
         }
       };
@@ -738,13 +863,59 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         renderGrid();
       };
     });
+    const confirmShortDialog = (key, n) => new Promise((resolve) => {
+      const grp = groups[key] || { icon: '📉', name: key };
+      const sellP = game.sellStockPrice?.(key) ?? (game.stockPrice?.(key) ?? 0);
+      const mult = typeof game.industryMult === 'function' ? game.industryMult(key) : 1;
+      const baseFee = DIVIDEND_PER_SHARE;
+      const estFee = Math.round(baseFee * n * mult);
+      const proceeds = sellP * n;
+
+      root.querySelector('.stock-confirm-backdrop')?.remove();
+      const wrap = document.createElement('div');
+      wrap.className = 'stock-confirm-backdrop';
+      wrap.innerHTML = `
+        <div class="stock-confirm-box" role="dialog" aria-modal="true">
+          <div class="scb-head">⚠️ ${tr('ui.stockMarket.confirmShortTitle')}</div>
+          <div class="scb-body">
+            <div class="scb-row"><span>${tr('ui.stockMarket.sectorLabel')}</span><b>${grp.icon} ${grp.name}</b></div>
+            <div class="scb-row"><span>${tr('ui.stockMarket.shortQtyLabel')}</span><b>${n}</b></div>
+            <div class="scb-row"><span>${tr('ui.stockMarket.shortProceedsLabel')}</span><b class="gold">+${formatMoney(proceeds)}</b></div>
+            <div class="scb-row"><span>${tr('ui.stockMarket.shortInterestLabel')}</span><b class="danger">-${formatMoney(estFee)} / ${tr('ui.stockMarket.perTurn')}</b></div>
+            <p class="scb-note">${tr('ui.stockMarket.shortingChargesBorrowInterestDetail', { baseFee: formatMoney(baseFee), mult: mult.toFixed(2) })}</p>
+          </div>
+          <div class="scb-actions">
+            <button type="button" class="danger" data-sc="yes">📉 ${tr('ui.stockMarket.confirmShortBtn')}</button>
+            <button type="button" data-sc="no">${tr('common.cancel')}</button>
+          </div>
+        </div>`;
+      root.appendChild(wrap);
+
+      let done = false;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        window.removeEventListener('keydown', onKey, true);
+        wrap.remove();
+        resolve(ok);
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+      };
+      window.addEventListener('keydown', onKey, true);
+      wrap.addEventListener('click', (e) => { if (e.target === wrap) finish(false); });
+      wrap.querySelector('[data-sc="yes"]').onclick = () => finish(true);
+      wrap.querySelector('[data-sc="no"]').onclick = () => finish(false);
+    });
+
     grid.querySelectorAll('[data-short]').forEach(btn => {
       btn.onclick = async () => {
         const key = btn.dataset.short;
         let n = readQty(key);
         n = Math.min(n, maxShortOpen(key));
         if (n <= 0) { ui.toast?.(tr('ui.stockMarket.cannotShortGateLimitHolding')); return; }
-        if (!confirm(tr('ui.stockMarket.shortingChargesBorrowInterestEach'))) return;
+        const ok = await confirmShortDialog(key, n);
+        if (!ok || closed) return;
         if (hooks.openShort) {
           hooks.openShort(key, n);
           setTimeout(() => { if (!closed) renderGrid(); }, 80);

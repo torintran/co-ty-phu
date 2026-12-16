@@ -46,8 +46,16 @@ export class CardsTradeMixin {
 
     switch (item) {
       case 'demolish': {
-        const tileIdx = await this.ui.openDemolish(g, p);
+        const targets = g.cardTargetTiles(p, 'demolish');
+        const tileIdx = await this.ui.pickTileOnMap(this.world, {
+          title: `💥 ${ITEMS.demolish.name}: ${tr('ui.pickers.clickHighlightedTileOnMap')}`,
+          sub: tr('ui.pickers.mapPickHint'),
+          tileIndices: targets,
+          color: 0xff5a5a,
+        });
         if (tileIdx == null || !g.isValidCardTarget(p, 'demolish', { tileIdx })) return false;
+        const ok = await this.ui.confirmDemolish(g, tileIdx);
+        if (!ok || !g.isValidCardTarget(p, 'demolish', { tileIdx })) return false;
         const owner = g.players[g.owner[tileIdx]];
         if (!g.useItem(p, 'demolish')) return false;
         g.playDemolish(p, tileIdx);
@@ -75,9 +83,23 @@ export class CardsTradeMixin {
         return played(tr('adapter.cardsAndTrade.putToSleepSkippingTheir', { pName: p.name, tName: t.name }), 'card', 'jail');
       }
       case 'swap': {
-        const pick = await this.ui.openSwap(g, p);
-        if (!pick) return false;
-        const { targetId, myTile, theirTile } = pick;
+        const myTiles = g.cardTargetTiles(p, 'swap', p.id);
+        const myTile = await this.ui.pickTileOnMap(this.world, {
+          title: `🔀 ${tr('ui.pickers.swapStep1Title')}`,
+          sub: tr('ui.pickers.mapPickHint'),
+          tileIndices: myTiles,
+          color: 0x4ade80,
+        });
+        if (myTile == null) return false;
+        const rivalTiles = g.cardTargetPlayers(p, 'swap').flatMap(q => g.cardTargetTiles(p, 'swap', q.id));
+        const theirTile = await this.ui.pickTileOnMap(this.world, {
+          title: `🔀 ${tr('ui.pickers.swapStep2Title', { tileName: tiles[myTile].name })}`,
+          sub: tr('ui.pickers.mapPickHint'),
+          tileIndices: rivalTiles,
+          color: 0xfacc15,
+        });
+        if (theirTile == null) return false;
+        const targetId = g.owner[theirTile];
         if (!g.isValidCardTarget(p, 'swap', { myTile, tileIdx: theirTile })) return false;
         const t = g.players[targetId];
         if (!t || g.owner[theirTile] !== t.id || !g.useItem(p, 'swap')) return false;
@@ -138,12 +160,11 @@ export class CardsTradeMixin {
         return played(tr('adapter.cardsAndTrade.activatedFastTrackBuildNext', { pName: p.name }), 'card', 'click');
       case 'warp': {
         const warps = g.cardTargetTiles(p, 'warp');
-        const tileIdx = await this.ui.openPickOverlay({
-          title: tr('adapter.cardsAndTrade.warpCardPickDestination'),
-          sub: tr('adapter.cardsAndTrade.teleportToOneOfYour'),
-          options: warps.map(i => ({
-            id: i, label: tiles[i].name, icon: '🏢', meta: formatMoney(tiles[i].price),
-          })),
+        const tileIdx = await this.ui.pickTileOnMap(this.world, {
+          title: `🌀 ${ITEMS.warp.name}: ${tr('ui.pickers.clickHighlightedTileOnMap')}`,
+          sub: tr('ui.pickers.mapPickHint'),
+          tileIndices: warps,
+          color: 0x38bdf8,
         });
         if (tileIdx == null || !g.isValidCardTarget(p, 'warp', { tileIdx })) return false;
         if (!g.useItem(p, 'warp')) return false;

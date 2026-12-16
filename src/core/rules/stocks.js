@@ -183,17 +183,36 @@ export class StocksMixin {
     return Math.max(0, Math.min(byCap, byMkt, byCash));
   }
 
+  ensureStockAvgCost(player) {
+    if (!player.stockAvgCost) player.stockAvgCost = this._emptyStocks();
+    for (const k of this.stockGroups) if (player.stockAvgCost[k] == null) player.stockAvgCost[k] = 0;
+    return player.stockAvgCost;
+  }
+
+  ensureShortAvgPrice(player) {
+    if (!player.shortAvgPrice) player.shortAvgPrice = this._emptyStocks();
+    for (const k of this.stockGroups) if (player.shortAvgPrice[k] == null) player.shortAvgPrice[k] = 0;
+    return player.shortAvgPrice;
+  }
+
   buyStock(player, ind, n = 1) {
     n = Math.max(1, n | 0);
     if (!this.canBuyStock(player, ind, n)) return null;
     const unit = this.stockPrice(ind);
     const cost = unit * n;
     player.money -= cost;
-    this.ensureStocks(player)[ind] += n;
+    const stocks = this.ensureStocks(player);
+    const avg = this.ensureStockAvgCost(player);
+    const prevQty = stocks[ind] || 0;
+    const prevAvg = prevQty > 0 ? (avg[ind] || unit) : 0;
+    const nextQty = prevQty + n;
+    avg[ind] = Math.round((prevQty * prevAvg + cost) / nextQty);
+    stocks[ind] = nextQty;
     this.pushCandle(ind);
     return {
       cost,
       price: this.stockPrice(ind),
+      avgCost: avg[ind],
       n,
       // 对自己地产的抬租参考
       boost: this.industryRentBoost(ind, player.id),
@@ -205,10 +224,18 @@ export class StocksMixin {
     if (!this.canSellStock(player, ind, n)) return null;
     const unit = this.sellStockPrice(ind);
     const gain = unit * n;
+    const stocks = this.ensureStocks(player);
+    const avg = this.ensureStockAvgCost(player);
+    const avgCost = avg[ind] || unit;
+    const pnl = (unit - avgCost) * n;
     player.money += gain;
-    this.ensureStocks(player)[ind] -= n;
+    stocks[ind] -= n;
+    if (stocks[ind] <= 0) {
+      stocks[ind] = 0;
+      avg[ind] = 0;
+    }
     this.pushCandle(ind);
-    return { gain, price: unit, n, boost: this.industryRentBoost(ind, player.id) };
+    return { gain, price: unit, avgCost, pnl, n, boost: this.industryRentBoost(ind, player.id) };
   }
 
   // ---------- 做空（裸空：先卖后买平；需持有该行业地产门槛，与做多一致） ----------
@@ -268,12 +295,18 @@ export class StocksMixin {
     const unit = this.sellStockPrice(ind);
     const gain = unit * n;
     player.money += gain;
-    this.ensureShorts(player)[ind] += n;
+    const shorts = this.ensureShorts(player);
+    const avg = this.ensureShortAvgPrice(player);
+    const prevQty = shorts[ind] || 0;
+    const prevAvg = prevQty > 0 ? (avg[ind] || unit) : 0;
+    const nextQty = prevQty + n;
+    avg[ind] = Math.round((prevQty * prevAvg + gain) / nextQty);
+    shorts[ind] = nextQty;
     // 做空压低热度（与卖出类似）
     if (!this.marketHeat) this.marketHeat = this._emptyHeat();
     this.marketHeat[ind] = Math.max(0, (this.marketHeat[ind] || 0) - 1);
     this.pushCandle(ind);
-    return { gain, price: unit, n, short: this.ensureShorts(player)[ind] };
+    return { gain, price: unit, avgEntry: avg[ind], n, short: shorts[ind] };
   }
 
   canCoverShort(player, ind, n = 1) {
@@ -301,10 +334,66 @@ export class StocksMixin {
     if (!this.canCoverShort(player, ind, n)) return null;
     const unit = this.stockPrice(ind);
     const cost = unit * n;
+    const shorts = this.ensureShorts(player);
+    const avg = this.ensureShortAvgPrice(player);
+    const avgEntry = avg[ind] || unit;
+    const pnl = (avgEntry - unit) * n;
     player.money -= cost;
-    this.ensureShorts(player)[ind] -= n;
+    shorts[ind] -= n;
+    if (shorts[ind] <= 0) {
+      shorts[ind] = 0;
+      avg[ind] = 0;
+    }
     this.pushCandle(ind);
-    return { cost, price: unit, n, short: this.ensureShorts(player)[ind] };
+    return { cost, price: unit, avgEntry, pnl, n, short: shorts[ind] };
+  }
+
+  /** Position cost-basis & unrealized P&L for one sector */
+  stockPositionSummary(player, ind) {
+    if (!player) return null;
+    const hold = this.ensureStocks(player)[ind] || 0;
+    const shortN = this.ensureShorts(player)[ind] || 0;
+    const buyPx = this.stockPrice(ind);
+    const sellPx = this.sellStockPrice(ind);
+    if (hold > 0) {
+      const avgCost = (player.stockAvgCost?.[ind] || 0) > 0 ? player.stockAvgCost[ind] : buyPx;
+      const costBasis = avgCost * hold;
+      const marketValue = sellPx * hold;
+      const pnl = marketValue - costBasis;
+      const pnlPct = costBasis > 0 ? (pnl / costBasis) * 100 : 0;
+      return { side: 'long', qty: hold, avgPrice: avgCost, curPrice: sellPx, markPrice: buyPx, costBasis, marketValue, pnl, pnlPct };
+    }
+    if (shortN > 0) {
+      const avgEntry = (player.shortAvgPrice?.[ind] || 0) > 0 ? player.shortAvgPrice[ind] : sellPx;
+      const entryValue = avgEntry * shortN;
+      const coverValue = buyPx * shortN;
+      const pnl = entryValue - coverValue;
+      const pnlPct = entryValue > 0 ? (pnl / entryValue) * 100 : 0;
+      return { side: 'short', qty: shortN, avgPrice: avgEntry, curPrice: buyPx, markPrice: buyPx, costBasis: entryValue, marketValue: -coverValue, pnl, pnlPct };
+    }
+    return null;
+  }
+
+  /** Aggregate portfolio summary across all stock sectors */
+  stockPortfolioSummary(player) {
+    if (!player || !this.mode.enableStocks) {
+      return { costBasis: 0, marketValue: 0, pnl: 0, pnlPct: 0, dividend: 0, positions: 0 };
+    }
+    let costBasis = 0;
+    let marketValue = 0;
+    let pnl = 0;
+    let positions = 0;
+    for (const k of this.stockGroups) {
+      const pos = this.stockPositionSummary(player, k);
+      if (!pos) continue;
+      positions++;
+      costBasis += pos.costBasis;
+      marketValue += pos.marketValue;
+      pnl += pos.pnl;
+    }
+    const pnlPct = costBasis > 0 ? (pnl / costBasis) * 100 : 0;
+    const dividend = this.calcStockDividend(player);
+    return { costBasis, marketValue, pnl, pnlPct, dividend, positions };
   }
 
   stockPortfolioValue(player) {

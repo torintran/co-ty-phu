@@ -43,15 +43,77 @@ function armPickOverlay(root, res, { cancelable = true } = {}) {
   return finish;
 }
 
-/** True while a picker overlay (target, dice face, number) is waiting for a choice. */
+/** True while a picker overlay (target, dice face, number, or 3D map pick) is waiting for a choice. */
 export function isPickOverlayOpen() {
-  const root = typeof document !== 'undefined' ? document.getElementById('dice-pick-overlay') : null;
-  return !!root && !!root._release;
+  if (typeof document === 'undefined') return false;
+  const root = document.getElementById('dice-pick-overlay');
+  if (root && root._release) return true;
+  const mapBanner = document.getElementById('map-pick-banner');
+  return !!mapBanner && !mapBanner.classList.contains('hidden');
 }
 
 export class PickersMixin {
   /** A picker overlay is open (keyboard shortcuts such as Space must not act behind it). */
   get pickOpen() { return isPickOverlayOpen(); }
+
+  /**
+   * Direct 3D board tile selection: highlights eligible tiles on the 3D map with glowing beacons
+   * and displays a compact non-blocking top banner so the user can orbit/zoom and click any glowing tile.
+   * @param {object} world - 3D World instance
+   * @param {{ title: string, sub?: string, tileIndices: number[], color?: number }} opts
+   * @returns {Promise<number|null>} selected tileIndex, or null if cancelled
+   */
+  pickTileOnMap(world, { title, sub = '', tileIndices = [], color = 0xffd26a } = {}) {
+    if (!world?.startTilePick || !tileIndices?.length) return Promise.resolve(null);
+    this._cancelMapPick?.();
+
+    let banner = document.getElementById('map-pick-banner');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'map-pick-banner';
+      banner.className = 'map-pick-banner hidden';
+      document.body.appendChild(banner);
+    }
+    banner.innerHTML = `
+      <div class="mpb-box">
+        <div class="mpb-text">
+          <div class="mpb-title">${escHtml(title)}</div>
+          ${sub ? `<div class="mpb-sub">${escHtml(sub)}</div>` : ''}
+        </div>
+        <button type="button" class="mpb-cancel">${tr('common.cancel')} (Esc)</button>
+      </div>`;
+    banner.classList.remove('hidden');
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const onKey = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          finish(null);
+        }
+      };
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('keydown', onKey, true);
+        world.stopTilePick();
+        banner.classList.add('hidden');
+        banner.innerHTML = '';
+        if (this._cancelMapPick === cancelFn) this._cancelMapPick = null;
+        resolve(val);
+      };
+      const cancelFn = () => finish(null);
+      this._cancelMapPick = cancelFn;
+
+      banner.querySelector('.mpb-cancel').onclick = () => finish(null);
+      window.addEventListener('keydown', onKey, true);
+      world.startTilePick(tileIndices, {
+        color,
+        onPick: (tileIdx) => finish(tileIdx),
+      });
+    });
+  }
 
   /**
    * 全屏平铺选择层（与遥控骰子同风格）
@@ -288,7 +350,7 @@ export class PickersMixin {
     });
 
     return new Promise((res) => {
-      const finish = armPickOverlay(root, res, { cancelable: cancelLabel != null });
+      const finish = armPickOverlay(root, res, { cancelable: true });
       root.querySelectorAll('[data-n]').forEach((b) => {
         b.onclick = () => {
           if (b.dataset.n !== '') {

@@ -327,8 +327,8 @@ class HandUI {
       await onUse(item);
     } finally {
       this._busy = false;
-      // The caller usually re-renders the hand; if it didn't (and the hand wasn't cleared), unlock it.
-      if (this._items && this._onUse === onUse) this.refresh();
+      // Always unlock/re-render if the hand wasn't cleared (even if onUse called setHandCards while _busy was true).
+      if (this._items) this.refresh();
     }
   }
 
