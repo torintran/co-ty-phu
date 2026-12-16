@@ -33,6 +33,23 @@ export const PLAYER_COLORS = _colors.hex;
 
 export const PLAYER_COLORS_CSS = _colors.css;
 
+/**
+ * Owner details for World.setOwner from a game state (offline Game or online mirror).
+ * @param {{ owner: number[], players: { name: string }[], mortgaged?: Set<number> }} game
+ * @param {number} tileIdx
+ * @returns {{ color: number, css: string, name: string, mortgaged: boolean } | null}
+ */
+export function ownerInfo(game, tileIdx) {
+  const o = game?.owner?.[tileIdx];
+  if (o == null || o < 0) return null;
+  return {
+    color: PLAYER_COLORS[o],
+    css: PLAYER_COLORS_CSS[o],
+    name: game.players?.[o]?.name || '',
+    mortgaged: !!game.mortgaged?.has?.(tileIdx),
+  };
+}
+
 /** Locale keys of the 8 token kinds (index = player id % 8). Names live in src/i18n/locales/*.js. */
 export const TOKEN_LABELS = [
   'token.motorbike',

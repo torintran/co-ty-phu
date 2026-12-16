@@ -1334,6 +1334,8 @@ export default {
   'ui.hud.lowStamina': 'Thiếu thể lực ({v}/{STAMINA_MAX})',
   'ui.hud.lowCash': 'Thiếu tiền mặt ({money})',
   'ui.hud.noCards': 'Không có bài',
+  'ui.hud.propertiesOwned': 'Tài sản đang sở hữu',
+  'ui.hud.noPropertiesYet': 'Chưa sở hữu ô nào',
   'ui.hud.rank': 'Hạng {rank}',
   'ui.hud.ledger': 'Sổ thu chi',
   'ui.hud.cash': 'Tiền',

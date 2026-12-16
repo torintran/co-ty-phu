@@ -1,5 +1,5 @@
 // UI mixin: HUD (player cards, money, turn info, buttons).
-import { INDUSTRY_STATES, ITEMS, LIVING_RENT_FREE_SEC, LIVING_RENT_MAX, PLAYABLE_ITEMS, STAMINA_DICE, STAMINA_MAX, calcLivingRentAmount, formatMoney, ttc } from '../data/tiles.js';
+import { INDUSTRY_STATES, ITEMS, LIVING_RENT_FREE_SEC, LIVING_RENT_MAX, PLAYABLE_ITEMS, STAMINA_DICE, STAMINA_MAX, TILES, calcLivingRentAmount, formatMoney, ttc } from '../data/tiles.js';
 import { tr } from '../i18n/index.js';
 import { PLAYER_COLORS_CSS } from '../three/world.js';
 import { gameGroups } from './helpers.js';
@@ -136,8 +136,23 @@ export class HudMixin {
         + (isDanger ? ' danger' : '')
         + (expanded.has(String(p.id)) ? ' expanded' : '')
         + (rank <= 3 && !p.bankrupt ? ` top-${rank}` : '');
-      const props = game.playerProperties(p.id).length;
-      const houses = game.playerProperties(p.id).reduce((s, i) => s + game.houses[i], 0);
+      const owned = game.playerProperties(p.id);
+      const props = owned.length;
+      const houses = owned.reduce((s, i) => s + game.houses[i], 0);
+      const mortCount = owned.filter((i) => game.mortgaged?.has?.(i)).length;
+      const tiles = game.tiles || TILES;
+      const groups = gameGroups(game);
+      const propsHtml = owned.length
+        ? owned.map((i) => {
+          const t = tiles[i] || {};
+          const grp = t.type === 'property' ? groups[t.color] : null;
+          const mort = game.mortgaged?.has?.(i);
+          const h = game.houses[i] || 0;
+          const icon = t.type === 'railroad' ? '🚄' : t.type === 'utility' ? '⚡' : '';
+          return `<span class="pprop-chip${mort ? ' is-mortgaged' : ''}" title="${t.name || ''}${mort ? ` · ${tr('common.mortgaged')}` : ''}">`
+            + `<i style="background:${grp?.css || '#8090a8'}"></i>${icon}${t.name || ''}${h > 0 ? `<b>${h >= 5 ? '🏙️' : `Lv${h}`}</b>` : ''}${mort ? '<b class="pprop-mort">🔒</b>' : ''}</span>`;
+        }).join('')
+        : `<span class="phand-empty">${tr('ui.hud.noPropertiesYet')}</span>`;
       const items = p.items || {};
       const itemEntries = Object.entries(items).filter(([, n]) => n > 0);
       const itemCount = itemEntries.reduce((a, [, b]) => a + b, 0);
@@ -165,13 +180,14 @@ export class HudMixin {
           <div class="pworth">${formatMoney(worth)}<div class="wealth-bar" style="width:${wealthPercent}%"></div></div>
           <div class="pmoney">${tr('ui.hud.cash')} ${formatMoney(p.money)}${p.debt > 0 ? ` <small class="debt">${tr('common.debt')} ${formatMoney(p.debt)}</small>` : ''}${deltaHtml}</div>
           <div class="pmeta">
-            <span>🏢 ${props}</span><span>🏬 ${houses}</span>
+            <span title="${tr('ui.hud.propertiesOwned')}">🏢 ${props}${mortCount ? ` <small class="mort-count" title="${tr('common.mortgaged')}">🔒${mortCount}</small>` : ''}</span><span>🏬 ${houses}</span>
             ${p.company ? `<span>${(gameGroups(game)[p.company.industry]?.icon) || '🏢'}Lv${p.company.level}</span>` : ''}
             ${itemCount ? `<span>🎒${itemCount}</span>` : ''}
             ${p.jailCards ? `<span>🃏×${p.jailCards}</span>` : ''}
             ${(p.skipTurns || 0) > 0 ? '<span>😴</span>' : ''}
           </div>
           <div class="phand">${handHtml}</div>
+          <div class="pprops" aria-label="${tr('ui.hud.propertiesOwned')}"><span class="pprops-title" style="color:${PLAYER_COLORS_CSS[p.id]}">🚩 ${tr('ui.hud.propertiesOwned')}</span>${propsHtml}</div>
           ${itemCount ? `<div class="pexpand-hint">${tr('ui.hud.hoverClickToViewCards')}</div>` : ''}
         </div>
         ${p.inJail ? '<span class="jail-flag">⚖️</span>' : ''}

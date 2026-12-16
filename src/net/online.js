@@ -6,7 +6,7 @@ import {
   formatMoney, ttc, GO_SALARY, STAMINA_MAX, STAMINA_DICE,
 } from '../core/state.js';
 import { ITEMS, PLAYABLE_ITEMS, MAX_SHARES_PER_IND, HAND_CAP } from '../data/tiles.js';
-import { PLAYER_COLORS, PLAYER_COLORS_CSS, TOKEN_NAMES } from '../three/world.js';
+import { PLAYER_COLORS, PLAYER_COLORS_CSS, TOKEN_NAMES, ownerInfo } from '../three/world.js';
 import { getMap, listMaps, getGameMode, DEFAULT_MAP_ID } from '../maps/registry.js';
 import { setActiveCurrency } from '../data/currency.js';
 import { tr, onLangChange } from '../i18n/index.js';
@@ -329,8 +329,7 @@ export async function startOnline(world, ui) {
   function renderMirror() {
     const tiles = mirror.tiles || TILES;
     for (let i = 0; i < tiles.length; i++) {
-      const o = mirror.owner[i];
-      world.setOwner(i, o >= 0 ? PLAYER_COLORS[o] : null);
+      world.setOwner(i, ownerInfo(mirror, i));
       world.setHouses(i, mirror.houses[i]);
     }
     for (const p of mirror.players) {

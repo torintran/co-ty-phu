@@ -1,5 +1,5 @@
 // Entry: assemble 3D world, UI, DeepSeek AI & game engine; browser presentation adapter
-import { World, PLAYER_COLORS, PLAYER_COLORS_CSS, preloadTextures, preloadCardTextures } from './three/world.js';
+import { World, PLAYER_COLORS, PLAYER_COLORS_CSS, ownerInfo, preloadTextures, preloadCardTextures } from './three/world.js';
 import { UI } from './ui/ui.js';
 import { handUI } from './ui/handUI.js';
 import { GameState, TILES, formatMoney, ttc } from './core/state.js';
@@ -45,7 +45,7 @@ class BrowserAdapter {
     this._jailRoll = false;        // 监禁掷骰（不渲染道具栏）
     // 渲染签名缓存：仅变化时重建 3D 对象（防 GPU 泄漏与窗户闪烁）
     this._hsig = new Array(40).fill(-1);
-    this._osig = new Array(40).fill(-2);
+    this._osig = new Array(40).fill(null);
     this._csig = new Map();
     this._isig = '';
     this._turnInfoFn = null;
@@ -68,7 +68,9 @@ class BrowserAdapter {
     const tiles = this.g.tiles || TILES;
     for (let i = 0; i < tiles.length; i++) {
       const o = this.g.owner[i];
-      if (o !== this._osig[i]) { this.world.setOwner(i, o >= 0 ? PLAYER_COLORS[o] : null); this._osig[i] = o; }
+      const op = o >= 0 ? this.g.players[o] : null;
+      const os = op ? `${o}|${op.name}|${this.g.isMortgaged(i) ? 1 : 0}` : '';
+      if (os !== this._osig[i]) { this.world.setOwner(i, ownerInfo(this.g, i)); this._osig[i] = os; }
       const h = this.g.houses[i];
       if (h !== this._hsig[i]) {
         if (this._hsig[i] >= 0 && h > this._hsig[i]) soundManager.play('build');

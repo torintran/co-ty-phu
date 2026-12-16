@@ -7,6 +7,7 @@ import { playCard } from '../server/ops.mjs';
 import { Room } from '../server/room.mjs';
 import { AiTurnEndMixin } from '../src/adapter/aiTurnEnd.js';
 import { ttc } from '../src/data/currency.js';
+import { ownerInfo, PLAYER_COLORS, PLAYER_COLORS_CSS } from '../src/three/world/layout.js';
 
 const results = [];
 async function test(name, fn) {
@@ -264,6 +265,21 @@ await test('online custody uses a Bail Order card before paying the fine', async
   assert.equal(p.inJail, false);
   assert.equal(p.items.bail, 0);
   assert.equal(p.money, money, 'fine not charged');
+});
+
+await test('board owner details carry colour, name and mortgage state', () => {
+  const g = new GameState(twoPlayers(), { mode: 'party' });
+  const i = g.tiles.findIndex((t) => t.type === 'property');
+  assert.equal(ownerInfo(g, i), null, 'unowned tile has no owner');
+  g.owner[i] = 1;
+  assert.deepEqual(ownerInfo(g, i), {
+    color: PLAYER_COLORS[1], css: PLAYER_COLORS_CSS[1], name: g.players[1].name, mortgaged: false,
+  });
+  g.mortgaged.add(i);
+  assert.equal(ownerInfo(g, i).mortgaged, true);
+  // online mirror shape (plain object + Set)
+  const mirror = { owner: g.owner, players: g.players, mortgaged: new Set([i]) };
+  assert.equal(ownerInfo(mirror, i).name, g.players[1].name);
 });
 
 let failed = 0;

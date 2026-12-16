@@ -12,7 +12,6 @@ import { handUI, preloadCardTextures } from '../ui/handUI.js';
 import { applyMixins } from '../util/mixin.js';
 import { TEX, stdMat, resolveGroup } from './world/materials.js';
 import { PLAYER_COLORS, TILE_H, DEG, UP, tilePosition, tileFrame } from './world/layout.js';
-import { makeTileTopTexture } from './world/tileArt.js';
 import { BoardMixin } from './world/board.js';
 import { TokensMixin } from './world/tokens.js';
 import { DiceMixin } from './world/dice.js';
@@ -25,7 +24,7 @@ import { DanmakuMixin } from './world/danmaku.js';
 // Public API of this module (other files import these from here).
 export { preloadCardTextures };
 export { preloadTextures } from './world/materials.js';
-export { MAX_PLAYERS, PLAYER_COLORS, PLAYER_COLORS_CSS, TOKEN_NAMES, tilePosition } from './world/layout.js';
+export { MAX_PLAYERS, PLAYER_COLORS, PLAYER_COLORS_CSS, TOKEN_NAMES, tilePosition, ownerInfo } from './world/layout.js';
 
 export class World {
   constructor(canvas) {
@@ -216,7 +215,7 @@ export class World {
       if (top) this._replaceTileProp(i, t, top.parent);
       if (top?.material) {
         const oldTex = top.material.map;
-        const newTex = makeTileTopTexture(t, i, this._groups, { hasProp: !!this.tileProps?.[i] });
+        const newTex = this._tileTopTexture(i, t);
         top.material.map = newTex;
         top.material.needsUpdate = true;
         if (oldTex && !oldTex.userData?.shared) oldTex.dispose();

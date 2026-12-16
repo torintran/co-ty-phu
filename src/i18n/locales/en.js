@@ -1334,6 +1334,8 @@ export default {
   'ui.hud.lowStamina': 'Low stamina ({v}/{STAMINA_MAX})',
   'ui.hud.lowCash': 'Low cash ({money})',
   'ui.hud.noCards': 'No cards',
+  'ui.hud.propertiesOwned': 'Properties owned',
+  'ui.hud.noPropertiesYet': 'No properties yet',
   'ui.hud.rank': 'Rank {rank}',
   'ui.hud.ledger': 'Ledger',
   'ui.hud.cash': 'Cash',

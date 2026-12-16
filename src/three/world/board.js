@@ -51,10 +51,21 @@ export class BoardMixin {
       const top = this.tileTopMeshes[i];
       if (!top?.material) return;
       const oldTex = top.material.map;
-      const newTex = makeTileTopTexture(t, i, this._groups, { hasProp: !!this.tileProps?.[i] });
+      const newTex = this._tileTopTexture(i, t);
       top.material.map = newTex;
       top.material.needsUpdate = true;
       if (oldTex && !oldTex.userData?.shared) oldTex.dispose();
+    });
+  }
+
+  /** Bakes tile i's card face, including its owner ribbon / mortgage stamp when owned. */
+  _tileTopTexture(i, t = this._tiles?.[i] || TILES[i]) {
+    const info = this._tileOwnerInfo?.[i] || null;
+    return makeTileTopTexture(t, i, this._groups, {
+      hasProp: !!this.tileProps?.[i],
+      owner: info ? { name: info.name, css: info.css } : null,
+      mortgaged: !!info?.mortgaged,
+      mortgagedLabel: tr('common.mortgaged'),
     });
   }
 
@@ -142,7 +153,7 @@ export class BoardMixin {
       const prop = buildTileProp(t, i, this._groups);
       const top = new THREE.Mesh(
         new THREE.PlaneGeometry(1.9, 1.9),
-        new THREE.MeshBasicMaterial({ map: makeTileTopTexture(t, i, this._groups, { hasProp: !!prop }) })
+        new THREE.MeshBasicMaterial({ map: makeTileTopTexture(t, i, this._groups, { hasProp: !!prop }) }) // owner details added by setOwner
       );
       const g = new THREE.Group();
       top.rotation.x = -Math.PI / 2;
@@ -191,13 +202,39 @@ export class BoardMixin {
   }
 
   // ---------- 产权 / 摩天楼 ----------
-  /** 占领地显示为玩家色：底座 tint + 边缘光晕；释放则恢复默认米色 */
-  setOwner(tileIdx, colorHex) {
+  /**
+   * Shows who owns a tile: the base and an edge glow in the player's colour, a flag on the tile
+   * corner, and the card face rebaked with a thick frame and the owner's name; a mortgaged tile is
+   * greyed and stamped, and its flag droops. Pass null to clear.
+   * Unchanged calls are skipped, so callers may call it on every state sync.
+   * @param {number} tileIdx
+   * @param {number | { color: number, css?: string, name?: string, mortgaged?: boolean } | null} owner
+   *   a player colour (old form) or the owner's details
+   */
+  setOwner(tileIdx, owner) {
+    const info = owner == null ? null
+      : typeof owner === 'number' ? { color: owner, css: `#${owner.toString(16).padStart(6, '0')}`, name: '', mortgaged: false }
+        : { color: owner.color, css: owner.css || `#${(owner.color >>> 0).toString(16).padStart(6, '0')}`, name: owner.name || '', mortgaged: !!owner.mortgaged };
+    if (!this._tileOwnerInfo) this._tileOwnerInfo = new Array(40).fill(null);
+    if (!this._ownerSig) this._ownerSig = new Array(40).fill(''); // tiles start unowned
+    const sig = info ? `${info.color}|${info.name}|${info.mortgaged ? 1 : 0}` : '';
+    if (this._ownerSig[tileIdx] === sig) return;
+    this._ownerSig[tileIdx] = sig;
+    this._tileOwnerInfo[tileIdx] = info;
+
     const plate = this.ownerPlates[tileIdx];
     const box = this.tileMeshes?.[tileIdx];
+    this._setOwnerFlag(tileIdx, info);
+    const top = this.tileTopMeshes?.[tileIdx];
+    if (top?.material) {
+      const oldTex = top.material.map;
+      top.material.map = this._tileTopTexture(tileIdx);
+      top.material.needsUpdate = true;
+      if (oldTex && !oldTex.userData?.shared) oldTex.dispose();
+    }
     if (!plate && !box) return;
 
-    if (colorHex == null) {
+    if (!info) {
       if (plate) {
         plate.visible = false;
         plate.material.emissive.setHex(0x000000);
@@ -214,21 +251,73 @@ export class BoardMixin {
       return;
     }
 
+    const glow = info.mortgaged ? 0.12 : 1;
     // 底座整体染成玩家色（贴图 × color）
     if (box) {
-      box.material.color.setHex(colorHex);
+      box.material.color.setHex(info.color);
       if (box.material.emissive) {
-        box.material.emissive.setHex(colorHex);
-        box.material.emissiveIntensity = 0.22;
+        box.material.emissive.setHex(info.color);
+        box.material.emissiveIntensity = 0.22 * glow;
       }
     }
     // 边缘光晕框
     if (plate) {
-      plate.material.color.setHex(colorHex);
-      plate.material.emissive.setHex(colorHex);
-      plate.material.emissiveIntensity = 0.45;
+      plate.material.color.setHex(info.mortgaged ? 0x6b7280 : info.color);
+      plate.material.emissive.setHex(info.color);
+      plate.material.emissiveIntensity = 0.45 * glow;
       plate.visible = true;
     }
+  }
+
+  /** Small flag on the tile's inner corner in the owner's colour (droops and greys when mortgaged). */
+  _setOwnerFlag(tileIdx, info) {
+    if (!this.ownerFlags) this.ownerFlags = new Array(40).fill(null);
+    const old = this.ownerFlags[tileIdx];
+    if (old) { this.scene.remove(old); disposeGroup(old); this.ownerFlags[tileIdx] = null; }
+    if (!info) return;
+    const pos = tilePosition(tileIdx);
+    const { dir, tan } = tileFrame(tileIdx);
+    const g = new THREE.Group();
+    const poleH = 0.62;
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.026, poleH, 8),
+      new THREE.MeshStandardMaterial({ color: 0xe8e8ee, roughness: 0.35, metalness: 0.7 })
+    );
+    pole.position.y = poleH / 2;
+    pole.castShadow = true;
+    g.add(pole);
+    const knob = new THREE.Mesh(
+      new THREE.SphereGeometry(0.045, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0xf8d46c, roughness: 0.3, metalness: 0.8 })
+    );
+    knob.position.y = poleH + 0.02;
+    g.add(knob);
+    const cloth = new THREE.Shape();
+    cloth.moveTo(0, 0);
+    cloth.lineTo(0.36, -0.09);
+    cloth.lineTo(0, -0.2);
+    cloth.closePath();
+    const flag = new THREE.Mesh(
+      new THREE.ShapeGeometry(cloth),
+      new THREE.MeshStandardMaterial({
+        color: info.mortgaged ? 0x8a8f99 : info.color,
+        emissive: info.color,
+        emissiveIntensity: info.mortgaged ? 0.05 : 0.35,
+        roughness: 0.6,
+        side: THREE.DoubleSide,
+      })
+    );
+    // a mortgaged flag hangs at half-mast
+    flag.position.y = info.mortgaged ? poleH * 0.55 : poleH - 0.01;
+    flag.castShadow = true;
+    g.add(flag);
+    // inner corner (board-centre side), clear of the token slots and the building
+    g.position.set(pos.x + dir.x * 0.8 + tan.x * 0.8, TILE_H, pos.z + dir.z * 0.8 + tan.z * 0.8);
+    // pennant points along the row, away from the corner
+    g.rotation.y = Math.atan2(tan.z, -tan.x);
+    g.userData.ownerFlag = true;
+    this.scene.add(g);
+    this.ownerFlags[tileIdx] = g;
   }
 
   /**
@@ -237,6 +326,11 @@ export class BoardMixin {
    * @param {number} n
    */
   setHouses(tileIdx, n) {
+    // skip unchanged levels so a full state sync doesn't rebuild every building
+    if (!this._houseSig) this._houseSig = new Array(40).fill(0);
+    const lvl = Math.max(0, n | 0);
+    if (this._houseSig[tileIdx] === lvl && (lvl === 0 || this.houseGroups[tileIdx])) return;
+    this._houseSig[tileIdx] = lvl;
     const old = this.houseGroups[tileIdx];
     if (old) { this.scene.remove(old); disposeGroup(old); this.houseGroups[tileIdx] = null; }
     if (n <= 0) return;
