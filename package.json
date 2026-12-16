@@ -12,7 +12,8 @@
     "server": "node server/server.mjs",
     "net-sim": "node test/net-sim.mjs",
     "net-web": "node test/net-web.mjs",
-    "balance": "node test/balance.mjs"
+    "balance": "node test/balance.mjs",
+    "test:rules": "node test/rules.mjs"
   },
   "dependencies": {
     "three": "^0.182.0",

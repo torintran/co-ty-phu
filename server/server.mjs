@@ -11,7 +11,7 @@ import {
   STAMINA_DICE, STAMINA_BUY_LAND, STAMINA_BUILD,
   PARKING_DRAW_N, BUY_LAND_DRAW_CHANCE,
   LOTTERY_COST, LOTTERY_JACKPOT, LOTTERY_WIN_CHANCE,
-  HOSPITAL_FEE, JAIL_INDEX, JAIL_FINE,
+  HOSPITAL_FEE, JAIL_INDEX, JAIL_FINE, INDUSTRY_STATES,
 } from '../src/core/state.js';
 import { Engine } from '../src/core/engine.js';
 import { AIBrain, PERSONAS } from '../src/llm/ai.js';
@@ -263,6 +263,8 @@ class Room {
 
     while (!g.winner()) {
       this.roundEnded = new Set();
+      this.rolledThisRound = new Set();
+      this._doublesCount?.clear();
       const alive = g.alivePlayers();
       const timerSec = Math.max(10, Math.round((g.mode?.turnTimerSec || 60) / (FAST ? 4 : 1)));
       const deadline = Date.now() + timerSec * 1000;
@@ -365,8 +367,9 @@ class Room {
     if (useStamina && (p.stamina || 0) < STAMINA_DICE) return;
 
     if (p.inJail) {
-      const escaped = await this._handleJailEscape(p);
-      if (!escaped) return;
+      const res = await this._handleJailEscape(p, brain);
+      // 'moved'：已用双数出狱并完成落地结算，本次掷骰结束；false：仍被扣留或已破产
+      if (!res || res === 'moved' || p.bankrupt) return;
     }
 
     if (useStamina) {
@@ -404,8 +407,8 @@ class Room {
       this._doublesCount?.delete(p.id);
     }
 
-    const { from, passedGo } = g.moveSteps(p, total);
-    this.broadcast({ t: 'move', player: p.id, from, steps: total });
+    const { from, passedGo, steps: moved } = g.moveSteps(p, total, { dice: true });
+    this.broadcast({ t: 'move', player: p.id, from, steps: moved });
     await delay(Math.min(1000, 200 + Math.abs(total) * 90) / SPEED);
 
     if (passedGo) {
@@ -427,7 +430,7 @@ class Room {
     }
   }
 
-  async _handleJailEscape(p) {
+  async _handleJailEscape(p, brain = null) {
     const g = this.game;
     if (p.jailCards > 0) {
       p.jailCards--;
@@ -455,14 +458,20 @@ class Room {
       const { from } = g.moveSteps(p, d1 + d2);
       this.broadcast({ t: 'move', player: p.id, from, steps: d1 + d2 });
       await delay(800 / SPEED);
-      return true;
+      await this._resolveLanding(p, d1 + d2, brain);
+      this.update();
+      return 'moved';
     }
     p.jailTurns++;
     if (p.jailTurns >= 3) {
       p.inJail = false;
       p.jailTurns = 0;
       this.log(L(`${p.name} quá 3 lần không thoát được, bắt buộc nộp tiền bảo lãnh`, `${p.name} failed 3 times — forced to pay bail`), 'bad');
-      g.forcePay(p, JAIL_FINE, null);
+      const r = g.forcePay(p, JAIL_FINE, null);
+      if (r.bankrupt) {
+        this.log(L(`${p.name} không đủ tiền nộp bảo lãnh, phá sản!`, `${p.name} couldn't pay bail and went bankrupt!`), 'bad');
+        return false;
+      }
       return true;
     }
     this.log(L(`${p.name} chưa tung được đôi (lần ${p.jailTurns}/3)`, `${p.name} failed to roll doubles (${p.jailTurns}/3)`), 'bad');
@@ -523,7 +532,7 @@ class Room {
       }
       case 'chance':
       case 'chest': {
-        const { card, deck } = g.drawCard(t.type);
+        const { card, deck } = g.drawCard(t.type, p);
         this.broadcast({ t: 'card', player: p.id, card, deck });
         await delay(4200 / SPEED);
         await this._applyCard(p, card, diceSum);
@@ -668,6 +677,61 @@ class Room {
         await delay(Math.min(1000, 200 + Math.abs(a.steps) * 90) / SPEED);
         this.update();
         await this._resolveLanding(p, diceSum, null);
+        break;
+      }
+      case 'nearest': {
+        const len = g.tiles.length;
+        const from = p.position;
+        const target = g.nearestOfType(from, a.target);
+        const steps = (target - from + len) % len;
+        if (steps > 0) {
+          const r = g.moveSteps(p, steps);
+          this.broadcast({ t: 'move', player: p.id, from, steps });
+          await delay(Math.min(1000, 200 + steps * 90) / SPEED);
+          if (r.passedGo) this.log(L(`Qua điểm Xuất phát, nhận vốn ${formatMoney(GO_SALARY)}`, `Passed GO and collected ${formatMoney(GO_SALARY)}`), 'good');
+          this.update();
+          await this._resolveLanding(p, diceSum, null);
+        }
+        break;
+      }
+      case 'industry': {
+        const shift = g.setIndustryExtreme(g.rng, a.mode);
+        const ind = g.groups[shift.key];
+        const st = INDUSTRY_STATES[shift.to];
+        if (ind && st) {
+          this.log(L(
+            `Ngành ${ind.icon}<b>${ind.name}</b> chuyển sang trạng thái ${st.icon}<b>${st.name}</b>!`,
+            `${ind.icon}<b>${ind.name}</b> shifted to ${st.icon}<b>${st.name}</b>!`,
+          ), 'card');
+        }
+        break;
+      }
+      case 'news': {
+        const n = g.applyRandomNews(a.mode);
+        const ind = n && g.groups[n.key];
+        if (ind) {
+          this.log(L(
+            `📰 Tin thị trường: ${ind.icon}${ind.name} ${a.mode === 'up' ? 'tin tốt' : 'tin xấu'}, hệ số tin tức ${n.from.toFixed(2)}→${n.to.toFixed(2)}`,
+            `📰 Market News: ${ind.icon}${ind.name} ${a.mode === 'up' ? 'bullish' : 'bearish'} news — multiplier ${n.from.toFixed(2)}→${n.to.toFixed(2)}`,
+          ), 'card');
+        }
+        break;
+      }
+      case 'repair': {
+        let houses = 0, hotels = 0;
+        for (const i of g.playerProperties(p.id)) {
+          if (g.tiles[i].type !== 'property') continue;
+          if (g.houses[i] >= 5) hotels++; else houses += g.houses[i];
+        }
+        const cost = houses * a.house + hotels * a.hotel;
+        this.log(L(
+          `Cần bảo trì ${houses} công trình và ${hotels} cao ốc biểu tượng, tổng cộng <span class="bad">${formatMoney(cost)}</span>`,
+          `Upkeep for ${houses} building(s) & ${hotels} landmark(s): <span class="bad">${formatMoney(cost)}</span>`,
+        ));
+        if (cost > 0) {
+          const r = g.forcePay(p, cost, null);
+          if (r.bankrupt) this.log(L(`${p.name} phá sản vì chi phí bảo trì!`, `${p.name} went bankrupt from repair costs!`), 'bad');
+        }
         break;
       }
     }
@@ -1747,11 +1811,17 @@ function onMessage(ws, msg) {
       room._enqueueOp(seat, async () => {
         const p = room.game.players[seat];
         if (!p || p.bankrupt || room.roundEnded.has(seat)) return;
+        // 每回合每位玩家只能主动掷骰一次（双数追加由服务器内部处理）
+        if (room.rolledThisRound?.has(seat)) {
+          room.sendSeat(seat, { t: 'error', msg: L('Bạn đã tung xúc xắc trong vòng này', 'You already rolled this round') });
+          return;
+        }
         const useStamina = room.game.mode?.enableStamina !== false;
         if (useStamina && (p.stamina || 0) < STAMINA_DICE) {
           room.sendSeat(seat, { t: 'error', msg: L(`Không đủ thể lực, cần ${STAMINA_DICE}`, `Not enough stamina (need ${STAMINA_DICE})`) });
           return;
         }
+        room.rolledThisRound?.add(seat);
         await room._executePlayerRoll(p, room.engine, room.brain);
         await room._autoFreeDraw(p);
         if (!p.bankrupt && room.game.bankShouldPitchPledge(p) && (p.isAI || room.aiManaged.has(seat))) {
