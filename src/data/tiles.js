@@ -3,7 +3,7 @@ import { ttc, formatMoney, CURRENCY_SYMBOL, CURRENCY_NAME, MONEY_SCALE, getCurre
 import { tr } from '../i18n/index.js';
 export { ttc, formatMoney, CURRENCY_SYMBOL, CURRENCY_NAME, MONEY_SCALE, getCurrencyName };
 
-const bi = (key) => ({ get name() { return tr(key); } });
+import { bi, liveText } from '../i18n/live.js';
 
 export const INDUSTRIES = {
   agriculture:   { get name() { return tr('data.tiles.agriFood'); },       icon: '🌾', hex: 0x9c6b30, css: '#9c6b30' },
@@ -251,6 +251,7 @@ export const TILES = [
   { type: 'tax',      ...bi('data.tiles.antitrustFine'),  amount: P(100), get desc() { return tr('common.pay', { money: formatMoney(P(100)) }); } },
   { type: 'property', ...bi('data.tiles.digitalBank'),            color: 'fintech',       price: P(400), houseCost: P(200), rents: R([50, 200, 600, 1400, 1700, 2000]) },
 ];
+TILES.forEach(liveText);
 
 export const GO_SALARY = P(200);
 export const JAIL_INDEX = 10;

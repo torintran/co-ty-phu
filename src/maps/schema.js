@@ -2,19 +2,8 @@
 import { tr } from '../i18n/index.js';
 import { ttc, formatMoney } from '../data/currency.js';
 
-/** Translated `name` getter: `...bi('map.vietnam.haLongBay')` (text lives in src/i18n/locales/*.js). */
-export const bi = (key) => ({
-  get name() {
-    return tr(key);
-  },
-});
-
-/** Translated `desc` getter for a locale key. */
-export const biDesc = (key) => ({
-  get desc() {
-    return tr(key);
-  },
-});
+// `bi` / `biDesc` give tile and group objects locale-backed names; registerMap() keeps them live.
+export { bi, biDesc, liveText } from '../i18n/live.js';
 
 /** Chance / Risk card: `textFn` returns the translated text, e.g. a tr() call with a map.<id>.* key. */
 export const makeCard = (textFn, action) => ({

@@ -100,7 +100,7 @@ Opportunity (Chance) / Risk (Chest) Cards — bilingual VI / EN via getters
 - fn getCurrencyRealMap
 - const CURRENCY_REAL_MAP
 
-### src/data/tiles.js (320 lines)
+### src/data/tiles.js (321 lines)
 Board data: 40-tile modern business layout (bilingual VI / EN via getters)
 
 - re-export ttc, formatMoney, CURRENCY_SYMBOL, CURRENCY_NAME, MONEY_SCALE, getCurrencyName
@@ -186,6 +186,15 @@ i18n engine: key-based translations loaded from src/i18n/locales/<code>.js (see 
 - fn onLangChange
 - fn applyStaticI18n
 
+### src/i18n/live.js (30 lines)
+Locale-backed `name` / `desc` fields that stay live when the language changes, even after `...spread`.
+
+- const NAME_KEY
+- const DESC_KEY
+- const bi
+- const biDesc
+- fn liveText
+
 ### src/i18n/locales/en.js (1566 lines)
 English.
 
@@ -218,7 +227,7 @@ Classic Business Map Pack — wraps the existing 40-tile business board into the
 
 - const CLASSIC_BIZ_MAP
 
-### src/maps/registry.js (55 lines)
+### src/maps/registry.js (58 lines)
 Modular Map Pack Registry & Game Mode Lookup
 
 - const DEFAULT_MAP_ID
@@ -229,11 +238,10 @@ Modular Map Pack Registry & Game Mode Lookup
 - fn getGameMode
 - re-export GAME_MODES
 
-### src/maps/schema.js (99 lines)
+### src/maps/schema.js (88 lines)
 Modular Map Pack schema, bilingual helpers, and Game Modes
 
-- const bi
-- const biDesc
+- re-export bi, biDesc, liveText
 - const makeCard
 - const taxDesc
 - const P
