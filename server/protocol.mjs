@@ -11,9 +11,28 @@ import { serializeState } from './serialize.mjs';
 import { handleOp } from './ops.mjs';
 import { runTrade } from './trade.mjs';
 
+const TOKEN_COUNT = 8;
+
+/** Pick a preferred token (0..7) if free, else the lowest unused token in the room. */
+function pickFreeToken(room, preferred = null) {
+  const used = new Set(room.slots.map((s) => s.tokenIdx));
+  if (Number.isInteger(preferred) && preferred >= 0 && preferred < TOKEN_COUNT && !used.has(preferred)) {
+    return preferred;
+  }
+  for (let i = 0; i < TOKEN_COUNT; i++) {
+    if (!used.has(i)) return i;
+  }
+  return 0;
+}
+
 export function onMessage(ws, msg) {
   const t = msg.t || msg.type;
   switch (t) {
+    // ---------- Ping / Pong (RTT measurement) ----------
+    case 'ping': {
+      ws.send(JSON.stringify({ t: 'pong', ts: Number(msg.ts) || 0 }));
+      break;
+    }
     // ---------- 房间列表 ----------
     case 'listRooms': {
       const list = [];
@@ -41,9 +60,10 @@ export function onMessage(ws, msg) {
       if (msg.mapId) room.mapId = getMap(msg.mapId).id;
       if (msg.mode) room.modeId = getGameMode(msg.mode).id;
       if (msg.maxSeats) room.maxSeats = Math.max(2, Math.min(HARD_MAX_SEATS, Number(msg.maxSeats) || DEFAULT_MAX_SEATS));
-      const name = String(msg.name || tr('common.player')).slice(0, 12);
+      const name = String(msg.name || tr('common.player')).trim().slice(0, 12) || tr('common.player');
       const sessionToken = crypto.randomUUID();
-      room.slots.push({ seat: 0, name, isAI: false, ready: true, tokenIdx: 0, sessionToken });
+      const tokenIdx = pickFreeToken(room, msg.tokenIdx != null ? Number(msg.tokenIdx) : null);
+      room.slots.push({ seat: 0, name, isAI: false, ready: true, tokenIdx, sessionToken });
       room.conns.set(0, ws);
       ws._room = room;
       ws._seat = 0;
@@ -148,7 +168,8 @@ export function onMessage(ws, msg) {
       if (room.slots.length >= room.maxSeats) return err(tr('server.protocol.roomIsFull'));
       const seat = freeSeat(room);
       const sessionToken = crypto.randomUUID();
-      room.slots.push({ seat, name, isAI: false, ready: false, tokenIdx: seat % 8, sessionToken });
+      const tokenIdx = pickFreeToken(room, msg.tokenIdx != null ? Number(msg.tokenIdx) : null);
+      room.slots.push({ seat, name, isAI: false, ready: false, tokenIdx, sessionToken });
       room.conns.set(seat, ws);
       ws._room = room;
       ws._seat = seat;
@@ -194,10 +215,34 @@ export function onMessage(ws, msg) {
       const slot = room.slots.find(s => s.seat === ws._seat);
       if (!slot) return;
       const idx = Number(msg.tokenIdx);
-      if (Number.isInteger(idx) && idx >= 0 && idx < 8) {
-        slot.tokenIdx = idx;
+      if (!Number.isInteger(idx) || idx < 0 || idx >= TOKEN_COUNT) return;
+      const takenBy = room.slots.find(s => s.seat !== slot.seat && s.tokenIdx === idx);
+      if (takenBy) {
+        room.send(ws, { t: 'error', msg: tr('server.protocol.tokenAlreadyTaken', { name: takenBy.name }) });
         room.broadcastLobby();
+        return;
       }
+      slot.tokenIdx = idx;
+      room.broadcastLobby();
+      break;
+    }
+    case 'setName': {
+      const room = ws._room;
+      if (!room || room.started) return;
+      const slot = room.slots.find(s => s.seat === ws._seat);
+      if (!slot) return;
+      const nextName = String(msg.name || '').trim().slice(0, 12);
+      if (!nextName) {
+        room.send(ws, { t: 'error', msg: tr('server.protocol.nameRequired') });
+        return;
+      }
+      const dup = room.slots.find(s => s.seat !== slot.seat && s.name.toLowerCase() === nextName.toLowerCase());
+      if (dup) {
+        room.send(ws, { t: 'error', msg: tr('server.protocol.nameAlreadyTaken') });
+        return;
+      }
+      slot.name = nextName;
+      room.broadcastLobby();
       break;
     }
     case 'kick': {
@@ -225,7 +270,7 @@ export function onMessage(ws, msg) {
       const seat = freeSeat(room);
       const used = new Set(room.slots.map(s => s.name));
       const persona = PERSONAS.find(p => !used.has(p.name)) || PERSONAS[seat % PERSONAS.length];
-      room.slots.push({ seat, name: persona.name, isAI: true, ready: true, tokenIdx: seat % 8 });
+      room.slots.push({ seat, name: persona.name, isAI: true, ready: true, tokenIdx: pickFreeToken(room) });
       room.broadcastLobby();
       break;
     }

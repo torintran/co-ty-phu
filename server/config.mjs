@@ -35,7 +35,7 @@ export const ASK_TIMEOUT = 60_000;
 
 export const DEFAULT_MAX_SEATS = 8;
 
-export const HARD_MAX_SEATS = 34;
+export const HARD_MAX_SEATS = 8;
 
 export const STAMINA_CARD = 5;
 

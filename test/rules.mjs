@@ -5,6 +5,8 @@ import { GameState, JAIL_INDEX, JAIL_FINE } from '../src/core/state.js';
 import { Engine } from '../src/core/engine.js';
 import { playCard } from '../server/ops.mjs';
 import { Room } from '../server/room.mjs';
+import { onMessage } from '../server/protocol.mjs';
+import { rooms } from '../server/rooms.mjs';
 import { AiTurnEndMixin } from '../src/adapter/aiTurnEnd.js';
 import { ttc } from '../src/data/currency.js';
 import { ownerInfo, PLAYER_COLORS, PLAYER_COLORS_CSS } from '../src/three/world/layout.js';
@@ -280,6 +282,73 @@ await test('board owner details carry colour, name and mortgage state', () => {
   // online mirror shape (plain object + Set)
   const mirror = { owner: g.owner, players: g.players, mortgaged: new Set([i]) };
   assert.equal(ownerInfo(mirror, i).name, g.players[1].name);
+});
+
+await test('tokenKind persists through GameState serialize/deserialize and falls back on old saves', () => {
+  const g = new GameState([
+    { name: 'Alice', isAI: false, tokenKind: 3 },
+    { name: 'Bob', isAI: true, tokenKind: 6 },
+  ], { mode: 'party' });
+  assert.equal(g.players[0].tokenKind, 3);
+  assert.equal(g.players[1].tokenKind, 6);
+
+  const restored = GameState.deserialize(JSON.parse(JSON.stringify(g.serialize())));
+  assert.equal(restored.players[0].tokenKind, 3);
+  assert.equal(restored.players[1].tokenKind, 6);
+
+  // Old save without tokenKind falls back to player id % 8
+  const legacy = JSON.parse(JSON.stringify(g.serialize()));
+  for (const p of legacy.players) delete p.tokenKind;
+  const fromLegacy = GameState.deserialize(legacy);
+  assert.equal(fromLegacy.players[0].tokenKind, 0);
+  assert.equal(fromLegacy.players[1].tokenKind, 1);
+});
+
+await test('online lobby enforces unique character tokens, rename validation, and ping/pong', () => {
+  const makeWs = () => {
+    const sent = [];
+    return { readyState: 1, sent, send(raw) { sent.push(JSON.parse(raw)); } };
+  };
+  const wsA = makeWs();
+  const wsB = makeWs();
+
+  // ping / pong
+  onMessage(wsA, { t: 'ping', ts: 12345 });
+  assert.deepEqual(wsA.sent.at(-1), { t: 'pong', ts: 12345 });
+
+  // A creates room with token 3 (dragon boat)
+  onMessage(wsA, { t: 'create', name: 'Alice', tokenIdx: 3 });
+  const roomMsg = wsA.sent.find((m) => m.t === 'room');
+  assert.ok(roomMsg?.code);
+  const code = roomMsg.code;
+  const room = rooms.get(code);
+  assert.equal(room.slots[0].tokenIdx, 3);
+
+  // B tries to join with the same token 3 -> server assigns a free token instead
+  onMessage(wsB, { t: 'join', code, name: 'Bob', tokenIdx: 3 });
+  assert.notEqual(room.slots[1].tokenIdx, 3, 'joining player gets an unused token');
+
+  // B tries to switch to A's token 3 -> rejected with error
+  const prevB = room.slots[1].tokenIdx;
+  wsB.sent.length = 0;
+  onMessage(wsB, { t: 'setToken', tokenIdx: 3 });
+  assert.equal(room.slots[1].tokenIdx, prevB, 'duplicate token rejected');
+  assert.ok(wsB.sent.some((m) => m.t === 'error'), 'error sent on duplicate token');
+
+  // B switches to free token 5 -> accepted
+  onMessage(wsB, { t: 'setToken', tokenIdx: 5 });
+  assert.equal(room.slots[1].tokenIdx, 5);
+
+  // Rename: duplicate rejected, unique accepted
+  wsB.sent.length = 0;
+  onMessage(wsB, { t: 'setName', name: 'Alice' });
+  assert.equal(room.slots[1].name, 'Bob', 'duplicate name rejected');
+  assert.ok(wsB.sent.some((m) => m.t === 'error'));
+
+  onMessage(wsB, { t: 'setName', name: 'Bobby' });
+  assert.equal(room.slots[1].name, 'Bobby');
+
+  rooms.delete(code);
 });
 
 let failed = 0;

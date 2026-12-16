@@ -140,7 +140,9 @@ export class Room {
     const personas = [...PERSONAS].sort(() => Math.random() - 0.5);
     let pi = 0;
     const configs = this.slots.map(s => ({
-      name: s.name, isAI: s.isAI,
+      name: s.name,
+      isAI: s.isAI,
+      tokenKind: s.tokenIdx ?? (s.seat % 8),
       persona: s.isAI ? personas[pi++ % personas.length].id : undefined,
     }));
     this.game = new GameState(configs, { mapId: this.mapId, mode: this.modeId });

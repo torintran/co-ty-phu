@@ -67,6 +67,8 @@ How the parts talk: [../ARCHITECTURE.md](../ARCHITECTURE.md).
 | Modal dialogs, confirm, game over | `src/ui/modal.js` |
 | Game log and chat | `src/ui/chatLog.js` |
 | Panels: bank, build, company, settings, black market | `src/ui/panels/*.js` |
+| Settings store (sound, graphics, display, profile) | `src/settings/store.js` |
+| FPS / Ping overlay & reusable character picker | `src/ui/perfOverlay.js`, `src/ui/tokenPicker.js` |
 | Hand cards (CSS fan) | `src/ui/handUI.js` |
 | Styles | `src/style.css` |
 

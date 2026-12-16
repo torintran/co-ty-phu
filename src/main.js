@@ -9,7 +9,9 @@ import { GameClock } from './core/gameClock.js';
 import { DeepSeekClient } from './llm/deepseek.js';
 import { AIBrain, PERSONAS } from './llm/ai.js';
 import { soundManager } from './audio.js';
-import { tr, toggleLang, onLangChange, applyStaticI18n } from './i18n/index.js';
+import { tr, onLangChange, applyStaticI18n } from './i18n/index.js';
+import { getSettings, onSettingsChange, GRAPHICS_PRESETS } from './settings/store.js';
+import { PerfOverlay } from './ui/perfOverlay.js';
 import { applyMixins } from './util/mixin.js';
 import { AiTurnEndMixin } from './adapter/aiTurnEnd.js';
 import { CardsTradeMixin } from './adapter/cardsAndTrade.js';
@@ -433,10 +435,6 @@ applyMixins(BrowserAdapter, AiTurnEndMixin, CardsTradeMixin);
 
 // ---------- Startup ----------
 applyStaticI18n();
-const langBtn = document.getElementById('btn-lang-global');
-if (langBtn) {
-  langBtn.onclick = () => toggleLang();
-}
 
 const canvas = document.getElementById('scene');
 await Promise.all([
@@ -445,7 +443,17 @@ await Promise.all([
   import('./ui/chromaKey.js').then(m => m.getArtFrames()).catch(() => null),
 ]);
 const world = new World(canvas);
+world.setGraphics(GRAPHICS_PRESETS[getSettings().graphics] || GRAPHICS_PRESETS.high);
+onSettingsChange((s, path) => {
+  if (path === 'graphics') {
+    world.setGraphics(GRAPHICS_PRESETS[s.graphics] || GRAPHICS_PRESETS.high);
+  }
+});
 world.start();
+
+const perfOverlay = new PerfOverlay(document.getElementById('perf-overlay'));
+perfOverlay.bindWorld(world);
+
 const ui = new UI();
 ui.bindWorld(world);
 const client = new DeepSeekClient();
@@ -459,55 +467,124 @@ onLangChange(() => {
   world?.refreshLanguage?.();
 });
 
-// Global audio: click sound, M mute toggle, start BGM on first interaction
+// Global audio: click sound, start BGM on first interaction
 addEventListener('click', (e) => { if (e.target.closest?.('button')) soundManager.play('click'); });
 addEventListener('pointerdown', () => soundManager.startBgm(), { once: true });
+addEventListener('keydown', () => soundManager.startBgm(), { once: true });
 
-const setup = await ui.showStart();
+// Navigation & browser Back button guard (prevents accidental exit from SPA)
+let inActiveMatch = false;
+let backHandler = null;
+const registerBackHandler = (fn) => { backHandler = fn; };
+const pushNav = (screen) => {
+  try {
+    if (history.state?.screen !== screen) history.pushState({ screen }, '');
+  } catch { /* restricted history */ }
+};
+try { history.replaceState({ screen: 'start' }, ''); } catch { /* */ }
 
-if (setup.online) {
-  // ---------- Online Mode ----------
-  const { startOnline } = await import('./net/online.js');
-  addEventListener('keydown', (e) => {
-    if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (ui.pickOpen) return; // a picker overlay handles its own keys (Esc cancels)
-    if (e.code === 'Space' && !isOtherButton(e.target) && !ui.modalOpen && !document.getElementById('btn-roll').disabled) {
-      e.preventDefault();
-      document.getElementById('btn-roll').click();
-    }
-    if (e.code === 'KeyF') document.getElementById('btn-camera')?.click();
-    if (e.code === 'KeyM') ui.toast(soundManager.toggle() ? tr('main.soundOn') : tr('main.soundOff'));
+addEventListener('popstate', () => {
+  if (!backHandler) return;
+  if (inActiveMatch) {
+    // Keep the user inside the game page while showing the exit confirmation
+    try { history.pushState({ screen: 'match-guard' }, ''); } catch { /* */ }
+  }
+  backHandler();
+});
+
+addEventListener('beforeunload', (e) => {
+  if (!inActiveMatch) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
+
+let onlineKeysBound = false;
+let skipUrlRoom = false;
+
+while (true) {
+  inActiveMatch = false;
+  registerBackHandler(null);
+  perfOverlay.setContext({ inGame: false, online: false });
+  soundManager.setBgmTrack('menu');
+
+  const setup = await ui.showStart({
+    skipUrlRoom,
+    onOpenSettings: () => ui.openSettings({ client, inGame: false, isOnline: false }),
   });
-  await startOnline(world, ui);
-} else {
-  // ---------- Local Mode ----------
-  let game, resumeFrom = null;
-  if (setup.continue) {
-    try {
-      const save = JSON.parse(localStorage.getItem(SAVE_KEY));
-      game = GameState.deserialize(save.state);
-      resumeFrom = save.nextPlayer ?? null;
-      ui.toast(tr('main.saveRestoredSTurn', { v: game.players[resumeFrom]?.name ?? '?' }));
-    } catch (e) {
-      console.error('Corrupt save, starting new game', e);
-      localStorage.removeItem(SAVE_KEY);
-      game = null;
+  skipUrlRoom = true;
+
+  if (setup.online) {
+    // ---------- Online Mode ----------
+    const { startOnline } = await import('./net/online.js');
+    if (!onlineKeysBound) {
+      onlineKeysBound = true;
+      addEventListener('keydown', (e) => {
+        if (!inActiveMatch) return;
+        if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (ui.pickOpen) return;
+        if (e.code === 'Escape' && ui.modalOpen) {
+          document.querySelector('#modal-box [data-close]')?.click();
+          return;
+        }
+        if (e.code === 'Space' && !isOtherButton(e.target) && !ui.modalOpen && !document.getElementById('btn-roll').disabled) {
+          e.preventDefault();
+          document.getElementById('btn-roll').click();
+        }
+        if (e.code === 'KeyF') document.getElementById('btn-camera')?.click();
+        if (e.code === 'KeyM') ui.toast(soundManager.toggle() ? tr('main.soundOn') : tr('main.soundOff'));
+      });
     }
-  }
-  let clockData = null;
-  if (!game) {
-    const configs = setup.configs;
-    const personas = [...PERSONAS].sort(() => Math.random() - 0.5);
-    let pi = 0;
-    for (const c of configs) if (c.isAI) c.persona = personas[pi++ % personas.length].id;
-    game = new GameState(configs, { mapId: setup.mapId, mode: setup.mode });
+    const res = await startOnline(world, ui, {
+      perfOverlay,
+      onOpenSettings: (o) => ui.openSettings({ client, ...o }),
+      onNavChange: (scr) => {
+        inActiveMatch = scr === 'online-game';
+        soundManager.setBgmTrack(inActiveMatch ? 'game' : 'menu');
+        pushNav(scr);
+      },
+      registerBackHandler,
+      onReturnToMenu: () => {
+        inActiveMatch = false;
+        location.href = location.pathname;
+      },
+    });
+    if (res?.returned) continue;
+    break;
   } else {
-    try {
-      const save = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
-      clockData = save.clock || null;
-    } catch { /* */ }
+    // ---------- Local Mode ----------
+    let game, resumeFrom = null;
+    if (setup.continue) {
+      try {
+        const save = JSON.parse(localStorage.getItem(SAVE_KEY));
+        game = GameState.deserialize(save.state);
+        resumeFrom = save.nextPlayer ?? null;
+        ui.toast(tr('main.saveRestoredSTurn', { v: game.players[resumeFrom]?.name ?? '?' }));
+      } catch (e) {
+        console.error('Corrupt save, starting new game', e);
+        localStorage.removeItem(SAVE_KEY);
+        game = null;
+      }
+    }
+    let clockData = null;
+    if (!game) {
+      const configs = setup.configs;
+      const personas = [...PERSONAS].sort(() => Math.random() - 0.5);
+      let pi = 0;
+      for (const c of configs) if (c.isAI) c.persona = personas[pi++ % personas.length].id;
+      game = new GameState(configs, { mapId: setup.mapId, mode: setup.mode });
+    } else {
+      try {
+        const save = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+        clockData = save.clock || null;
+      } catch { /* */ }
+    }
+    inActiveMatch = true;
+    pushNav('local-game');
+    perfOverlay.setContext({ inGame: true, online: false });
+    soundManager.setBgmTrack('game');
+    startLocalGame(game, resumeFrom, clockData);
+    break;
   }
-  startLocalGame(game, resumeFrom, clockData);
 }
 
 /** Local game bootstrap (new match / continue save) */
@@ -521,7 +598,7 @@ function startLocalGame(game, resumeFrom, clockData = null) {
   world.setLivingZonesVisible?.(!!game.mode?.enableLivingRent);
   world.setPlayerCount(game.players.length);
   for (const p of game.players) {
-    if (!p.bankrupt) world.createToken(p.id, p.position ?? 0);
+    if (!p.bankrupt) world.createToken(p.id, p.position ?? 0, p.tokenKind);
   }
   ui.enterGame();
   ui.applyGameMode(game.mode);
@@ -535,6 +612,35 @@ function startLocalGame(game, resumeFrom, clockData = null) {
   const adapter = new BrowserAdapter(world, ui, game, brain, clock);
   activeAdapter = adapter;
   adapter.update();
+
+  const saveAndReturnToMenu = () => {
+    try {
+      const nextPlayer = adapter.activeId >= 0 ? adapter.activeId : 0;
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
+        v: 1,
+        at: Date.now(),
+        nextPlayer,
+        state: game.serialize(),
+        clock: clock.serialize(),
+      }));
+    } catch { /* */ }
+    inActiveMatch = false;
+    registerBackHandler(null);
+    location.reload();
+  };
+
+  registerBackHandler(async () => {
+    if (ui.modalOpen) {
+      const closeBtn = document.querySelector('#modal-box [data-close]');
+      if (closeBtn) { closeBtn.click(); return; }
+    }
+    const ok = await ui.confirmAction(
+      tr('ui.settings.confirmReturnOffline'),
+      tr('ui.settings.returnToMenu'),
+      tr('common.cancel'),
+    );
+    if (ok) saveAndReturnToMenu();
+  });
 
   world.onPick((tileIdx, x, y) => ui.showTileInfo(tileIdx, game, x, y));
 
@@ -556,13 +662,19 @@ function startLocalGame(game, resumeFrom, clockData = null) {
     ui.toast(tips[mode] || tips.follow, 1600);
   };
   document.getElementById('btn-settings').onclick = () => {
-    ui.openSettings(client, () => {
-      ui.chatAdd({
-        sys: true,
-        text: client.enabled
-          ? tr('main.aiConnectedToDeepseek')
-          : tr('main.aiUsingBuiltInStrategy'),
-      });
+    ui.openSettings({
+      client,
+      inGame: true,
+      isOnline: false,
+      onReturnToMenu: saveAndReturnToMenu,
+      onSave: () => {
+        ui.chatAdd({
+          sys: true,
+          text: client.enabled
+            ? tr('main.aiConnectedToDeepseek')
+            : tr('main.aiUsingBuiltInStrategy'),
+        });
+      },
     });
   };
 

@@ -53,6 +53,7 @@ export class GameState {
       name: c.name,
       isAI: !!c.isAI,
       persona: c.persona || null,
+      tokenKind: Number.isInteger(c.tokenKind) ? ((c.tokenKind % 8) + 8) % 8 : (i % 8),
       money: START_MONEY,
       position: 0,
       inJail: false,
@@ -468,6 +469,7 @@ export class GameState {
       if (p.items.charter == null) p.items.charter = 0;
       if (p.freeDrawsLeft == null) p.freeDrawsLeft = 0;
       if (p.paidDrawsUsed == null) p.paidDrawsUsed = 0;
+      if (!Number.isInteger(p.tokenKind)) p.tokenKind = p.id % 8;
       if (p.company) normalizeCompany(p.company, p.id);
     }
     g.owner = data.owner;

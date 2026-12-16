@@ -9,10 +9,10 @@ import { JAIL_INDEX } from '../../data/tiles.js';
 
 export class TokensMixin {
   // ---------- Tokens: pedestal + realistic piece, optional licensed GLB (see tokenModels.js) ----------
-  /** @param {number} playerId @param {number} [tileIndex=0] starting tile (used when resuming a save) */
-  createToken(playerId, tileIndex = 0) {
+  /** @param {number} playerId @param {number} [tileIndex=0] starting tile (used when resuming a save) @param {number|null} [tokenKind=null] 0..7 character kind */
+  createToken(playerId, tileIndex = 0, tokenKind = null) {
     const color = PLAYER_COLORS[playerId % PLAYER_COLORS.length];
-    const kind = playerId % 8;
+    const kind = Number.isInteger(tokenKind) ? ((tokenKind % 8) + 8) % 8 : (playerId % 8);
 
     const g = new THREE.Group();
     g.add(buildPedestal(color));

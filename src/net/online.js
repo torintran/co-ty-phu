@@ -10,6 +10,15 @@ import { PLAYER_COLORS, PLAYER_COLORS_CSS, TOKEN_NAMES, ownerInfo } from '../thr
 import { getMap, listMaps, getGameMode, DEFAULT_MAP_ID } from '../maps/registry.js';
 import { setActiveCurrency } from '../data/currency.js';
 import { tr, onLangChange } from '../i18n/index.js';
+import { soundManager } from '../audio.js';
+import { getSettings, setSetting } from '../settings/store.js';
+import { TOKEN_ICONS, renderTokenGridHtml, bindTokenGrid } from '../ui/tokenPicker.js';
+
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
 
 const $ = (s) => document.querySelector(s);
 const ownable = (t) => ['property', 'railroad', 'utility'].includes(t.type);
@@ -94,14 +103,30 @@ function revive(data, fallbackMapId = null, fallbackModeId = null) {
 }
 
 function injectCSS() {
+  if (document.getElementById('ol-style')) return;
   const style = document.createElement('style');
+  style.id = 'ol-style';
   style.textContent = `
     .ol-overlay{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;
       background:rgba(5,9,18,.72);backdrop-filter:blur(6px);}
-    .ol-card{width:min(420px,92vw);max-height:88vh;overflow:auto;background:rgba(16,24,40,.95);
-      border:1px solid rgba(240,199,94,.45);border-radius:12px;padding:26px 28px;color:#dfe6f3;
+    .ol-card{width:min(460px,94vw);max-height:90vh;overflow:auto;background:rgba(16,24,40,.95);
+      border:1px solid rgba(240,199,94,.45);border-radius:12px;padding:22px 24px 24px;color:#dfe6f3;
       box-shadow:0 18px 60px rgba(0,0,0,.6);}
-    .ol-card h1{margin:0 0 18px;font-size:22px;text-align:center;color:#f0c75e;letter-spacing:2px;}
+    .ol-topbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;}
+    .ol-back-btn,.ol-gear-btn{padding:6px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.18);
+      background:rgba(255,255,255,.07);color:#dfe6f3;font-size:13px;cursor:pointer;}
+    .ol-back-btn:hover,.ol-gear-btn:hover{border-color:rgba(240,199,94,.6);color:#f0c75e;}
+    .ol-card h1{margin:0 0 14px;font-size:21px;text-align:center;color:#f0c75e;letter-spacing:1.5px;}
+    .ol-rename-btn{padding:2px 6px;border-radius:5px;border:1px solid rgba(255,255,255,.16);
+      background:rgba(255,255,255,.06);color:#f0c75e;font-size:11px;cursor:pointer;}
+    .ol-rename-btn:hover{background:rgba(240,199,94,.18);}
+    .ol-rename-row{display:flex;gap:6px;align-items:center;flex:1;}
+    .ol-rename-row input{flex:1;min-width:0;padding:4px 8px;border-radius:6px;font-size:13px;
+      background:rgba(255,255,255,.1);border:1px solid rgba(240,199,94,.55);color:#fff;outline:none;}
+    .ol-rename-row button{padding:4px 8px;font-size:12px;border-radius:6px;}
+    .ol-token-section{margin:10px 0 12px;padding:10px;border-radius:8px;
+      background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);}
+    .ol-token-title{font-size:12px;color:#9ab;margin-bottom:8px;font-weight:600;}
     .ol-field{margin-bottom:14px;}
     .ol-field label{display:block;font-size:12px;color:#8fa0bd;margin-bottom:5px;}
     .ol-field input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;font-size:14px;
@@ -172,16 +197,33 @@ function closeModal() {
   modal().classList.add('hidden');
 }
 
-export async function startOnline(world, ui) {
+export async function startOnline(world, ui, opts = {}) {
   injectCSS();
   _uiRef = ui;
   ui.bindWorld?.(world);
 
-  const session = await connectAndLobby(ui).catch(err => {
+  const {
+    perfOverlay = null,
+    onOpenSettings = null,
+    onNavChange = null,
+    registerBackHandler = null,
+    onReturnToMenu = null,
+  } = opts;
+
+  const session = await connectAndLobby(ui, {
+    perfOverlay,
+    onOpenSettings,
+    onNavChange,
+    registerBackHandler,
+  }).catch(err => {
     ui.toast(err.message || tr('online.onlineConnectionFailed'));
     return null;
   });
-  if (!session) return; // 用户放弃或失败（界面已提示）
+  if (!session) {
+    closeOverlay();
+    perfOverlay?.setContext({ inGame: false, online: false });
+    return { returned: true };
+  }
 
   let { ws, url: serverUrl, code, mySeat, myName, sessionToken, begin } = session;
   const send = (obj) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); };
@@ -189,6 +231,16 @@ export async function startOnline(world, ui) {
   // ================= Step 2: Match Initialization =================
   closeOverlay();
   $('#start-screen')?.classList.add('hidden');
+  onNavChange?.('online-game');
+  perfOverlay?.setContext({ inGame: true, online: true });
+
+  // Measure RTT (ping) every 3s while connected
+  let pingTimer = setInterval(() => {
+    if (ws && ws.readyState === 1) {
+      send({ t: 'ping', ts: performance.now() });
+    }
+  }, 3000);
+  send({ t: 'ping', ts: performance.now() });
 
   const activeMapId = begin.mapId || begin.state?.mapId || DEFAULT_MAP_ID;
   const activeModeId = begin.mode || begin.state?.modeId || 'party';
@@ -239,7 +291,11 @@ export async function startOnline(world, ui) {
 
   world.setPlayerCount(begin.roster.length);
   for (const p of mirror.players) {
-    if (!p.bankrupt) world.createToken(p.id, p.position ?? 0);
+    if (!p.bankrupt) {
+      const rosterEntry = begin.roster?.find(r => r.seat === p.id);
+      const tk = Number.isInteger(p.tokenKind) ? p.tokenKind : (rosterEntry?.tokenIdx ?? (p.id % 8));
+      world.createToken(p.id, p.position ?? 0, tk);
+    }
   }
   // Default online camera mode to free overview so other players don't hijack camera
   if (typeof world.setCameraMode === 'function') {
@@ -321,7 +377,38 @@ export async function startOnline(world, ui) {
     };
     ui.toast(tips[mode] || tips.follow, 1600);
   };
-  $('#btn-settings').onclick = () => ui.toast(tr('online.onlineModeAiIsHosted'));
+  const leaveMatchToMenu = () => {
+    over = true;
+    clearRoundTimer();
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    perfOverlay?.setContext({ inGame: false, online: false });
+    registerBackHandler?.(null);
+    try { ws?.close(); } catch { /* ignore */ }
+    if (onReturnToMenu) onReturnToMenu();
+    else location.reload();
+  };
+
+  registerBackHandler?.(async () => {
+    if (over) return;
+    if (ui.modalOpen) {
+      const closeBtn = document.querySelector('#modal-box [data-close]');
+      if (closeBtn) { closeBtn.click(); return; }
+    }
+    const ok = await ui.confirmAction(
+      tr('ui.settings.confirmReturnOnline'),
+      tr('ui.settings.returnToMenu'),
+      tr('common.cancel'),
+    );
+    if (ok) leaveMatchToMenu();
+  });
+
+  $('#btn-settings').onclick = () => {
+    ui.openSettings({
+      isOnline: true,
+      inGame: true,
+      onReturnToMenu: leaveMatchToMenu,
+    });
+  };
 
   ui.onChatSend = (text) => send({ t: 'chat', text });
 
@@ -406,6 +493,10 @@ export async function startOnline(world, ui) {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
     switch (m.t) {
+      case 'pong': {
+        if (m.ts) perfOverlay?.setPing(performance.now() - Number(m.ts));
+        break;
+      }
       case 'begin':
         hideReconnectBanner();
         reconnecting = false;
@@ -447,10 +538,11 @@ export async function startOnline(world, ui) {
         const name = m.playerName || pl?.name;
         return world.teleportToken(m.player, m.from, m.to, { playerName: name });
       }); break;
-      case 'card': enqueue(() => ui.showCard(m.card, m.deck, m.player !== mySeat)); break;
+      case 'card': enqueue(() => { soundManager.play('card'); return ui.showCard(m.card, m.deck, m.player !== mySeat); }); break;
       case 'itemCast': enqueue(async () => {
         const pl = mirror.players[m.playerId] || { id: m.playerId, name: m.name || tr('common.player') };
         const mine = m.playerId === mySeat;
+        if (!mine) soundManager.play('card');
         await ui.showItemCast?.(pl, m.item, { silent: mine, skipFx: mine });
       }); break;
       case 'holo': enqueue(() => ui.showHoloNotice({
@@ -644,6 +736,7 @@ export async function startOnline(world, ui) {
       const choice = await ui.showTradeResponse(m.name, 'counter', m.counterPrice, m.say || '');
       send({ t: 'tradeResp', reqId: m.reqId, accept: choice === 'accept' });
     } else {
+      if (m.decision === 'accept') soundManager.play('trade');
       await ui.showTradeResponse(m.name, m.decision, 0, m.say || '');
     }
   }
@@ -659,6 +752,7 @@ export async function startOnline(world, ui) {
     setActing(false);
     ui.el.itemBar.innerHTML = '';
     ui.setTurnInfo(tr('common.gameOver'));
+    soundManager.play('win');
     const winner = mirror.players[m.winnerId];
     await ui.showGameOver(winner, mirror);
     location.reload();
@@ -1164,12 +1258,28 @@ export async function startOnline(world, ui) {
 }
 
 // ================= Connect + Lobby Flow =================
-function connectAndLobby(ui) {
-  return new Promise((resolve, reject) => {
+function connectAndLobby(ui, opts = {}) {
+  const {
+    perfOverlay = null,
+    onOpenSettings = null,
+    onNavChange = null,
+    registerBackHandler = null,
+  } = opts;
+
+  return new Promise((resolve) => {
     let ws = null;
     let settled = false;
     let view = 'connect'; // 'connect' | 'lobby'
     let lastLobbyMsg = null;
+    let editingName = false;
+    let lobbyPingTimer = null;
+    let intentionalClose = false;
+
+    const stopLobbyPing = () => {
+      if (lobbyPingTimer) { clearInterval(lobbyPingTimer); lobbyPingTimer = null; }
+      perfOverlay?.setContext({ inGame: false, online: false });
+    };
+
     const urlRoom = (() => {
       try {
         const r = new URLSearchParams(location.search).get('room')?.trim().toUpperCase() || '';
@@ -1181,15 +1291,44 @@ function connectAndLobby(ui) {
     const savedSess = (() => {
       try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch { return null; }
     })();
+    const profile = getSettings();
+    const defaultNick = profile.profileName || savedSess?.name || `${tr('common.player')}${Math.floor(Math.random() * 900 + 100)}`;
     const sess = {
       code: urlRoom || savedSess?.code || '',
       mySeat: -1,
-      myName: savedSess?.name || '',
+      myName: defaultNick,
       isHost: false,
       sessionToken: savedSess?.sessionToken || '',
       savedUrl: savedSess?.url || defaultWsUrl(),
-      savedName: savedSess?.name || `${tr('common.player')}${Math.floor(Math.random() * 900 + 100)}`,
+      savedName: defaultNick,
       savedCode: urlRoom || savedSess?.code || '',
+    };
+
+    const cleanup = () => {
+      stopLobbyPing();
+      unsubLang?.();
+      registerBackHandler?.(null);
+    };
+
+    const returnToStart = () => {
+      if (settled) return;
+      settled = true;
+      intentionalClose = true;
+      cleanup();
+      try { ws?.close(); } catch { /* ignore */ }
+      closeOverlay();
+      resolve(null);
+    };
+
+    const leaveLobby = () => {
+      if (settled) return;
+      intentionalClose = true;
+      stopLobbyPing();
+      editingName = false;
+      lastLobbyMsg = null;
+      try { ws?.close(); } catch { /* ignore */ }
+      ws = null;
+      renderConnect();
     };
 
     const unsubLang = onLangChange(() => {
@@ -1209,53 +1348,72 @@ function connectAndLobby(ui) {
 
     const fail = (msg) => {
       if (settled) return;
+      stopLobbyPing();
       ui.toast(msg);
+      intentionalClose = true;
       try { ws?.close(); } catch { /* ignore */ }
+      ws = null;
       renderConnect();
     };
 
     // ---------- Connect Screen ----------
     function renderConnect() {
       view = 'connect';
+      onNavChange?.('online-connect');
+      registerBackHandler?.(() => {
+        if (ui.modalOpen) {
+          document.querySelector('#modal-box [data-close]')?.click();
+          return;
+        }
+        returnToStart();
+      });
       const hasInvite = !!urlRoom;
       const el = showOverlay(`
+        <div class="ol-topbar">
+          <button type="button" class="ol-back-btn" id="ol-back">← ${tr('common.back')}</button>
+          <button type="button" class="ol-gear-btn" id="ol-settings" title="${escHtml(tr('ui.settings.title'))}">⚙️</button>
+        </div>
         <h1>🌐 ${tr('online.onlineMultiplayer')}</h1>
         ${hasInvite ? `<div style="margin:-6px 0 12px;padding:8px 12px;border-radius:8px;background:rgba(240,199,94,.14);border:1px solid rgba(240,199,94,.4);color:#f0c75e;font-size:13px;text-align:center;">
           🎟️ ${tr('online.invitedToRoomClickJoin', { urlRoom })}
         </div>` : ''}
         <div class="ol-field"><label>${tr('online.yourNickname')}</label>
-          <input id="ol-name" maxlength="12" value="${sess.savedName}" /></div>
+          <input id="ol-name" maxlength="12" value="${escHtml(sess.savedName)}" /></div>
         <div class="ol-row" style="margin-top:10px;">
-          <input id="ol-code" maxlength="4" value="${sess.savedCode}" placeholder="${tr('online.roomCode')}" style="flex:1;padding:11px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#fff;text-transform:uppercase;text-align:center;letter-spacing:3px;font-weight:bold;" />
+          <input id="ol-code" maxlength="4" value="${escHtml(sess.savedCode)}" placeholder="${escHtml(tr('online.roomCode'))}" style="flex:1;padding:11px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#fff;text-transform:uppercase;text-align:center;letter-spacing:3px;font-weight:bold;" />
           <button class="ol-btn${hasInvite ? ' primary' : ''}" id="ol-join" style="flex:2;margin-top:0;">${tr('online.joinRoom')}</button>
         </div>
         <button class="ol-btn${hasInvite ? '' : ' primary'}" id="ol-create">${tr('online.createNewRoom28p')}</button>
         <details style="margin-top:10px;font-size:12px;color:#8fa0bd;">
           <summary style="cursor:pointer;user-select:none;">⚙️ ${tr('online.customServerUrlAutoDetected')}</summary>
           <div class="ol-field" style="margin-top:8px;margin-bottom:4px;">
-            <input id="ol-url" value="${sess.savedUrl}" />
+            <input id="ol-url" value="${escHtml(sess.savedUrl)}" />
           </div>
         </details>
         <div id="ol-room-list" style="margin-top:12px;max-height:160px;overflow-y:auto"></div>
         <button class="ol-btn" id="ol-refresh" style="margin-top:8px;width:100%;">🔄 ${tr('online.refreshRoomList')}</button>
         <p class="ol-hint">${tr('online.n4CharRoomCodeSupports')}</p>`);
+      el.querySelector('#ol-back').onclick = () => returnToStart();
+      el.querySelector('#ol-settings').onclick = () => onOpenSettings?.({ isOnline: true, inGame: false });
       el.querySelector('#ol-create').onclick = () => doConnect('create');
       el.querySelector('#ol-join').onclick = () => doConnect('join');
 
       const doListRooms = () => {
         const url = ($('#ol-url')?.value || sess.savedUrl || defaultWsUrl()).trim();
-        const sock = new WebSocket(url);
+        let sock;
+        try { sock = new WebSocket(url); } catch { return; }
         sock.onopen = () => sock.send(JSON.stringify({ t: 'listRooms' }));
         sock.onmessage = (ev) => {
           try {
             const data = JSON.parse(ev.data);
             if (data.t === 'roomList') {
               const listEl = $('#ol-room-list');
+              if (!listEl) return;
               if (data.list.length) {
                 listEl.innerHTML = data.list.map(r => `
                   <div class="ol-room-row" data-room-code="${r.code}" style="padding:6px 8px;margin:4px 0;border-radius:6px;background:rgba(255,255,255,0.05);cursor:pointer">
                     <span style="color:var(--gold)">🏠 ${r.code}</span>
-                    <span style="margin-left:8px;color:#9ab">${r.name} · ${tr('online.pSeats', { rHumans: r.humans, rSeats: r.seats })}</span>
+                    <span style="margin-left:8px;color:#9ab">${escHtml(r.name)} · ${tr('online.pSeats', { rHumans: r.humans, rSeats: r.seats })}</span>
                   </div>`).join('');
                 listEl.querySelectorAll('[data-room-code]').forEach(row => {
                   row.onclick = () => {
@@ -1291,6 +1449,8 @@ function connectAndLobby(ui) {
       sess.savedCode = code;
       if (mode === 'join' && code.length !== 4) { ui.toast(tr('online.pleaseEnterA4Character')); return; }
       sess.myName = name;
+      setSetting('profileName', name.slice(0, 12));
+      intentionalClose = false;
       try {
         ws = await new Promise((res, rej) => {
           const s = new WebSocket(url);
@@ -1301,10 +1461,13 @@ function connectAndLobby(ui) {
         return fail(tr('online.cannotConnectToServerCheck'));
       }
       ws.onmessage = onLobbyMsg;
-      ws.onclose = () => { if (!settled) fail(tr('online.connectionLost')); };
+      ws.onclose = () => {
+        if (!settled && !intentionalClose) fail(tr('online.connectionLost'));
+      };
+      const preferredToken = getSettings().profileToken ?? 0;
       const payload = mode === 'create'
-        ? { t: 'create', name }
-        : { t: 'join', code, name, sessionToken: sess.sessionToken || undefined };
+        ? { t: 'create', name, tokenIdx: preferredToken }
+        : { t: 'join', code, name, tokenIdx: preferredToken, sessionToken: sess.sessionToken || undefined };
       ws.send(JSON.stringify(payload));
     }
 
@@ -1312,6 +1475,10 @@ function connectAndLobby(ui) {
     function onLobbyMsg(ev) {
       let m;
       try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.t === 'pong') {
+        if (m.ts) perfOverlay?.setPing(performance.now() - Number(m.ts));
+        return;
+      }
       if (m.t === 'room' || m.t === 'joined') {
         sess.code = m.code || sess.code;
         sess.mySeat = m.seat ?? sess.mySeat;
@@ -1325,16 +1492,38 @@ function connectAndLobby(ui) {
             url: sess.savedUrl,
           }));
         } catch { /* */ }
+        // Start lobby RTT measurement
+        perfOverlay?.setContext({ inGame: false, online: true });
+        if (!lobbyPingTimer) {
+          const sendPing = () => {
+            if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'ping', ts: performance.now() }));
+          };
+          sendPing();
+          lobbyPingTimer = setInterval(sendPing, 3000);
+        }
       } else if (m.t === 'lobby') {
         lastLobbyMsg = m;
+        const me = m.players?.find(p => p.seat === sess.mySeat);
+        if (me?.name) {
+          sess.myName = me.name;
+          sess.savedName = me.name;
+        }
         renderLobby(m);
+      } else if (m.t === 'kicked') {
+        fail(m.msg || tr('server.protocol.youWereRemovedFromThe'));
       } else if (m.t === 'error') {
         ui.toast(m.msg);
-        try { ws?.close(); } catch { /* ignore */ }
-        renderConnect();
+        if (view !== 'lobby') {
+          intentionalClose = true;
+          try { ws?.close(); } catch { /* ignore */ }
+          ws = null;
+          renderConnect();
+        }
       } else if (m.t === 'begin') {
         settled = true;
+        if (lobbyPingTimer) { clearInterval(lobbyPingTimer); lobbyPingTimer = null; }
         unsubLang?.();
+        registerBackHandler?.(null);
         resolve({
           ws,
           url: sess.savedUrl,
@@ -1348,7 +1537,17 @@ function connectAndLobby(ui) {
     }
 
     function renderLobby(m) {
+      const firstEnter = view !== 'lobby';
       view = 'lobby';
+      if (firstEnter) onNavChange?.('online-lobby');
+      registerBackHandler?.(() => {
+        if (ui.modalOpen) {
+          document.querySelector('#modal-box [data-close]')?.click();
+          return;
+        }
+        leaveLobby();
+      });
+
       sess.isHost = m.host === sess.mySeat;
       const curMapId = m.mapId || DEFAULT_MAP_ID;
       const curModeId = m.mode || 'party';
@@ -1357,15 +1556,33 @@ function connectAndLobby(ui) {
       const inviteUrl = `${location.origin}${location.pathname}?room=${m.code}`;
       const myPlayer = m.players.find(p => p.seat === sess.mySeat);
       const amReady = !!myPlayer?.ready;
+      const myTokenIdx = myPlayer?.tokenIdx ?? (sess.mySeat >= 0 ? sess.mySeat % 8 : 0);
+
+      const takenBy = {};
+      for (const p of m.players) {
+        if (p.seat !== sess.mySeat && p.tokenIdx != null) {
+          takenBy[p.tokenIdx] = p.name;
+        }
+      }
 
       const rows = m.players.map(p => {
-        const tIdx = p.tokenIdx ?? p.seat;
+        const tIdx = p.tokenIdx ?? (p.seat % 8);
+        const tIcon = TOKEN_ICONS[tIdx] || '🎲';
         const tName = tIdx < 8 ? (TOKEN_NAMES[tIdx] || '') : '';
+        const isMe = p.seat === sess.mySeat;
+        const namePart = (isMe && editingName)
+          ? `<span class="ol-rename-row">
+              <input id="ol-rename-input" maxlength="12" value="${escHtml(p.name)}" />
+              <button type="button" class="primary" id="ol-rename-ok">✓</button>
+              <button type="button" id="ol-rename-cancel">✕</button>
+            </span>`
+          : `<span>${p.seat + 1}. ${escHtml(p.name)}${isMe ? tr('online.you') : ''}</span>
+             ${isMe ? `<button type="button" class="ol-rename-btn" id="ol-rename-open" title="${escHtml(tr('online.renameTitle'))}">✏️</button>` : ''}`;
         return `
         <div class="ol-player">
           <span class="ol-dot" style="background:${PLAYER_COLORS_CSS[p.seat]}"></span>
-          <span>${p.seat + 1}. ${p.name}${p.seat === sess.mySeat ? tr('online.you') : ''}</span>
-          ${tName ? `<span class="setup-token-badge">${tName}</span>` : ''}
+          ${namePart}
+          ${tName ? `<span class="setup-token-badge">${tIcon} ${escHtml(tName)}</span>` : ''}
           ${p.isAI ? '<span class="ol-ai">AI</span>' : ''}
           ${p.seat === m.host ? `<span class="ol-host">👑 ${tr('online.host')}</span>` : ''}
           ${!p.isAI && p.seat !== m.host
@@ -1374,7 +1591,7 @@ function connectAndLobby(ui) {
               : `<span class="ol-unready">⏳ ${tr('online.wait')}</span>`)
             : ''}
           ${sess.isHost && p.seat !== m.host
-            ? `<button type="button" class="ol-kick" data-kick="${p.seat}" title="${tr('online.kick')}">✕</button>`
+            ? `<button type="button" class="ol-kick" data-kick="${p.seat}" title="${escHtml(tr('online.kick'))}">✕</button>`
             : ''}
         </div>`;
       }).join('');
@@ -1403,6 +1620,10 @@ function connectAndLobby(ui) {
           </div>`;
 
       const el = showOverlay(`
+        <div class="ol-topbar">
+          <button type="button" class="ol-back-btn" id="ol-leave">← ${tr('online.leaveRoom')}</button>
+          <button type="button" class="ol-gear-btn" id="ol-settings" title="${escHtml(tr('ui.settings.title'))}">⚙️</button>
+        </div>
         <h1>🌐 ${tr('online.roomLobby')}</h1>
         <div class="ol-code">${m.code}</div>
         <div class="ol-row" style="margin:6px 0 10px;">
@@ -1412,15 +1633,64 @@ function connectAndLobby(ui) {
         ${configHtml}
         <p class="ol-hint" style="margin:0 0 10px;">${tr('online.shareTheRoomCodeOr')}</p>
         ${rows}
+        <div class="ol-token-section">
+          <div class="ol-token-title">${tr('online.pickYourToken')}</div>
+          <div id="ol-token-grid">${renderTokenGridHtml({ selected: myTokenIdx, takenBy, compact: true })}</div>
+        </div>
         ${sess.isHost ? `
           <div class="ol-row">
-            <button class="ol-btn" id="ol-addai">＋ AI</button>
+            <button class="ol-btn" id="ol-addai" ${m.players.length >= (m.maxSeats || 8) ? 'disabled' : ''}>＋ AI</button>
             <button class="ol-btn" id="ol-rmai">－ AI</button>
           </div>
           <button class="ol-btn primary" id="ol-start" ${m.players.length >= 2 ? '' : 'disabled'}>${tr('online.startMatch')}</button>`
         : `
           <button class="ol-btn${amReady ? '' : ' primary'}" id="ol-ready">${amReady ? tr('online.unready') : tr('online.ready2')}</button>
           <p class="ol-wait">${tr('online.waitingForHostToStart')}</p>`}`);
+
+      el.querySelector('#ol-leave').onclick = () => leaveLobby();
+      el.querySelector('#ol-settings').onclick = () => onOpenSettings?.({ isOnline: true, inGame: false });
+
+      const tkRoot = el.querySelector('#ol-token-grid');
+      bindTokenGrid(tkRoot, (idx) => {
+        if (idx === myTokenIdx) return;
+        setSetting('profileToken', idx);
+        ws?.send(JSON.stringify({ t: 'setToken', tokenIdx: idx }));
+      });
+
+      const renameOpen = el.querySelector('#ol-rename-open');
+      if (renameOpen) {
+        renameOpen.onclick = () => {
+          editingName = true;
+          renderLobby(m);
+          el.querySelector('#ol-rename-input')?.focus();
+        };
+      }
+      const renameInput = el.querySelector('#ol-rename-input');
+      const submitRename = () => {
+        const nextName = (renameInput?.value || '').trim().slice(0, 12);
+        if (!nextName) { ui.toast(tr('server.protocol.nameRequired')); return; }
+        editingName = false;
+        sess.myName = nextName;
+        sess.savedName = nextName;
+        setSetting('profileName', nextName);
+        try {
+          sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+            code: sess.code,
+            name: nextName,
+            sessionToken: sess.sessionToken,
+            url: sess.savedUrl,
+          }));
+        } catch { /* */ }
+        ws?.send(JSON.stringify({ t: 'setName', name: nextName }));
+      };
+      if (renameInput) {
+        renameInput.onkeydown = (e) => {
+          if (e.key === 'Enter') submitRename();
+          else if (e.key === 'Escape') { editingName = false; renderLobby(m); }
+        };
+        el.querySelector('#ol-rename-ok').onclick = submitRename;
+        el.querySelector('#ol-rename-cancel').onclick = () => { editingName = false; renderLobby(m); };
+      }
 
       el.querySelector('#ol-copy-code').onclick = async () => {
         const ok = await copyText(m.code);

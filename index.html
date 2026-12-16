@@ -15,8 +15,8 @@
 <body>
   <canvas id="scene"></canvas>
 
-  <!-- Nút chuyển ngôn ngữ VI / EN nổi toàn cục -->
-  <button id="btn-lang-global" class="lang-toggle-btn" type="button" data-i18n-title="lang.toggleTitle" title="Chuyển ngôn ngữ (Tiếng Việt / English)">🇻🇳 VI | EN</button>
+  <!-- Hiển thị FPS / Ping (bật/tắt trong Cài đặt) -->
+  <div id="perf-overlay" class="perf-overlay hidden" aria-hidden="true"></div>
 
   <!-- Bảng người chơi -->
   <div id="players" class="hidden"></div>
@@ -102,7 +102,7 @@
           <button id="btn-market" data-i18n="hud.market">🏴 Chợ đen</button>
           <button id="btn-draw" data-i18n="hud.draw" data-i18n-title="hud.drawTitle" title="Trả phí rút gói thẻ vật phẩm">🃏 Rút bài</button>
           <button id="btn-camera" data-i18n="hud.camera">📷 Theo dõi</button>
-          <button id="btn-settings" data-i18n="hud.settings">⚙️ AI</button>
+          <button id="btn-settings" data-i18n="hud.settings">⚙️ Cài đặt</button>
         </div>
         <button id="btn-end" class="hud-end" data-i18n="hud.end">Kết thúc lượt ➜</button>
       </div>
@@ -192,6 +192,7 @@
   <!-- Màn hình bắt đầu -->
   <div id="start-screen">
     <div class="start-card">
+      <button type="button" id="btn-start-settings" class="start-settings-btn" data-i18n-title="ui.settings.title" title="Cài đặt">⚙️</button>
       <h1 data-i18n-html="start.titleHtml">🌆 CỜ TỶ PHÚ <span>3D</span></h1>
       <p class="subtitle" data-i18n="start.subtitle">Bản đồ Việt Nam · Nhật Bản · Châu Âu · 2–34 người chơi · Đối thủ AI · Chu kỳ ngành · Chứng khoán IPO</p>
       <div id="continue-game" class="hidden">

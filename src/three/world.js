@@ -103,6 +103,8 @@ export class World {
     const S = 20;
     Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 5, far: 70 });
     this.scene.add(sun);
+    this._sun = sun;
+    this._frameListeners = new Set();
 
     const ground = new THREE.Mesh(
       new THREE.CircleGeometry(70, 48),
@@ -327,11 +329,35 @@ export class World {
     });
   }
 
+  /** Adjust renderer pixel ratio and shadow casting (used by Settings -> Graphics). */
+  setGraphics({ pixelRatio = 2, shadows = true } = {}) {
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, pixelRatio));
+    const shad = !!shadows;
+    if (this.renderer.shadowMap.enabled !== shad) {
+      this.renderer.shadowMap.enabled = shad;
+      if (this._sun) this._sun.castShadow = shad;
+      this.scene.traverse((o) => {
+        if (o.isMesh && o.material) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) m.needsUpdate = true;
+        }
+      });
+    }
+    this.resize();
+  }
+
+  /** Subscribe to each rendered frame; returns an unsubscribe function. */
+  onFrame(fn) {
+    this._frameListeners.add(fn);
+    return () => this._frameListeners.delete(fn);
+  }
+
   start() {
     const loop = (now) => {
       requestAnimationFrame(loop);
       const dt = Math.min(0.05, this.time ? (now - this.time) / 1000 : 0.016);
       this.time = now;
+      for (const fn of this._frameListeners) fn(now, dt);
       for (const a of [...this.animations]) a.update(now);
 
       // 智能镜头
