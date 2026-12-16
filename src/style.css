@@ -3741,3 +3741,61 @@ html[lang="en"] #stock-market.readonly .stock-market-head h2::after {
   transform: translateY(-1px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), 0 0 16px rgba(240, 199, 94, 0.25);
 }
+
+/* ---------- UX polish: layout, mobile, accessibility ---------- */
+/* HUD: cột tự co giãn theo số nút đang hiện (Party 5 nút, Tycoon 9 nút) — không còn nút lẻ dòng / cột trống */
+.hud-ops { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
+@media (max-width: 640px) {
+  .hud-ops { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
+}
+@media (pointer: coarse) {
+  .hud-ops button, #actions .hud-roll, #actions .hud-end { min-height: 44px; }
+}
+
+/* Viền focus rõ ràng khi điều khiển bằng bàn phím */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* Màn hình bắt đầu: cuộn được và gọn trên điện thoại */
+#start-screen {
+  overflow-y: auto;
+  align-items: flex-start; /* + margin:auto ở thẻ con: vẫn căn giữa nhưng không cắt mất phần trên khi nội dung dài */
+  padding: max(16px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+}
+.start-card { max-width: min(760px, 100%); margin: auto; }
+.start-card .link-btn {
+  background: none; border: none; padding: 0; border-radius: 4px;
+  color: #ff8a80; font-size: 12px; text-decoration: underline; text-underline-offset: 2px;
+}
+.start-card .link-btn:hover:not(:disabled) { background: none; transform: none; color: #ffb3ad; }
+@media (max-width: 640px) {
+  .start-card { padding: 22px 16px; border-radius: 16px; }
+  .start-card h1 { font-size: 34px; }
+  .start-card h1 span { font-size: 24px; }
+  .subtitle { font-size: 13px; margin-bottom: 16px; }
+  button.big { font-size: 17px; padding: 12px 20px; width: 100%; }
+  .hint { font-size: 11px; }
+  .lang-toggle-btn { top: 8px; right: 8px; }
+}
+
+/* Toast không tràn màn hình hẹp */
+#toast {
+  max-width: calc(100vw - 32px);
+  text-align: center;
+  line-height: 1.4;
+}
+
+/* Tôn trọng thiết lập giảm chuyển động của hệ điều hành */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
