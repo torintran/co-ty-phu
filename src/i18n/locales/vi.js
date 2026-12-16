@@ -1249,6 +1249,9 @@ export default {
 
   // ---- ui.blackMarket ----
   'ui.blackMarket.cardBlackMarket': 'Chợ Đen Thẻ Bài',
+  'ui.blackMarket.sellFromHand': 'Đăng bán thẻ trên tay (chọn giá ½ / 1× / 2×)',
+  'ui.blackMarket.listedFromHand': '🏴 {playerName} đăng bán {metaIcon}{metaName} lên Chợ Đen với giá {money}',
+  'ui.blackMarket.noHandCardsToSell': 'Không còn thẻ nào trên tay để đăng bán.',
   'ui.blackMarket.canBuy': 'Còn mua được {room}',
   'ui.blackMarket.boughtFromBlackMarket': '{playerName} mua {metaIcon}{metaName} từ Chợ Đen ({money})',
   'ui.blackMarket.purchaseFailedInsufficientCashHand': 'Mua thất bại (thiếu tiền hoặc bài đầy)',

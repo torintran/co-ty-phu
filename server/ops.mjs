@@ -236,6 +236,17 @@ export function executeOp(room, seat, msg, err) {
       room.broadcast({ t: 'marketRefresh' });
       return tr('server.ops.listedOnBlackMarket', { pName: p.name, v: ITEMS[target]?.icon || '🃏', v2: ITEMS[target]?.name || target, money: formatMoney(price) });
     }
+    case 'listHandCard': {
+      const item = msg.item;
+      const rawPrice = Number(msg.price);
+      const price = Number.isFinite(rawPrice) ? Math.max(1, Math.min(ttc(100_000), Math.round(rawPrice))) : ttc(10);
+      if (needStamina(STAMINA_BLACKMARKET)) return lowStamina(STAMINA_BLACKMARKET);
+      const r = g.sellHandCardToMarket(p, item, price);
+      if (!r) return err(tr('server.ops.cardIsNotInPending'));
+      spendStamina(STAMINA_BLACKMARKET);
+      room.broadcast({ t: 'marketRefresh' });
+      return tr('server.ops.listedOnBlackMarket', { pName: p.name, v: ITEMS[r.item]?.icon || '🃏', v2: ITEMS[r.item]?.name || r.item, money: formatMoney(r.price) });
+    }
     case 'buyCard': {
       const listingId = Number(msg.listingId);
       if (needStamina(STAMINA_BLACKMARKET)) return lowStamina(STAMINA_BLACKMARKET);

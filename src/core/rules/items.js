@@ -134,6 +134,17 @@ export class ItemsMixin {
     return id;
   }
 
+  /** Actively list 1 card from the player's hand onto the Black Market */
+  sellHandCardToMarket(seller, item, price) {
+    if (!seller || seller.bankrupt) return null;
+    if ((seller.items?.[item] || 0) <= 0) return null;
+    if (!Number.isFinite(price) || price <= 0) return null;
+    const p = Math.round(price);
+    seller.items[item]--;
+    const id = this.listOnMarket(seller, item, p);
+    return { id, item, price: p };
+  }
+
   canBuyFromMarket(buyer, listingId) {
     const entry = this.blackMarket.find(e => e.id === listingId);
     if (!entry || entry.sellerId === buyer.id) return false;

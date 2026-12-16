@@ -456,6 +456,37 @@ await test('paid draw is blocked when hand is full and never charges for an empt
   assert.equal(p.money, cashBefore - PAID_DRAW_COST, 'money deducted only when card is granted');
 });
 
+await test('black market supports selling hand cards, buying, and unlisting within HAND_CAP', () => {
+  const g = new GameState(twoPlayers(), { mode: 'tycoon' });
+  const seller = g.players[0];
+  const buyer = g.players[1];
+  seller.items = { remote: 1, permit: 1 };
+  buyer.items = { permit: 1 };
+  const sellerCash0 = seller.money;
+  const buyerCash0 = buyer.money;
+
+  // Seller lists a card from hand
+  const listed = g.sellHandCardToMarket(seller, 'remote', ttc(15));
+  assert.ok(listed && listed.id > 0);
+  assert.equal(seller.items.remote, 0, 'card removed from seller hand');
+  assert.equal(g.blackMarket.length, 1);
+
+  // Buyer buys it
+  const bought = g.buyFromMarket(buyer, listed.id);
+  assert.ok(bought && bought.item === 'remote');
+  assert.equal(buyer.items.remote, 1, 'card added to buyer hand');
+  assert.equal(buyer.money, buyerCash0 - ttc(15));
+  assert.equal(seller.money, sellerCash0 + ttc(15));
+  assert.equal(g.blackMarket.length, 0);
+
+  // Seller lists permit and then unlists it back to hand
+  const listed2 = g.sellHandCardToMarket(seller, 'permit', ttc(5));
+  assert.ok(listed2);
+  const unlisted = g.unlistFromMarket(seller, listed2.id);
+  assert.ok(unlisted && unlisted.item === 'permit');
+  assert.equal(seller.items.permit, 1, 'unlisted card returned to hand');
+});
+
 let failed = 0;
 for (const [name, ok, err] of results) {
   console.log(`${ok ? '✅' : '❌'} ${name}`);

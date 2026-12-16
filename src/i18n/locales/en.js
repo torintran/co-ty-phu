@@ -1249,6 +1249,9 @@ export default {
 
   // ---- ui.blackMarket ----
   'ui.blackMarket.cardBlackMarket': 'Card Black Market',
+  'ui.blackMarket.sellFromHand': 'Sell Card from Hand (pick ½ / 1× / 2× price)',
+  'ui.blackMarket.listedFromHand': '🏴 {playerName} listed {metaIcon}{metaName} on the Black Market for {money}',
+  'ui.blackMarket.noHandCardsToSell': 'No cards in hand to list.',
   'ui.blackMarket.canBuy': 'Can buy {room}',
   'ui.blackMarket.boughtFromBlackMarket': '{playerName} bought {metaIcon}{metaName} from Black Market ({money})',
   'ui.blackMarket.purchaseFailedInsufficientCashHand': 'Purchase failed (insufficient cash / hand full)',

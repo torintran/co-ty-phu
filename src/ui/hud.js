@@ -335,7 +335,7 @@ export class HudMixin {
    */
   setButtons({
     roll = false, build = false, end = false, bank = false,
-    trade = false, company = false, stock = true, draw = false,
+    trade = false, company = false, stock = true, draw = false, market = false,
   }) {
     this.el.btnRoll.disabled = !roll;
     this.el.btnBuild.disabled = !build;
@@ -345,6 +345,7 @@ export class HudMixin {
     this.el.btnCompany.disabled = !company;
     if (this.el.btnStock) this.el.btnStock.disabled = !stock;
     if (this.el.btnDraw) this.el.btnDraw.disabled = !draw;
+    if (this.el.btnMarket) this.el.btnMarket.disabled = !market;
   }
 
   setDrawLabel(text) {

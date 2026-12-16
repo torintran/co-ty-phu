@@ -306,7 +306,7 @@ class BrowserAdapter {
     this._setTurn(() => livingRentOn
       ? tr('main.rollDiceClickHandCards', { pName: p.name, v: p.stamina || 100, v2: p.money < ttc(100) ? tr('main.rollDiceClickHandCards.lowCash') : '' })
       : tr('main.rollDiceClickHandCards2', { pName: p.name, v: p.money < ttc(100) ? tr('main.rollDiceClickHandCards2.lowCash') : '' }));
-    this.ui.setButtons({ roll: true, build: true, bank: true, trade: true, company: true, stock: true });
+    this.ui.setButtons({ roll: true, build: true, bank: true, trade: true, company: true, stock: true, market: true });
     if (p.money < ttc(100)) this.ui.toast(tr('main.lowCashRollFeeIncreases'), 3000);
     this._panelTarget = p;
     this._rollBoost = false;
@@ -396,7 +396,7 @@ class BrowserAdapter {
       const full = count >= HAND_CAP;
       const left = Math.max(0, 3 - (p.paidDrawsUsed || 0));
       this.ui.setButtons({
-        end: true, build: true, bank: true, trade: true, company: true, stock: true, draw: can,
+        end: true, build: true, bank: true, trade: true, company: true, stock: true, draw: can, market: true,
       });
       if (full) {
         this.ui.setDrawLabel(`🃏 ${tr('main.drawHandFull', { cur: count, max: HAND_CAP })}`);
