@@ -24,7 +24,7 @@ import { DanmakuMixin } from './world/danmaku.js';
 
 // Public API of this module (other files import these from here).
 export { preloadCardTextures };
-export { preloadTextures, preloadTileArt } from './world/materials.js';
+export { preloadTextures } from './world/materials.js';
 export { MAX_PLAYERS, PLAYER_COLORS, PLAYER_COLORS_CSS, TOKEN_NAMES, tilePosition } from './world/layout.js';
 
 export class World {
@@ -209,9 +209,10 @@ export class World {
       }
 
       const top = this.tileTopMeshes?.[i];
+      if (top) this._replaceTileProp(i, t, top.parent);
       if (top?.material) {
         const oldTex = top.material.map;
-        const newTex = makeTileTopTexture(t, i, this._groups);
+        const newTex = makeTileTopTexture(t, i, this._groups, { hasProp: !!this.tileProps?.[i] });
         top.material.map = newTex;
         top.material.needsUpdate = true;
         if (oldTex && !oldTex.userData?.shared) oldTex.dispose();

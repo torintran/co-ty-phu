@@ -67,70 +67,12 @@ export function preloadTextures() {
         );
       }),
     ),
-    preloadTileArt(),
   ]);
-}
-
-// ---------- 地砖艺术面（行业/特殊格）----------
-export const TILE_ART = Object.create(null);
-
-export const TILE_ART_FILES = {
-  agriculture: 'tiles/ind_agriculture.jpg',
-  ecommerce: 'tiles/ind_ecommerce.jpg',
-  culture: 'tiles/ind_culture.jpg',
-  energy: 'tiles/ind_energy.jpg',
-  biotech: 'tiles/ind_biotech.jpg',
-  semiconductor: 'tiles/ind_semiconductor.jpg',
-  ai: 'tiles/ind_ai.jpg',
-  fintech: 'tiles/ind_fintech.jpg',
-  railroad: 'tiles/special_railroad.jpg',
-  utility: 'tiles/special_utility.jpg',
-  go: 'tiles/special_go.jpg',
-  jail: 'tiles/special_jail.jpg',
-  parking: 'tiles/special_parking.jpg',
-  gotojail: 'tiles/special_gotojail.jpg',
-  chance: 'tiles/special_chance.jpg',
-  chest: 'tiles/special_chest.jpg',
-  tax: 'tiles/special_tax.jpg',
-};
-
-/** 预加载地砖艺术贴图 */
-export function preloadTileArt() {
-  const loader = new THREE.TextureLoader();
-  return Promise.all(Object.entries(TILE_ART_FILES).map(([key, file]) =>
-    new Promise((resolve) => {
-      loader.load(
-        `/textures/${file}`,
-        (tex) => {
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-          tex.anisotropy = 8;
-          tex.userData.shared = true;
-          TILE_ART[key] = tex;
-          resolve();
-        },
-        undefined,
-        () => { console.warn(`[tile-art] missing ${file}`); resolve(); },
-      );
-    }),
-  ));
 }
 
 export function resolveGroup(colorKey, groups = INDUSTRIES) {
   if (!colorKey) return null;
   return groups?.[colorKey] || INDUSTRIES[colorKey] || null;
-}
-
-export function tileArtKey(t, groups = INDUSTRIES) {
-  if (!t) return null;
-  if (t.type === 'property') {
-    const grp = resolveGroup(t.color, groups);
-    const key = grp?.facadeKey || t.color;
-    return TILE_ART_FILES[key] ? key : null;
-  }
-  if (t.type === 'railroad') return 'railroad';
-  if (t.type === 'utility') return 'utility';
-  return TILE_ART_FILES[t.type] ? t.type : null;
 }
 
 /** 克隆一份可独立 UV 的贴图（可安全 dispose；共享底图不会被释放） */

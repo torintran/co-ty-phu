@@ -292,18 +292,18 @@ Lightweight GLB asset loader with caching, auto-normalization, and silent fallba
 
 - re-export handUI, HAND_ITEMS, preloadCardTextures
 
-### src/three/world.js (382 lines)
+### src/three/world.js (383 lines)
 Three.js 3D world: entry point and core of the World class.
 
 - re-export preloadCardTextures
-- re-export preloadTextures, preloadTileArt
+- re-export preloadTextures
 - re-export MAX_PLAYERS, PLAYER_COLORS, PLAYER_COLORS_CSS, TOKEN_NAMES, tilePosition
 - class **World**: setHandCards, clearHandCards, resize, loadMap, refreshLanguage, setPlayerCount, onPick, start
 
-### src/three/world/board.js (263 lines)
+### src/three/world/board.js (276 lines)
 World mixin: builds the 40 board tiles, tile textures, ownership plates and houses.
 
-- class **BoardMixin**: _createBoardLogoTexture, _refreshBoardLogo, _rebakeAllTileTextures, _tileSideTint, _buildBoard, setOwner, setHouses
+- class **BoardMixin**: _createBoardLogoTexture, _refreshBoardLogo, _rebakeAllTileTextures, _placeTileProp, _replaceTileProp, _tileSideTint, _buildBoard, setOwner, setHouses
 
 ### src/three/world/buildings.js (301 lines)
 3D building meshes per level/industry (houses, towers, landmarks).
@@ -374,18 +374,14 @@ World mixin: living districts (residential zones) on the board and their player 
 
 - class **LivingZonesMixin**: _buildLivingDistricts, setLivingZonesVisible, syncLivingZones
 
-### src/three/world/materials.js (274 lines)
+### src/three/world/materials.js (216 lines)
 Shared textures and materials (PBR textures, tile art preload, material helpers, disposal).
 
 - const TEX
 - const TEX_FILES
 - const BLD_TEX_KEY
 - fn preloadTextures
-- const TILE_ART
-- const TILE_ART_FILES
-- fn preloadTileArt
 - fn resolveGroup
-- fn tileArtKey
 - fn texClone
 - fn stdMat
 - fn towerMat
@@ -393,12 +389,19 @@ Shared textures and materials (PBR textures, tile art preload, material helpers,
 - fn disposeGroup
 - fn towerTexture
 
-### src/three/world/tileArt.js (175 lines)
-Canvas-baked texture for each tile top (header, icon, name, price).
+### src/three/world/tileArt.js (184 lines)
+Canvas-baked card for each tile top (colour band, icon area, name, price).
 
 - fn resolveTileIcon
 - fn wrapCanvasText
+- const TILE_TYPE_HEX
+- const TILE_LAYOUT
 - fn makeTileTopTexture
+
+### src/three/world/tileProps.js (334 lines)
+Small 3D props that stand in the icon area of special tiles (GO, jail, chance, stations, utilities...).
+
+- fn buildTileProp
 
 ### src/three/world/tokenModels.js (429 lines)
 Player token models: collectible-style pedestal + realistic procedural pieces (PBR), and the GLB table.

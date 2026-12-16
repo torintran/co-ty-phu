@@ -42,7 +42,9 @@ How the parts talk: [../ARCHITECTURE.md](../ARCHITECTURE.md).
 | Feature | Files |
 |---|---|
 | Renderer, scene, resize, loading a map, language refresh | `src/three/world.js` |
-| Board tiles, tile textures, owner plates, houses | `src/three/world/board.js`, `tileArt.js` (tile-top canvas), `layout.js` (positions) |
+| Board tiles, owner plates, houses | `src/three/world/board.js`, `layout.js` (positions) |
+| Tile card face (band, icon, name, price; drawn on a canvas, no image files) | `src/three/world/tileArt.js` (`makeTileTopTexture`, `TILE_LAYOUT`, `TILE_TYPE_HEX`) |
+| 3D props on special tiles (GO, jail, chance, tax, stations, utilities...) | `src/three/world/tileProps.js` (`buildTileProp`), placed by `_placeTileProp` in `board.js` |
 | Building meshes per level | `src/three/world/buildings.js` |
 | Player tokens and movement | `src/three/world/tokens.js` (placement, moves, animation), `src/three/world/tokenModels.js` (pedestal, procedural pieces, `TOKEN_GLB` table), `src/three/assetLoader.js` |
 | Dice | `src/three/world/dice.js`, `diceFaces.js` |
@@ -94,3 +96,9 @@ How the parts talk: [../ARCHITECTURE.md](../ARCHITECTURE.md).
   (0..7, order in `BUILDERS`) to `TOKEN_GLB` in `src/three/world/tokenModels.js` (fit, size, idle/move
   clip names), and record its source and licence in `public/CREDITS.md` and `NOTICE`. Without a GLB the
   procedural piece is used.
+- **Change how a tile card looks:** edit `makeTileTopTexture` in `src/three/world/tileArt.js`; positions
+  of icon, name and price are in `TILE_LAYOUT` (props use `iconY` too). Check with English and
+  Vietnamese names, since long names switch to two lines.
+- **Add a 3D prop for a tile type:** write a builder in `src/three/world/tileProps.js` (prop stands on
+  y = 0, faces +Z, about 0.5 wide) and add its case to `buildTileProp`. Parts are merged per material
+  by `bakeProp`, so use as many small meshes as you like.
