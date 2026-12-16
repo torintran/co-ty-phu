@@ -1,6 +1,6 @@
 // Board geometry constants (tile size, positions, token slots) and player colours/token names.
 import * as THREE from 'three';
-import { L } from '../../i18n/index.js';
+import { tr } from '../../i18n/index.js';
 
 export const MAX_PLAYERS = 34;
 
@@ -33,25 +33,27 @@ export const PLAYER_COLORS = _colors.hex;
 
 export const PLAYER_COLORS_CSS = _colors.css;
 
+/** Locale keys of the 8 token kinds (index = player id % 8). Names live in src/i18n/locales/*.js. */
 export const TOKEN_LABELS = [
-  ['Xe Máy', 'Motorbike'],
-  ['Siêu Xe', 'Sports Car'],
-  ['Nón Lá', 'Conical Hat'],
-  ['Thuyền Rồng', 'Dragon Boat'],
-  ['Tàu Cao Tốc', 'Bullet Train'],
-  ['Máy Bay', 'Jet Plane'],
-  ['Robot AI', 'AI Robot'],
-  ['Cún Cưng', 'Shiba Pup'],
+  'token.motorbike',
+  'token.sportsCar',
+  'token.conicalHat',
+  'token.dragonBoat',
+  'token.bulletTrain',
+  'token.jetPlane',
+  'token.aiRobot',
+  'token.shibaPup',
 ];
 
+/** Translated token names: TOKEN_NAMES[i] and TOKEN_NAMES.map(fn) follow the current language. */
 export const TOKEN_NAMES = new Proxy(TOKEN_LABELS, {
   get(target, prop) {
     if (typeof prop === 'string' && /^\d+$/.test(prop)) {
-      const pair = target[Number(prop)];
-      return pair ? L(pair[0], pair[1]) : undefined;
+      const key = target[Number(prop)];
+      return key ? tr(key) : undefined;
     }
     if (prop === 'map') {
-      return (fn) => target.map((pair, i) => fn(L(pair[0], pair[1]), i));
+      return (fn) => target.map((key, i) => fn(tr(key), i));
     }
     return Reflect.get(target, prop);
   },

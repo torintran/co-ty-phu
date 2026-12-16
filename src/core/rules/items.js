@@ -1,6 +1,6 @@
 // GameState mixin: item cards (hand cards) and their effects.
 import { FREE_DRAWS_PER_TURN, HAND_CAP, ITEMS, ITEM_DRAW_WEIGHTS, ITEM_MARKET_BASE, ITEM_STACK_CAP, PAID_DRAWS_PER_TURN, PAID_DRAW_COST, ttc } from '../../data/tiles.js';
-import { L } from '../../i18n/index.js';
+import { tr } from '../../i18n/index.js';
 import { PROPERTY_TYPES } from './shared.js';
 
 export class ItemsMixin {
@@ -109,7 +109,7 @@ export class ItemsMixin {
 
   /** 格式化抽牌结果文案 */
   formatDrawLoot(got) {
-    if (!got?.length) return L('(Trống)', '(Empty)');
+    if (!got?.length) return tr('rules.items.empty');
     return got.map(g => `${g.icon}${g.name}×${g.n}`).join(', ');
   }
 

@@ -1,6 +1,6 @@
 // UI mixin: start screen (map, mode, players, online entry).
 import { $ } from './helpers.js';
-import { L, getLang } from '../i18n/index.js';
+import { tr, getLocaleTag } from '../i18n/index.js';
 import { DEFAULT_MAP_ID, getMap, listMaps } from '../maps/registry.js';
 import { setActiveCurrency } from '../data/currency.js';
 import { MAX_PLAYERS, PLAYER_COLORS_CSS, TOKEN_NAMES } from '../three/world.js';
@@ -33,12 +33,9 @@ export class StartScreenMixin {
       const renderSaveInfo = () => {
         if (saveInfo && continueWrap) {
           continueWrap.classList.remove('hidden');
-          const loc = getLang() === 'en' ? 'en-US' : 'vi-VN';
+          const loc = getLocaleTag();
           const dt = new Date(saveInfo.at).toLocaleString(loc, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-          $('#continue-info').textContent = L(
-            `${saveInfo.total} người · Còn sống ${saveInfo.alive} · Lượt ${saveInfo.turn} · ${dt}`,
-            `${saveInfo.total} players · ${saveInfo.alive} alive · Turn ${saveInfo.turn} · ${dt}`,
-          );
+          $('#continue-info').textContent = tr('ui.startScreen.playersAliveTurn', { saveInfoTotal: saveInfo.total, saveInfoAlive: saveInfo.alive, saveInfoTurn: saveInfo.turn, dt });
         }
       };
       if (saveInfo && continueWrap) {
@@ -49,7 +46,7 @@ export class StartScreenMixin {
           resolve({ continue: true });
         };
         $('#btn-delete-save').onclick = () => {
-          if (!window.confirm(L('Xóa bản lưu ván trước? Không thể khôi phục lại.', 'Delete the saved game? This cannot be undone.'))) return;
+          if (!window.confirm(tr('ui.startScreen.deleteTheSavedGameThis'))) return;
           localStorage.removeItem('df_save_v1');
           saveInfo = null;
           continueWrap.classList.add('hidden');
@@ -60,7 +57,7 @@ export class StartScreenMixin {
       let selectedMapId = DEFAULT_MAP_ID;
       let selectedMode = 'party';
       setActiveCurrency(getMap(selectedMapId)?.currency);
-      const defaultNameFor = (i) => L(`Người chơi ${i + 1}`, `Player ${i + 1}`);
+      const defaultNameFor = (i) => tr('common.player2', { v: i + 1 });
       const isAutoDefault = (v, i) => !v || v === `Người chơi ${i + 1}` || v === `Player ${i + 1}` || v === `玩家${i + 1}`;
       const defaults = Array.from({ length: MAX_PLAYERS }, (_, i) => defaultNameFor(i));
       const aiFlags = Array.from({ length: MAX_PLAYERS }, (_, i) => i !== 0);
@@ -97,14 +94,14 @@ export class StartScreenMixin {
           {
             id: 'party',
             icon: '🎉',
-            title: L('Party Mode — Chơi nhanh', 'Party Mode — Quick Fun'),
-            sub: L('Đấu giá đất · Không chứng khoán/thể lực · 45s/lượt', 'Auctions · No stocks/stamina · 45s/turn'),
+            title: tr('ui.startScreen.partyModeQuickFun'),
+            sub: tr('ui.startScreen.auctionsNoStocksStamina45s'),
           },
           {
             id: 'tycoon',
             icon: '💼',
-            title: L('Tycoon Mode — Nâng cao', 'Tycoon Mode — Full Economy'),
-            sub: L('Chứng khoán IPO · Công ty · Thể lực · 60s/lượt', 'IPO Stocks · Companies · Stamina · 60s/turn'),
+            title: tr('ui.startScreen.tycoonModeFullEconomy'),
+            sub: tr('ui.startScreen.ipoStocksCompaniesStamina60s'),
           },
         ];
         md.innerHTML = modes.map((m) => `
@@ -132,7 +129,7 @@ export class StartScreenMixin {
           b.type = 'button';
           const isPrimary = PRIMARY_COUNTS.includes(n);
           b.className = `qc-chip${isPrimary ? ' qc-primary' : ' qc-extra'}${count === n ? ' active' : ''}`;
-          b.textContent = L(`${n} người`, `${n}P`);
+          b.textContent = tr('ui.startScreen.p', { n });
           if (!isPrimary) b.style.opacity = count === n ? '1' : '0.72';
           if (count === n) {
             b.style.borderColor = 'var(--gold)';
@@ -148,7 +145,7 @@ export class StartScreenMixin {
         renderMapPicker();
         renderModePicker();
         renderQuickChips();
-        this.el.countLabel.textContent = L(`${count} người chơi`, `${count} Players`);
+        this.el.countLabel.textContent = tr('ui.startScreen.players', { count });
         this.el.countLabel.style.color = count > 8 ? 'var(--gold)' : '';
         this.el.playerSetup.innerHTML = '';
         const tokenIcons = ['🛵', '🏎️', '👒', '🐉', '🚄', '✈️', '🤖', '🐕'];
@@ -167,7 +164,7 @@ export class StartScreenMixin {
             <input maxlength="12" value="${defaults[i]}" data-i="${i}" />
             ${tBadge}
             <select data-i="${i}">
-              <option value="human" ${aiFlags[i] ? '' : 'selected'}>🧑 ${L('Người', 'Human')}</option>
+              <option value="human" ${aiFlags[i] ? '' : 'selected'}>🧑 ${tr('ui.startScreen.human')}</option>
               <option value="ai" ${aiFlags[i] ? 'selected' : ''}>🤖 AI</option>
             </select>`;
           this.el.playerSetup.appendChild(row);
@@ -189,7 +186,7 @@ export class StartScreenMixin {
         });
         const ais = rows.map((row) => row.querySelector('select')?.value === 'ai');
         if (ais.every((a) => a)) {
-          this.toast?.(L('Toàn bộ AI · Chế độ tự động xem trận đấu', 'All AI · Auto-spectate match'), 2000);
+          this.toast?.(tr('ui.startScreen.allAiAutoSpectateMatch'), 2000);
         }
         this._refreshStart = null;
         this.el.startScreen.classList.add('hidden');

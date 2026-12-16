@@ -1,5 +1,5 @@
 // UI mixin: pickers for choosing a player or a tile (card targets).
-import { L } from '../i18n/index.js';
+import { tr } from '../i18n/index.js';
 import { formatMoney } from '../data/tiles.js';
 import { PLAYER_COLORS_CSS } from '../three/world.js';
 import { gameGroups, gameTiles } from './helpers.js';
@@ -19,9 +19,9 @@ export class PickersMixin {
   openPickOverlay(cfg) {
     const {
       title,
-      sub = L('Nhấn vào lựa chọn bên dưới để xác nhận', 'Click an option below to confirm'),
+      sub = tr('ui.pickers.clickAnOptionBelowTo'),
       options = [],
-      cancelLabel = L('Hủy', 'Cancel'),
+      cancelLabel = tr('common.cancel'),
       cols,
     } = cfg || {};
     let root = document.getElementById('dice-pick-overlay');
@@ -38,10 +38,10 @@ export class PickersMixin {
       <div class="dice-pick-backdrop"></div>
       <div class="dice-pick-stage">
         <header class="dice-pick-head">
-          <h2>${title || L('Vui lòng chọn', 'Please select')}</h2>
+          <h2>${title || tr('ui.pickers.pleaseSelect')}</h2>
           ${sub ? `<p>${sub}</p>` : ''}
         </header>
-        <div class="dice-pick-grid pick-option-grid" style="--pick-cols:${colN}" role="listbox" aria-label="${title || L('Lựa chọn', 'Options')}">
+        <div class="dice-pick-grid pick-option-grid" style="--pick-cols:${colN}" role="listbox" aria-label="${title || tr('ui.pickers.options')}">
           ${options.map((o) => `
             <button type="button" class="dice-face-btn pick-option-btn" data-pick="${o.id}" role="option">
               <span class="dice-face-glow"></span>
@@ -93,41 +93,41 @@ export class PickersMixin {
   askPlayer(title, players) {
     return this.openPickOverlay({
       title,
-      sub: L('Nhấn chọn người chơi mục tiêu', 'Click to choose target player'),
+      sub: tr('ui.pickers.clickToChooseTargetPlayer'),
       cols: players.length <= 3 ? players.length : 3,
       options: players.map((p) => ({
         id: p.id,
         label: p.name,
         icon: '👤',
-        meta: `${L('Tiền mặt', 'Cash')} ${formatMoney(p.money)}`,
+        meta: `${tr('common.cash')} ${formatMoney(p.money)}`,
         html: `
           <span class="pick-player-dot" style="background:${PLAYER_COLORS_CSS[p.id]}"></span>
           <span class="dice-face-label pick-option-label">${p.name}</span>
-          <span class="pick-option-meta">${L('Tiền mặt', 'Cash')} ${formatMoney(p.money)}</span>
+          <span class="pick-option-meta">${tr('common.cash')} ${formatMoney(p.money)}</span>
           ${p.isAI ? '<span class="pick-option-tag">AI</span>' : ''}
         `,
       })),
-      cancelLabel: L('Hủy', 'Cancel'),
+      cancelLabel: tr('common.cancel'),
     });
   }
 
   askChoice(title, options) {
     return this.openPickOverlay({
       title,
-      sub: L('Nhấn để chọn một mục', 'Click to confirm one option'),
+      sub: tr('ui.pickers.clickToConfirmOneOption'),
       options: options.map((o) => ({
         id: o.id,
         label: o.label,
         icon: o.icon || '✦',
         meta: o.meta,
       })),
-      cancelLabel: L('Hủy', 'Cancel'),
+      cancelLabel: tr('common.cancel'),
     });
   }
 
   askIndustry(keys, game = null) {
     const groups = gameGroups(game);
-    return this.askChoice(L('Chọn ngành', 'Choose Industry'), keys.filter(k => groups[k]).map(k => ({
+    return this.askChoice(tr('ui.pickers.chooseIndustry'), keys.filter(k => groups[k]).map(k => ({
       id: k,
       label: groups[k].name,
       icon: groups[k].icon,
@@ -138,28 +138,25 @@ export class PickersMixin {
     const tiles = gameTiles(game);
     const others = game.players.filter(p => p.id !== me.id && !p.bankrupt);
     const myTiles = game.playerProperties(me.id).filter(i => game.canSwapTile(me, i));
-    if (!myTiles.length) { this.toast(L('Bạn không có lô đất nào để đổi (phải chưa xây và chưa thế chấp)', 'You have no swappable property (must be unbuilt & unmortgaged)')); return; }
+    if (!myTiles.length) { this.toast(tr('ui.pickers.youHaveNoSwappableProperty')); return; }
     const othersWithTiles = others.filter(o => game.playerProperties(o.id).some(i => game.canSwapTile(o, i)));
-    if (!othersWithTiles.length) { this.toast(L('Đối thủ không có lô đất nào để đổi', 'No opponent has swappable property')); return; }
+    if (!othersWithTiles.length) { this.toast(tr('ui.pickers.noOpponentHasSwappableProperty')); return; }
 
     const targetId = await this.openPickOverlay({
-      title: L('🔀 Hoán đổi đất · Chọn đối thủ', '🔀 Land Swap · Pick Rival'),
-      sub: L('Chọn đối thủ muốn hoán đổi đất', 'Choose the rival to swap property with'),
+      title: tr('ui.pickers.landSwapPickRival'),
+      sub: tr('ui.pickers.chooseTheRivalToSwap'),
       options: othersWithTiles.map((p) => ({
         id: p.id,
         label: p.name,
         icon: '🤝',
-        meta: L(
-          `${game.playerProperties(p.id).filter(i => game.canSwapTile(p, i)).length} lô có thể đổi`,
-          `${game.playerProperties(p.id).filter(i => game.canSwapTile(p, i)).length} swappable`,
-        ),
+        meta: tr('ui.pickers.swappable', { filterLength: game.playerProperties(p.id).filter(i => game.canSwapTile(p, i)).length }),
       })),
     });
     if (targetId == null) return;
 
     const myTile = await this.openPickOverlay({
-      title: L('🔀 Hoán đổi đất · Đất của bạn', '🔀 Land Swap · Your Property'),
-      sub: L('Chọn lô đất bạn muốn đem đổi', 'Choose the property you want to give'),
+      title: tr('ui.pickers.landSwapYourProperty'),
+      sub: tr('ui.pickers.chooseThePropertyYouWant'),
       options: myTiles.map((i) => ({
         id: i,
         label: tiles[i].name,
@@ -172,8 +169,8 @@ export class PickersMixin {
     const opp = game.players[targetId];
     const theirList = game.playerProperties(opp.id).filter(i => game.canSwapTile(opp, i));
     const theirTile = await this.openPickOverlay({
-      title: L(`🔀 Hoán đổi đất · Đất của ${opp.name}`, `🔀 Land Swap · ${opp.name}'s Property`),
-      sub: L('Chọn lô đất bạn muốn nhận', 'Choose the property you want to receive'),
+      title: tr('ui.pickers.landSwapSProperty', { oppName: opp.name }),
+      sub: tr('ui.pickers.chooseThePropertyYouWant2'),
       options: theirList.map((i) => ({
         id: i,
         label: tiles[i].name,
@@ -191,17 +188,17 @@ export class PickersMixin {
     }
     const opts = Array.from({ length: max - min + 1 }, (_, i) => {
       const n = min + i;
-      return { id: n, label: String(n), icon: '🔢', meta: L(`Chọn ${n}`, `Pick ${n}`) };
+      return { id: n, label: String(n), icon: '🔢', meta: tr('ui.pickers.pick', { n }) };
     });
     return this.openPickOverlay({
       title,
-      sub: L(`Chọn từ ${min} đến ${max}`, `Choose ${min} – ${max}`),
+      sub: tr('ui.pickers.choose', { min, max }),
       options: opts,
       cols: Math.min(6, opts.length),
     });
   }
 
-  askDiceFace(title = L('🎯 Xúc xắc điều khiển: Chọn số điểm', '🎯 Loaded Dice: Pick Roll')) {
+  askDiceFace(title = tr('common.loadedDicePickRoll')) {
     let root = document.getElementById('dice-pick-overlay');
     if (!root) {
       root = document.createElement('div');
@@ -215,19 +212,19 @@ export class PickersMixin {
       <div class="dice-pick-stage">
         <header class="dice-pick-head">
           <h2>${title}</h2>
-          <p>${L('Nhấn mặt xúc xắc bên dưới · Chỉ định số bước tiến · Tiêu hao 1 Xúc xắc điều khiển', 'Click a dice face below · Choose exact steps · Consumes 1 Loaded Dice')}</p>
+          <p>${tr('ui.pickers.clickADiceFaceBelow')}</p>
         </header>
-        <div class="dice-pick-grid" role="listbox" aria-label="${L('Chọn số điểm', 'Choose dice roll')}">
+        <div class="dice-pick-grid" role="listbox" aria-label="${tr('ui.pickers.chooseDiceRoll')}">
           ${[1, 2, 3, 4, 5, 6].map((n) => `
-            <button type="button" class="dice-face-btn" data-n="${n}" role="option" title="${L(`Chọn ${n} điểm`, `Roll ${n}`)}" aria-label="${L(`${n} điểm`, `${n} pips`)}">
+            <button type="button" class="dice-face-btn" data-n="${n}" role="option" title="${tr('ui.pickers.roll', { n })}" aria-label="${tr('ui.pickers.pips', { n })}">
               <span class="dice-face-glow"></span>
-              <img class="dice-face-art" src="/textures/dice/d${n}.png" alt="${L(`${n} điểm`, `${n}`)}" draggable="false"
+              <img class="dice-face-art" src="/textures/dice/d${n}.png" alt="${tr('ui.pickers.text', { n })}" draggable="false"
                 onerror="this.onerror=null;this.src='/textures/dice/d${n}.svg'" />
-              <span class="dice-face-label"><b>${n}</b> ${L('điểm', '')}</span>
+              <span class="dice-face-label"><b>${n}</b> ${tr('ui.pickers.text2')}</span>
             </button>`).join('')}
         </div>
         <footer class="dice-pick-foot">
-          <button type="button" class="dice-pick-cancel" data-n="">${L('Hủy', 'Cancel')}</button>
+          <button type="button" class="dice-pick-cancel" data-n="">${tr('common.cancel')}</button>
         </footer>
       </div>`;
     root.classList.remove('hidden');

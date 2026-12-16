@@ -7,7 +7,7 @@ import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TILES, INDUSTRIES } from '../data/tiles.js';
 import { setActiveCurrency } from '../data/currency.js';
-import { L } from '../i18n/index.js';
+import { tr } from '../i18n/index.js';
 import { handUI, preloadCardTextures } from '../ui/handUI.js';
 import { applyMixins } from '../util/mixin.js';
 import { TEX, stdMat, resolveGroup } from './world/materials.js';
@@ -270,10 +270,10 @@ export class World {
         const meta = zone.meta;
         if (zone.nameEl && meta) zone.nameEl.textContent = meta.name;
         if (zone.metaEl && meta) {
-          zone.metaEl.textContent = `${L('Xúc xắc', 'Dice')} ${meta.dice?.join('/') || '?'} · ${L('Thuê', 'Rent')}×${meta.mult ?? 1}`;
+          zone.metaEl.textContent = `${tr('common.dice')} ${meta.dice?.join('/') || '?'} · ${tr('common.rent')}×${meta.mult ?? 1}`;
         }
         const emptyEl = zone.residentsEl?.querySelector?.('.lz-empty');
-        if (emptyEl) emptyEl.textContent = L('Chưa có cư dân', 'No residents');
+        if (emptyEl) emptyEl.textContent = tr('common.noResidents');
       }
     }
 
@@ -286,7 +286,7 @@ export class World {
         const meta = g?.userData?.hqMeta;
         if (!meta?.logoMesh?.material) continue;
         const color = PLAYER_COLORS[meta.playerId % PLAYER_COLORS.length];
-        const ind = resolveGroup(meta.company.industry, this._groups) || { icon: '🏢', name: L('Công ty', 'Company'), hex: color, css: meta.css };
+        const ind = resolveGroup(meta.company.industry, this._groups) || { icon: '🏢', name: tr('common.company'), hex: color, css: meta.css };
         const oldTex = meta.logoMesh.material.map;
         const newTex = this._makeCompanyLogoTex(meta.playerName, meta.company, ind, meta.css, meta.crowd);
         meta.logoMesh.material.map = newTex;
@@ -299,7 +299,7 @@ export class World {
     if (this._jailFx) {
       this._jailFx.traverse((o) => {
         const txt = o.element?.querySelector?.('.jfx-text');
-        if (txt) txt.textContent = L('Đang bị giám sát', 'Under Review');
+        if (txt) txt.textContent = tr('common.underReview');
       });
     }
   }

@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import { destroyRoom, freeSeat, makeCode, rooms } from './rooms.mjs';
 import { getGameMode, getMap } from '../src/maps/registry.js';
-import { L } from '../src/i18n/index.js';
+import { tr } from '../src/i18n/index.js';
 import { PERSONAS } from '../src/llm/ai.js';
 import { STAMINA_DICE, formatMoney } from '../src/core/state.js';
 import { Room } from './room.mjs';
@@ -41,7 +41,7 @@ export function onMessage(ws, msg) {
       if (msg.mapId) room.mapId = getMap(msg.mapId).id;
       if (msg.mode) room.modeId = getGameMode(msg.mode).id;
       if (msg.maxSeats) room.maxSeats = Math.max(2, Math.min(HARD_MAX_SEATS, Number(msg.maxSeats) || DEFAULT_MAX_SEATS));
-      const name = String(msg.name || L('Người chơi', 'Player')).slice(0, 12);
+      const name = String(msg.name || tr('common.player')).slice(0, 12);
       const sessionToken = crypto.randomUUID();
       room.slots.push({ seat: 0, name, isAI: false, ready: true, tokenIdx: 0, sessionToken });
       room.conns.set(0, ws);
@@ -67,8 +67,8 @@ export function onMessage(ws, msg) {
       const code = String(msg.code || '').toUpperCase();
       const room = rooms.get(code);
       const err = (m) => room ? room.send(ws, { t: 'error', msg: m }) : ws.send(JSON.stringify({ t: 'error', msg: m }));
-      if (!room) return err(L('Phòng không tồn tại, hãy kiểm tra lại mã phòng', 'Room not found — please check the room code'));
-      const name = String(msg.name || L('Người chơi', 'Player')).slice(0, 12);
+      if (!room) return err(tr('server.protocol.roomNotFoundPleaseCheck'));
+      const name = String(msg.name || tr('common.player')).slice(0, 12);
       const reqToken = typeof msg.sessionToken === 'string' && msg.sessionToken ? msg.sessionToken : null;
 
       // 对局中：优先 sessionToken 重连，回退断线同名座位（解除 AI 托管）
@@ -82,7 +82,7 @@ export function onMessage(ws, msg) {
         if (!slot) {
           slot = room.slots.find(s => !s.isAI && s.name === name);
         }
-        if (!slot) return err(L('Trận đấu đã bắt đầu; hãy dùng đúng tên cũ để kết nối lại', 'Match already started; use your original name to reconnect'));
+        if (!slot) return err(tr('server.protocol.matchAlreadyStartedUseYour'));
         const seat = slot.seat;
         const old = room.conns.get(seat);
         if (old && old !== ws) try { old.close(); } catch { /* */ }
@@ -116,7 +116,7 @@ export function onMessage(ws, msg) {
             room.send(ws, { t: 'ask', reqId, kind: e.kind, ...(e.ctx || {}) });
           }
         }
-        room.log(L(`🔄 ${slot.name} đã kết nối lại`, `🔄 ${slot.name} reconnected`), 'turn');
+        room.log(tr('server.protocol.reconnected', { slotName: slot.name }), 'turn');
         room.update();
         break;
       }
@@ -145,7 +145,7 @@ export function onMessage(ws, msg) {
         }
       }
 
-      if (room.slots.length >= room.maxSeats) return err(L('Phòng đã đầy', 'Room is full'));
+      if (room.slots.length >= room.maxSeats) return err(tr('server.protocol.roomIsFull'));
       const seat = freeSeat(room);
       const sessionToken = crypto.randomUUID();
       room.slots.push({ seat, name, isAI: false, ready: false, tokenIdx: seat % 8, sessionToken });
@@ -210,7 +210,7 @@ export function onMessage(ws, msg) {
       room.slots.splice(idx, 1);
       const targetWs = room.conns.get(targetSeat);
       if (targetWs) {
-        room.send(targetWs, { t: 'kicked', msg: L('Bạn đã bị chủ phòng mời ra khỏi phòng', 'You were removed from the room by the host') });
+        room.send(targetWs, { t: 'kicked', msg: tr('server.protocol.youWereRemovedFromThe') });
         room.conns.delete(targetSeat);
         targetWs._room = null;
         try { targetWs.close(); } catch { /* */ }
@@ -221,7 +221,7 @@ export function onMessage(ws, msg) {
     case 'addAI': {
       const room = ws._room;
       if (!room || room.started || ws._seat !== room.hostSeat) return;
-      if (room.slots.length >= room.maxSeats) return room.send(ws, { t: 'error', msg: L(`Tối đa ${room.maxSeats} người chơi`, `Max ${room.maxSeats} players`) });
+      if (room.slots.length >= room.maxSeats) return room.send(ws, { t: 'error', msg: tr('server.protocol.maxPlayers', { roomMaxSeats: room.maxSeats }) });
       const seat = freeSeat(room);
       const used = new Set(room.slots.map(s => s.name));
       const persona = PERSONAS.find(p => !used.has(p.name)) || PERSONAS[seat % PERSONAS.length];
@@ -241,7 +241,7 @@ export function onMessage(ws, msg) {
     case 'start': {
       const room = ws._room;
       if (!room || room.started || ws._seat !== room.hostSeat) return;
-      if (room.slots.length < 2) return room.send(ws, { t: 'error', msg: L('Cần ít nhất 2 người chơi để bắt đầu', 'At least 2 players required to start') });
+      if (room.slots.length < 2) return room.send(ws, { t: 'error', msg: tr('server.protocol.atLeast2PlayersRequired') });
       room.start();
       break;
     }
@@ -264,7 +264,7 @@ export function onMessage(ws, msg) {
       const p = room.game.players[seat];
       room.roundEnded.add(seat);
       room.broadcast({ t: 'playerEnded', seat, stamina: p?.stamina || 0 });
-      room.log(L(`${p?.name || 'Người chơi'} kết thúc lượt`, `${p?.name || 'Player'} ended their turn`), 'muted');
+      room.log(tr('server.protocol.endedTheirTurn', { v: p?.name || tr('server.protocol.endedTheirTurn.player') }), 'muted');
       room._checkRoundEnd();
       break;
     }
@@ -277,12 +277,12 @@ export function onMessage(ws, msg) {
         if (!p || p.bankrupt || room.roundEnded.has(seat)) return;
         // 每回合每位玩家只能主动掷骰一次（双数追加由服务器内部处理）
         if (room.rolledThisRound?.has(seat)) {
-          room.sendSeat(seat, { t: 'error', msg: L('Bạn đã tung xúc xắc trong vòng này', 'You already rolled this round') });
+          room.sendSeat(seat, { t: 'error', msg: tr('server.protocol.youAlreadyRolledThisRound') });
           return;
         }
         const useStamina = room.game.mode?.enableStamina !== false;
         if (useStamina && (p.stamina || 0) < STAMINA_DICE) {
-          room.sendSeat(seat, { t: 'error', msg: L(`Không đủ thể lực, cần ${STAMINA_DICE}`, `Not enough stamina (need ${STAMINA_DICE})`) });
+          room.sendSeat(seat, { t: 'error', msg: tr('server.protocol.notEnoughStaminaNeed', { STAMINA_DICE }) });
           return;
         }
         room.rolledThisRound?.add(seat);
@@ -292,7 +292,7 @@ export function onMessage(ws, msg) {
           const accept = await room.brain.decideBuy?.(p, -1)?.then?.(() => false) || false;
           if (accept) {
             const r = room.game.pledgeSharesForLoan(p, 5);
-            if (r) room.log(L(`${p.name} cầm cố 5 lô cổ phần công ty, vay ${formatMoney(r.loan)}`, `${p.name} pledged 5 company shares for ${formatMoney(r.loan)}`), 'card');
+            if (r) room.log(tr('server.protocol.pledged5CompanySharesFor', { pName: p.name, money: formatMoney(r.loan) }), 'card');
           }
         }
         room.update();
@@ -306,13 +306,13 @@ export function onMessage(ws, msg) {
       const err = (m) => room.send(ws, { t: 'error', msg: m });
       const { buyerId, sellerId } = msg;
       const tileIdx = msg.tileIdx | 0;
-      if (seat !== buyerId && seat !== sellerId) return err(L('Chỉ có thể khởi tạo giao dịch mà bạn tham gia', 'You can only initiate trades you are part of'));
+      if (seat !== buyerId && seat !== sellerId) return err(tr('server.protocol.youCanOnlyInitiateTrades'));
       const g = room.game;
       const buyer = g.players[buyerId], seller = g.players[sellerId];
-      if (!buyer || !seller || buyerId === sellerId) return err(L('Đối tác giao dịch không hợp lệ', 'Invalid trade counterparty'));
-      if (!g.tiles[tileIdx]) return err(L('Tài sản không hợp lệ', 'Invalid property'));
+      if (!buyer || !seller || buyerId === sellerId) return err(tr('server.protocol.invalidTradeCounterparty'));
+      if (!g.tiles[tileIdx]) return err(tr('server.protocol.invalidProperty'));
       const p = Math.max(1, Math.round(Number(msg.price) || 0));
-      if (!g.canTrade(buyer, seller, tileIdx, p)) return err(L('Giao dịch không hợp lệ: thiếu tiền mặt hoặc tài sản không thể chuyển nhượng', 'Invalid trade: insufficient cash or property cannot be traded'));
+      if (!g.canTrade(buyer, seller, tileIdx, p)) return err(tr('server.protocol.invalidTradeInsufficientCashOr'));
       runTrade(room, { buyerId, sellerId, tileIdx, price: p, initiator: seat });
       break;
     }
@@ -328,7 +328,7 @@ export function onMessage(ws, msg) {
     case 'chat': {
       const room = ws._room;
       if (!room) return;
-      const name = room.slots.find(s => s.seat === ws._seat)?.name || L(`Người chơi ${ws._seat + 1}`, `Player ${ws._seat + 1}`);
+      const name = room.slots.find(s => s.seat === ws._seat)?.name || tr('common.player2', { v: ws._seat + 1 });
       room.broadcast({ t: 'chat', seat: ws._seat, name, text: String(msg.text || '').slice(0, 200) });
       break;
     }
@@ -353,7 +353,7 @@ export function onClose(ws) {
     const p = room.game.players[seat];
     if (p) p.isAI = true;
     room.resolveSeatDefaults(seat);
-    room.log(L(`🔌 ${p?.name ?? `Người chơi ${seat + 1}`} mất kết nối, AI tạm điều khiển`, `🔌 ${p?.name ?? `Player ${seat + 1}`} disconnected — AI taking over`), 'bad');
+    room.log(tr('server.protocol.disconnectedAiTakingOver', { v: p?.name ?? tr('server.protocol.disconnectedAiTakingOver.player', { seat1: seat + 1 }) }), 'bad');
     room.update();
   }
 }

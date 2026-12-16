@@ -1,5 +1,5 @@
 // Modular Map Pack Registry & Game Mode Lookup
-import { GAME_MODES, validateMapPack } from './schema.js';
+import { GAME_MODES, validateMapPack, liveText } from './schema.js';
 import { VIETNAM_MAP } from './vietnam.js';
 import { CLASSIC_BIZ_MAP } from './classic-biz.js';
 import { JAPAN_MAP } from './world/japan.js';
@@ -16,6 +16,9 @@ const MAP_REGISTRY = new Map();
  */
 export function registerMap(mapPack) {
   validateMapPack(mapPack);
+  liveText(mapPack);
+  mapPack.tiles.forEach(liveText);
+  Object.values(mapPack.groups || {}).forEach(liveText);
   MAP_REGISTRY.set(mapPack.id, mapPack);
   return mapPack;
 }

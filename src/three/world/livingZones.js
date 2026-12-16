@@ -1,7 +1,7 @@
 // World mixin: living districts (residential zones) on the board and their player markers.
 import * as THREE from 'three';
 import { LIVING_ZONES } from '../../data/tiles.js';
-import { L } from '../../i18n/index.js';
+import { tr } from '../../i18n/index.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 
 export class LivingZonesMixin {
@@ -74,7 +74,7 @@ export class LivingZonesMixin {
       label.innerHTML = `
         <div class="lz-icon">${meta.icon || '🏠'}</div>
         <div class="lz-name">${meta.name}</div>
-        <div class="lz-meta">${L('Xúc xắc', 'Dice')} ${meta.dice?.join('/') || '?'} · ${L('Thuê', 'Rent')}×${meta.mult ?? 1}</div>
+        <div class="lz-meta">${tr('common.dice')} ${meta.dice?.join('/') || '?'} · ${tr('common.rent')}×${meta.mult ?? 1}</div>
         <div class="lz-residents" data-zone="${cfg.id}"></div>`;
       const lab = new CSS2DObject(label);
       lab.position.set(0, 2.5, 0);
@@ -155,7 +155,7 @@ export class LivingZonesMixin {
               : '#9ab';
             return `<span class="lz-dot" style="background:${c}" title="${p.name}"></span>${p.name}`;
           }).join(' · ')
-          : `<span class="lz-empty">${L('Chưa có cư dân', 'No residents')}</span>`;
+          : `<span class="lz-empty">${tr('common.noResidents')}</span>`;
       }
       // 有住户时抬高光柱
       if (zone.beam?.material) {

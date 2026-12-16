@@ -1,6 +1,6 @@
 // UI mixin: HUD (player cards, money, turn info, buttons).
 import { INDUSTRY_STATES, ITEMS, LIVING_RENT_FREE_SEC, LIVING_RENT_MAX, PLAYABLE_ITEMS, STAMINA_DICE, STAMINA_MAX, calcLivingRentAmount, formatMoney, ttc } from '../data/tiles.js';
-import { L } from '../i18n/index.js';
+import { tr } from '../i18n/index.js';
 import { PLAYER_COLORS_CSS } from '../three/world.js';
 import { gameGroups } from './helpers.js';
 
@@ -25,23 +25,14 @@ export class HudMixin {
       const rent = calcLivingRentAmount(sec, zoneHint);
       const freeLeft = Math.max(0, LIVING_RENT_FREE_SEC - sec);
       if (waived) {
-        text.textContent = L(
-          `Suy nghĩ ${sec.toFixed(1)}s · Có BĐS · Miễn tiền thuê`,
-          `Thinking ${sec.toFixed(1)}s · Owns Property · Rent Waived`,
-        );
+        text.textContent = tr('ui.hud.thinkingSOwnsPropertyRent', { sec: sec.toFixed(1) });
         meter.classList.remove('warn', 'hot');
       } else if (freeLeft > 0) {
-        text.textContent = L(
-          `Suy nghĩ ${sec.toFixed(1)}s · Miễn phí còn ${freeLeft.toFixed(1)}s · Dự tính ${formatMoney(0)}`,
-          `Thinking ${sec.toFixed(1)}s · Free ${freeLeft.toFixed(1)}s left · Est. ${formatMoney(0)}`,
-        );
+        text.textContent = tr('ui.hud.thinkingSFreeSLeft', { sec: sec.toFixed(1), freeLeft: freeLeft.toFixed(1), money: formatMoney(0) });
         meter.classList.remove('warn', 'hot');
       } else {
         const cap = rent >= LIVING_RENT_MAX;
-        text.textContent = L(
-          `Suy nghĩ ${sec.toFixed(1)}s · Dự tính thuê ${formatMoney(rent)}${cap ? ' (Tối đa)' : ''} · Trần ${formatMoney(LIVING_RENT_MAX)}`,
-          `Thinking ${sec.toFixed(1)}s · Est. rent ${formatMoney(rent)}${cap ? ' (Max)' : ''} · Cap ${formatMoney(LIVING_RENT_MAX)}`,
-        );
+        text.textContent = tr('ui.hud.thinkingSEstRentCap', { sec: sec.toFixed(1), money: formatMoney(rent), v: cap ? tr('ui.hud.thinkingSEstRentCap.max') : '', money2: formatMoney(LIVING_RENT_MAX) });
         meter.classList.toggle('warn', rent > 0 && !cap);
         meter.classList.toggle('hot', cap);
       }
@@ -98,8 +89,8 @@ export class HudMixin {
     const head = document.createElement('div');
     head.className = 'rank-board-head';
     head.innerHTML = `
-      <div class="rank-board-title">${L('Bảng Tỷ Phú', 'Tycoon Board')}</div>
-      <div class="rank-board-sub">${L('Xếp hạng tài sản · Nhấn xem bài', 'Net worth · Click to expand')}</div>`;
+      <div class="rank-board-title">${tr('ui.hud.tycoonBoard')}</div>
+      <div class="rank-board-sub">${tr('ui.hud.netWorthClickToExpand')}</div>`;
     wrap.appendChild(head);
 
     const ranked = [...game.players].sort((a, b) => {
@@ -118,8 +109,8 @@ export class HudMixin {
         if (staminaLow || moneyLow) {
           alertStrip.classList.remove('hidden');
           const parts = [];
-          if (staminaLow) parts.push(L(`Thiếu thể lực (${activeP.stamina || 0}/${STAMINA_MAX})`, `Low stamina (${activeP.stamina || 0}/${STAMINA_MAX})`));
-          if (moneyLow) parts.push(L(`Thiếu tiền mặt (${formatMoney(activeP.money)})`, `Low cash (${formatMoney(activeP.money)})`));
+          if (staminaLow) parts.push(tr('ui.hud.lowStamina', { v: activeP.stamina || 0, STAMINA_MAX }));
+          if (moneyLow) parts.push(tr('ui.hud.lowCash', { money: formatMoney(activeP.money) }));
           alertStrip.textContent = `⚠️ ${activeP.name}: ${parts.join(' · ')}`;
         } else {
           alertStrip.classList.add('hidden');
@@ -155,24 +146,24 @@ export class HudMixin {
           const meta = ITEMS[k] || { icon: '🃏', name: k };
           return `<span class="phand-chip" data-item="${k}" title="${meta.name}×${n}">${meta.icon}${n > 1 ? `<b>×${n}</b>` : ''}</span>`;
         }).join('')
-        : `<span class="phand-empty">${L('Không có bài', 'No cards')}</span>`;
+        : `<span class="phand-empty">${tr('ui.hud.noCards')}</span>`;
       const rankIcon = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `${rank}`;
       const deltaHtml = delta !== 0
         ? `<span class="money-delta ${delta > 0 ? 'up' : 'down'}">${delta > 0 ? '+' : ''}${formatMoney(delta)}</span>`
         : '';
       const shortTotal = Object.values(p.shorts || {}).reduce((s, v) => s + (v || 0), 0);
       div.innerHTML = `
-        <div class="rank-badge" aria-label="${L(`Hạng ${rank}`, `Rank ${rank}`)}">${rankIcon}</div>
+        <div class="rank-badge" aria-label="${tr('ui.hud.rank', { rank })}">${rankIcon}</div>
         <div class="rank-main">
           <div class="pname">
             <span class="dot" style="background:${PLAYER_COLORS_CSS[p.id]}"></span>
             <span>${p.name}</span>
             ${p.isAI ? '<span class="ai-badge">AI</span>' : ''}
-            ${shortTotal > 0 ? `<span class="short-badge">📉${L('Khống', 'Short')}${shortTotal}</span>` : ''}
-            <button class="ledger-btn" data-ledger="${p.id}" title="${L('Sổ thu chi', 'Ledger')}">📋</button>
+            ${shortTotal > 0 ? `<span class="short-badge">📉${tr('common.short')}${shortTotal}</span>` : ''}
+            <button class="ledger-btn" data-ledger="${p.id}" title="${tr('ui.hud.ledger')}">📋</button>
           </div>
           <div class="pworth">${formatMoney(worth)}<div class="wealth-bar" style="width:${wealthPercent}%"></div></div>
-          <div class="pmoney">${L('Tiền', 'Cash')} ${formatMoney(p.money)}${p.debt > 0 ? ` <small class="debt">${L('Nợ', 'Debt')} ${formatMoney(p.debt)}</small>` : ''}${deltaHtml}</div>
+          <div class="pmoney">${tr('ui.hud.cash')} ${formatMoney(p.money)}${p.debt > 0 ? ` <small class="debt">${tr('common.debt')} ${formatMoney(p.debt)}</small>` : ''}${deltaHtml}</div>
           <div class="pmeta">
             <span>🏢 ${props}</span><span>🏬 ${houses}</span>
             ${p.company ? `<span>${(gameGroups(game)[p.company.industry]?.icon) || '🏢'}Lv${p.company.level}</span>` : ''}
@@ -181,7 +172,7 @@ export class HudMixin {
             ${(p.skipTurns || 0) > 0 ? '<span>😴</span>' : ''}
           </div>
           <div class="phand">${handHtml}</div>
-          ${itemCount ? `<div class="pexpand-hint">${L('Di chuột / Nhấn để xem bài', 'Hover / Click to view cards')}</div>` : ''}
+          ${itemCount ? `<div class="pexpand-hint">${tr('ui.hud.hoverClickToViewCards')}</div>` : ''}
         </div>
         ${p.inJail ? '<span class="jail-flag">⚖️</span>' : ''}
         ${p.bankrupt ? '<span class="jail-flag">💀</span>' : ''}`;
@@ -207,22 +198,22 @@ export class HudMixin {
         return `<div class="panel-row">
           <span class="grow">T${e.turn || '?'} ${e.reason}</span>
           <span class="${cls}" style="min-width:100px;text-align:right">${sign}${formatMoney(e.amount)}</span>
-          <span class="muted" style="min-width:110px;text-align:right">${L('Số dư', 'Bal')} ${formatMoney(e.balance)}</span>
+          <span class="muted" style="min-width:110px;text-align:right">${tr('ui.hud.bal')} ${formatMoney(e.balance)}</span>
         </div>`;
       }).join('')
-      : `<p class="muted">${L('Chưa có giao dịch', 'No transactions yet')}</p>`;
+      : `<p class="muted">${tr('ui.hud.noTransactionsYet')}</p>`;
     const income = entries.filter(e => e.amount > 0).reduce((s, e) => s + e.amount, 0);
     const expense = entries.filter(e => e.amount < 0).reduce((s, e) => s + e.amount, 0);
     this._openModal(`
-      <h2>📋 ${L(`Sổ thu chi của ${player.name}`, `${player.name}'s Ledger`)} <small style="color:#9ab">${L(`${Math.min(50, entries.length)} gần nhất`, `Last ${Math.min(50, entries.length)}`)}</small></h2>
+      <h2>📋 ${tr('ui.hud.sLedger', { playerName: player.name })} <small style="color:#9ab">${tr('ui.hud.last', { v: Math.min(50, entries.length) })}</small></h2>
       <div class="modal-body" style="max-height:60vh;overflow-y:auto">
         <div style="display:flex;gap:16px;margin-bottom:8px;font-size:13px">
-          <span style="color:#6dff9a">📈 ${L('Thu', 'In')} ${formatMoney(income)}</span>
-          <span style="color:#ff8a80">📉 ${L('Chi', 'Out')} ${formatMoney(expense)}</span>
+          <span style="color:#6dff9a">📈 ${tr('ui.hud.in')} ${formatMoney(income)}</span>
+          <span style="color:#ff8a80">📉 ${tr('ui.hud.out')} ${formatMoney(expense)}</span>
           <span style="color:#f0c75e">💰 ${formatMoney(player.money)}</span>
         </div><hr/>${rows}
       </div>
-      <div class="btn-row"><button data-close>${L('Đóng', 'Close')}</button></div>`);
+      <div class="btn-row"><button data-close>${tr('common.close')}</button></div>`);
     this.el.modalBox.querySelector('[data-close]').onclick = () => this.closeModal();
   }
 
@@ -247,7 +238,7 @@ export class HudMixin {
       }, 2400);
     }
     if (!opts.silent) {
-      this.toast(`${player.name} ${L('đã dùng', 'played')} ${meta.icon}${meta.name}`, 1800);
+      this.toast(`${player.name} ${tr('common.played')} ${meta.icon}${meta.name}`, 1800);
     }
     // skipFx：本地手牌已播过出牌动画时只高亮列表，避免叠两次
     if (opts.skipFx) return Promise.resolve();
@@ -290,10 +281,7 @@ export class HudMixin {
         this.el.gameClockSpeed.textContent = fmt.speedLabel;
         this.el.gameClockSpeed.classList.toggle('paused', clock.speed === 0);
       }
-      el.title = L(
-        `${fmt.full}\nMỗi vòng tất cả người chơi đi xong = +1 ngày\nT2–T6 Mở cửa · T7–CN Nghỉ (không giao dịch cổ phiếu)\nT+ chỉ tính ngày giao dịch; nhấn để đổi tốc độ đồng hồ`,
-        `${fmt.full}\n1 full round by all players = +1 day\nMon–Fri Open · Sat–Sun Closed (no stock trading)\nT+ counts trading days only; click to cycle speed`,
-      );
+      el.title = tr('ui.hud.n1FullRoundByAll', { fmtFull: fmt.full });
       el.classList.toggle('market-closed', !fmt.marketOpen);
     };
     this._paintGameClock = () => paint(clock.format());
@@ -304,7 +292,7 @@ export class HudMixin {
       const f = clock.format();
       this.toast(
         s === 0
-          ? L(`⏸️ Đồng hồ tạm dừng · ${f.tPlus} ${clock.weekdayName} · ${f.market}`, `⏸️ Clock paused · ${f.tPlus} ${clock.weekdayName} · ${f.market}`)
+          ? tr('ui.hud.clockPaused', { fTPlus: f.tPlus, clockWeekdayName: clock.weekdayName, fMarket: f.market })
           : `⏩ ${s}× · ${f.tPlus} ${clock.weekdayName} · ${f.market}`,
         1600,
       );
@@ -334,7 +322,7 @@ export class HudMixin {
   }
 
   setDrawLabel(text) {
-    if (this.el.btnDraw) this.el.btnDraw.textContent = text || `🃏 ${L('Rút bài', 'Draw')}`;
+    if (this.el.btnDraw) this.el.btnDraw.textContent = text || `🃏 ${tr('common.draw')}`;
   }
 
   /**
@@ -345,9 +333,9 @@ export class HudMixin {
     const m = mode === true ? 'follow' : mode === false ? 'free' : mode;
     this._cameraMode = m;
     const map = {
-      follow: `📷 ${L('Theo dõi', 'Follow')}`,
-      free: `📷 ${L('Tự do', 'Free')}`,
-      orbit: `🎥 ${L('Quay toàn cảnh', 'Orbit')}`,
+      follow: `📷 ${tr('ui.hud.follow')}`,
+      free: `📷 ${tr('ui.hud.free')}`,
+      orbit: `🎥 ${tr('ui.hud.orbit')}`,
     };
     this.el.btnCamera.textContent = map[m] || map.follow;
   }
@@ -408,15 +396,15 @@ export class HudMixin {
       };
 
       mk('remote', async () => {
-        const n = await this.askNumber(L('🎯 Xúc xắc điều khiển: Chọn số điểm', '🎯 Loaded Dice: Pick Roll'), 1, 6);
+        const n = await this.askNumber(tr('common.loadedDicePickRoll'), 1, 6);
         if (n != null) done({ type: 'remote', total: n });
       });
       const boostBtn = mk('boost', () => {
         boost = !boost;
         boostBtn.classList.toggle('toggled', boost);
         this.toast(boost
-          ? L('🚀 Đã kích hoạt Thẻ Tăng tốc: lượt này +3 bước', '🚀 Turbo Boost active: +3 steps this roll')
-          : L('Đã hủy Thẻ Tăng tốc', 'Turbo Boost cancelled'));
+          ? tr('common.turboBoostActive3Steps')
+          : tr('common.turboBoostCancelled'));
       });
       for (const item of PLAYABLE_ITEMS) {
         const b = mk(item, async () => {
@@ -430,14 +418,14 @@ export class HudMixin {
         const b = document.createElement('button');
         b.className = 'item-btn';
         b.disabled = true;
-        b.title = L('Thẻ Miễn thuê: tự động hỏi khi đi vào đất đối thủ', 'Rent Shield: prompts automatically when landing on rival property');
+        b.title = tr('ui.hud.rentShieldPromptsAutomaticallyWhen');
         b.innerHTML = `${ITEMS.rentFree.icon}<span class="cnt">${player.items.rentFree}</span>`;
         bar.appendChild(b);
       }
       const skipBtn = document.createElement('button');
       skipBtn.className = 'item-btn skip-btn';
-      skipBtn.title = L('Bỏ qua lượt: không tung xúc xắc, không tốn phí, không di chuyển', 'Skip turn: no roll, no cost, no movement');
-      skipBtn.innerHTML = `⏭<span class="cnt">${L('Bỏ qua', 'Skip')}</span>`;
+      skipBtn.title = tr('ui.hud.skipTurnNoRollNo');
+      skipBtn.innerHTML = `⏭<span class="cnt">${tr('common.skip')}</span>`;
       skipBtn.onclick = () => done({ type: 'skip' });
       bar.appendChild(skipBtn);
     });

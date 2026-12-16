@@ -1,4 +1,4 @@
-import { L, getLang } from '../i18n/index.js';
+import { tr, getLocaleTag } from '../i18n/index.js';
 
 /**
  * Đồng Tỷ Phú / Tycoon Coin (Ŧ)
@@ -15,15 +15,14 @@ const DEFAULT_CURRENCY = {
   symbol: '₫',
   position: 'suffix',
   space: false,
-  nameVi: 'VNĐ',
-  nameEn: 'VND',
+  nameKey: 'map.vietnam.currencyName',
 };
 
 let activeCurrency = { ...DEFAULT_CURRENCY };
 
 /**
  * Set the active map currency (e.g. Vietnam ₫, Japan ¥, Europe €, Classic Ŧ).
- * @param {{ symbol?: string, position?: 'prefix'|'suffix', space?: boolean, nameVi?: string, nameEn?: string } | null} cfg
+ * @param {{ symbol?: string, position?: 'prefix'|'suffix', space?: boolean, nameKey?: string } | null} cfg
  */
 export function setActiveCurrency(cfg) {
   if (!cfg || typeof cfg !== 'object') {
@@ -34,8 +33,7 @@ export function setActiveCurrency(cfg) {
     symbol: typeof cfg.symbol === 'string' && cfg.symbol ? cfg.symbol : DEFAULT_CURRENCY.symbol,
     position: cfg.position === 'prefix' ? 'prefix' : 'suffix',
     space: Boolean(cfg.space),
-    nameVi: cfg.nameVi || DEFAULT_CURRENCY.nameVi,
-    nameEn: cfg.nameEn || DEFAULT_CURRENCY.nameEn,
+    nameKey: cfg.nameKey || DEFAULT_CURRENCY.nameKey,
   };
   return activeCurrency;
 }
@@ -45,7 +43,7 @@ export function getActiveCurrency() {
 }
 
 export function getCurrencyName() {
-  return L(activeCurrency.nameVi, activeCurrency.nameEn);
+  return tr(activeCurrency.nameKey);
 }
 
 export const CURRENCY_NAME = 'Đồng Tỷ Phú';
@@ -63,19 +61,15 @@ export function formatMoney(n, opt = {}) {
   const v = Math.round(Number(n) || 0);
   const neg = v < 0;
   const abs = Math.abs(v);
-  const lang = getLang();
   let body;
   if (compact && abs >= 1_000_000_000) {
-    const b = abs / 1_000_000_000;
-    body = lang === 'en' ? `${trimNum(b)}B` : `${trimNum(b)} Tỷ`;
+    body = tr('number.billions', { n: trimNum(abs / 1_000_000_000) });
   } else if (compact && abs >= 1_000_000) {
-    const m = abs / 1_000_000;
-    body = lang === 'en' ? `${trimNum(m)}M` : `${trimNum(m)} Tr`;
+    body = tr('number.millions', { n: trimNum(abs / 1_000_000) });
   } else if (compact && abs >= 10_000) {
-    const k = abs / 1_000;
-    body = `${trimNum(k)}K`;
+    body = tr('number.thousands', { n: trimNum(abs / 1_000) });
   } else {
-    body = abs.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN');
+    body = abs.toLocaleString(getLocaleTag());
   }
   const prefix = neg ? '-' : (sign && v > 0 ? '+' : '');
   const sym = activeCurrency.symbol;
@@ -93,10 +87,7 @@ function trimNum(x) {
 }
 
 export function getCurrencyRealMap() {
-  return L(
-    `Khởi điểm ${formatMoney(ttc(1500))} vốn kinh doanh · Qua ô Khởi nghiệp nhận ${formatMoney(ttc(200))}`,
-    `Starting capital ${formatMoney(ttc(1500))} · Passing Start grants ${formatMoney(ttc(200))} funding`,
-  );
+  return tr('data.currency.startingCapitalPassingStartGrants', { money: formatMoney(ttc(1500)), money2: formatMoney(ttc(200)) });
 }
 
 export const CURRENCY_REAL_MAP = 'Khởi điểm Ŧ15 Tr vốn kinh doanh · Qua ô Khởi nghiệp nhận Ŧ2 Tr';

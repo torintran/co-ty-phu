@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { TEX, disposeGroup, resolveGroup, stdMat, towerMat } from './materials.js';
 import { PLAYER_COLORS, PLAYER_COLORS_CSS } from './layout.js';
-import { L } from '../../i18n/index.js';
+import { tr } from '../../i18n/index.js';
 import { CANVAS_FONT, makeCanvas } from './canvas.js';
 
 export class CompanyMixin {
@@ -14,7 +14,7 @@ export class CompanyMixin {
     const crowd = this.playerCount > 12;
     const color = PLAYER_COLORS[playerId % PLAYER_COLORS.length];
     const css = PLAYER_COLORS_CSS[playerId % PLAYER_COLORS.length];
-    const ind = resolveGroup(company.industry, this._groups) || { icon: '🏢', name: L('Công ty', 'Company'), hex: color, css };
+    const ind = resolveGroup(company.industry, this._groups) || { icon: '🏢', name: tr('common.company'), hex: color, css };
     const g = new THREE.Group();
     const angle = (playerId / this.playerCount) * Math.PI * 2 + Math.PI / 6;
     const r = crowd ? 6.3 : 4.8;
@@ -148,7 +148,7 @@ export class CompanyMixin {
     // 行业名
     ctx.fillStyle = '#e8f0ff';
     ctx.font = `700 ${crowd ? 18 : 20}px ${CANVAS_FONT}`;
-    ctx.fillText(ind.name || L('Công ty', 'Company'), 128, 118, 236);
+    ctx.fillText(ind.name || tr('common.company'), 128, 118, 236);
     // 金边
     ctx.strokeStyle = company.ipo ? '#f0c75e' : 'rgba(180,200,230,0.5)';
     ctx.lineWidth = company.ipo ? 6 : 3;

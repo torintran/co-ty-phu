@@ -1,6 +1,6 @@
 // World mixin: jail notice and jail visual effects.
 import * as THREE from 'three';
-import { L } from '../../i18n/index.js';
+import { tr } from '../../i18n/index.js';
 import { tilePosition, tokenSlot } from './layout.js';
 import { JAIL_INDEX } from '../../data/tiles.js';
 import { soundManager } from '../../audio.js';
@@ -22,22 +22,22 @@ export class JailMixin {
           <div class="jn-paper">
             <img class="jn-bg" alt="" draggable="false" />
             <div class="jn-content">
-              <div class="jn-org" data-i18n="jail.org">${L('CỤC QUẢN LÝ THỊ TRƯỜNG CỜ TỶ PHÚ', 'TYCOON MARKET REGULATORY AUTHORITY')}</div>
-              <div class="jn-title" data-i18n="jail.title">${L('THÔNG BÁO ĐIỀU TRA GIÁM SÁT', 'REGULATORY INVESTIGATION NOTICE')}</div>
+              <div class="jn-org" data-i18n="jail.org">${tr('world.jail.tycoonMarketRegulatoryAuthority')}</div>
+              <div class="jn-title" data-i18n="jail.title">${tr('world.jail.regulatoryInvestigationNotice')}</div>
               <div class="jn-no"></div>
-              <div class="jn-to"><span class="jn-name" data-i18n="jail.subject">${L('Đương sự', 'Subject')}</span>:</div>
+              <div class="jn-to"><span class="jn-name" data-i18n="jail.subject">${tr('world.jail.subject')}</span>:</div>
               <div class="jn-text"></div>
               <div class="jn-sign">
-                <div class="jn-agency" data-i18n="jail.org">${L('CỤC QUẢN LÝ THỊ TRƯỜNG CỜ TỶ PHÚ', 'TYCOON MARKET REGULATORY AUTHORITY')}</div>
+                <div class="jn-agency" data-i18n="jail.org">${tr('world.jail.tycoonMarketRegulatoryAuthority')}</div>
                 <div class="jn-date"></div>
               </div>
             </div>
-            <div class="jn-stamp" data-i18n="jail.stamp">${L('ĐANG TẠM GIỮ', 'UNDER REVIEW')}</div>
+            <div class="jn-stamp" data-i18n="jail.stamp">${tr('world.jail.underReview')}</div>
           </div>
         </div>`;
       document.body.appendChild(el);
     }
-    const name = (playerName || L(`Người chơi ${playerId + 1}`, `Player ${playerId + 1}`)).trim() || L('Đương sự', 'Subject');
+    const name = (playerName || tr('common.player2', { v: playerId + 1 })).trim() || tr('world.jail.subject');
     const now = new Date();
     const y = now.getFullYear();
     const m = now.getMonth() + 1;
@@ -51,27 +51,17 @@ export class JailMixin {
     const nameEl = el.querySelector('.jn-name');
     const textEl = el.querySelector('.jn-text');
     const dateEl = el.querySelector('.jn-date');
-    if (orgEl) orgEl.textContent = L('CỤC QUẢN LÝ THỊ TRƯỜNG CỜ TỶ PHÚ', 'TYCOON MARKET REGULATORY AUTHORITY');
-    if (titleEl) titleEl.textContent = L('THÔNG BÁO ĐIỀU TRA GIÁM SÁT', 'REGULATORY INVESTIGATION NOTICE');
-    if (agencyEl) agencyEl.textContent = L('CỤC QUẢN LÝ THỊ TRƯỜNG CỜ TỶ PHÚ', 'TYCOON MARKET REGULATORY AUTHORITY');
-    if (stampEl) stampEl.textContent = L('ĐANG TẠM GIỮ', 'UNDER REVIEW');
-    if (noEl) noEl.textContent = L(`Số: ${caseNo}/${y}/QĐ-QLTT`, `Case No. REG-${y}-${caseNo}`);
+    if (orgEl) orgEl.textContent = tr('world.jail.tycoonMarketRegulatoryAuthority');
+    if (titleEl) titleEl.textContent = tr('world.jail.regulatoryInvestigationNotice');
+    if (agencyEl) agencyEl.textContent = tr('world.jail.tycoonMarketRegulatoryAuthority');
+    if (stampEl) stampEl.textContent = tr('world.jail.underReview');
+    if (noEl) noEl.textContent = tr('world.jail.caseNoReg', { caseNo, y });
     if (nameEl) nameEl.textContent = name;
     if (textEl) {
-      textEl.innerHTML = L(
-        `Qua kiểm tra, đương sự có dấu hiệu vi phạm quy định thị trường, đầu cơ thâu tóm và gây rối loạn trật tự cạnh tranh trên bàn cờ Cờ Tỷ Phú. ` +
-        `Nay áp dụng biện pháp <strong>điều tra giám sát</strong> và tạm giữ tại <strong>Cục Giám Sát</strong>. ` +
-        `Trong thời gian làm việc không được tự ý rời đi. Trân trọng thông báo.`,
-        `Following an inquiry, you are suspected of market manipulation, aggressive land hoarding, and disrupting fair competition. ` +
-        `You are hereby placed under <strong>regulatory investigation</strong> and held at the <strong>Regulator</strong>. ` +
-        `Unauthorized departure is prohibited. Notice served.`
-      );
+      textEl.innerHTML = tr('world.jail.noticeBody');
     }
     if (dateEl) {
-      dateEl.textContent = L(
-        `Ngày ${d} tháng ${m} năm ${y}`,
-        `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-      );
+      dateEl.textContent = tr('world.jail.date', { y, mm: String(m).padStart(2, '0'), dd: String(d).padStart(2, '0') });
     }
 
     const paper = el.querySelector('.jn-paper');
@@ -145,7 +135,7 @@ export class JailMixin {
   playJailFx(playerId, duration = 4.0, opts = {}) {
     const token = this.tokens[playerId];
     const jailPos = tilePosition(JAIL_INDEX);
-    const playerName = opts.playerName || L(`Người chơi ${playerId + 1}`, `Player ${playerId + 1}`);
+    const playerName = opts.playerName || tr('common.player2', { v: playerId + 1 });
     // 红头文件至少完整展示 noticeSec 秒（默认 3s）
     const noticeSec = Math.max(3, Number(opts.noticeSec) || 3);
     duration = Math.max(duration, noticeSec + 0.8);
@@ -213,7 +203,7 @@ export class JailMixin {
     // 「约谈中」标签
     const badge = document.createElement('div');
     badge.className = 'jail-fx-badge';
-    badge.innerHTML = `<span class="jfx-icon">⚖️</span><span class="jfx-text">${L('Đang bị giám sát', 'Under Review')}</span>`;
+    badge.innerHTML = `<span class="jfx-icon">⚖️</span><span class="jfx-text">${tr('common.underReview')}</span>`;
     const badgeObj = new CSS2DObject(badge);
     badgeObj.position.set(0, 2.4, 0);
     fx.add(badgeObj);
@@ -251,7 +241,7 @@ export class JailMixin {
     }
 
     this.spawnWorldDanmaku?.(
-      L(`⚖️ ${playerName} bị điều tra giám sát, đưa vào Cục Giám Sát!`, `⚖️ ${playerName} is under regulatory investigation and sent to Custody!`),
+      tr('world.jail.isUnderRegulatoryInvestigationAnd', { playerName }),
       'bad',
     );
 

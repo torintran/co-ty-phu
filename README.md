@@ -75,7 +75,7 @@ flowchart LR
 ```text
 co-ty-phu/
 ├─ src/
-│  ├─ i18n/        # Bộ từ điển & chuyển ngôn ngữ trực tiếp VI / EN
+│  ├─ i18n/        # Bộ chuyển ngôn ngữ + locales/vi.js, en.js (thêm ngôn ngữ = thêm 1 file, xem docs/I18N.md)
 │  ├─ maps/        # Hệ thống Map Pack (vietnam, classic-biz, world/japan, world/europe)
 │  ├─ core/        # GameState (+ rules/ theo mảng luật), Engine, GameClock — chạy cả Browser & Node.js
 │  ├─ three/       # world.js (lõi 3D) + world/ (bàn cờ, quân cờ, xúc xắc, camera, …) & assetLoader.js

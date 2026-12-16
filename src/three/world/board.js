@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { makeTileTopTexture } from './tileArt.js';
 import { CANVAS_FONT, makeCanvas } from './canvas.js';
-import { L } from '../../i18n/index.js';
+import { tr } from '../../i18n/index.js';
 import { TEX, disposeGroup, resolveGroup, stdMat } from './materials.js';
 import { TILE_H, tileFrame, tilePosition } from './layout.js';
 import { TILES } from '../../data/tiles.js';
@@ -17,8 +17,8 @@ export class BoardMixin {
     lctx.rotate(-Math.PI / 4);
     lctx.textAlign = 'center';
     lctx.textBaseline = 'middle';
-    const title = this._theme?.centerTitle || L('CỜ TỶ PHÚ 3D', 'TYCOON EMPIRE 3D');
-    const sub = this._theme?.centerSubtitle || L('Đ Ế   C H Ế   K I N H   D O A N H', 'B U S I N E S S   E M P I R E');
+    const title = this._theme?.centerTitle || tr('world.board.tycoonEmpire3d');
+    const sub = this._theme?.centerSubtitle || tr('world.board.bUSIN');
     lctx.fillStyle = 'rgba(130, 210, 255, 0.96)';
     lctx.font = `800 88px ${CANVAS_FONT}`;
     lctx.strokeStyle = 'rgba(10, 30, 60, 0.92)';

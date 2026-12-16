@@ -5,7 +5,7 @@ import { serializeState } from './serialize.mjs';
 import { AIBrain, PERSONAS } from '../src/llm/ai.js';
 import { BUY_LAND_DRAW_CHANCE, GO_SALARY, GameState, HOSPITAL_FEE, INDUSTRY_STATES, JAIL_FINE, JAIL_INDEX, LOTTERY_COST, LOTTERY_JACKPOT, LOTTERY_WIN_CHANCE, PARKING_DRAW_N, STAMINA_BUY_LAND, STAMINA_DICE, formatMoney } from '../src/core/state.js';
 import { Engine } from '../src/core/engine.js';
-import { L } from '../src/i18n/index.js';
+import { tr } from '../src/i18n/index.js';
 import { aiEndTurnOps } from './aiOps.mjs';
 import { destroyRoom } from './rooms.mjs';
 
@@ -165,16 +165,13 @@ export class Room {
         roster,
       });
     }
-    this.log(L(
-      `🎮 Trận đấu bắt đầu! ${roster.length} người chơi tham gia · Theo lượt đồng bộ`,
-      `🎮 Game started! ${roster.length} players joined · Simultaneous turns`,
-    ), 'turn');
+    this.log(tr('server.room.gameStartedPlayersJoinedSimultaneous', { rosterLength: roster.length }), 'turn');
 
     try {
       await this.runRoundLoop();
     } catch (err) {
       console.error(`[room ${this.code}] engine error:`, err);
-      this.log(L('Lỗi nội bộ máy chủ, ván đấu kết thúc', 'Internal server error — match terminated'), 'bad');
+      this.log(tr('server.room.internalServerErrorMatchTerminated'), 'bad');
     }
     setTimeout(() => destroyRoom(this.code), 30_000);
   }
@@ -206,10 +203,7 @@ export class Room {
         state: serializeState(g, this.round),
       });
       this.broadcast({ t: 'roundTimer', deadline, sec: timerSec });
-      this.log(L(
-        `—— Vòng ${this.round + 1} bắt đầu, ${alive.length} người chơi hành động đồng thời (${timerSec}s) ——`,
-        `—— Round ${this.round + 1} begins — ${alive.length} players acting simultaneously (${timerSec}s) ——`,
-      ), 'turn');
+      this.log(tr('server.room.roundBeginsPlayersActingSimultaneously', { v: this.round + 1, aliveLength: alive.length, timerSec }), 'turn');
 
       const tasks = [];
       for (const p of alive) {
@@ -227,7 +221,7 @@ export class Room {
               this.resolveSeatDefaults(p.id);
               this.roundEnded.add(p.id);
               this.broadcast({ t: 'playerEnded', seat: p.id, stamina: p.stamina || 0, timeout: true });
-              this.log(L(`⏱️ ${p.name} hết giờ suy nghĩ, tự động kết thúc lượt`, `⏱️ ${p.name} timed out — turn auto-ended`), 'muted');
+              this.log(tr('server.room.timedOutTurnAutoEnded', { pName: p.name }), 'muted');
             }
           }
           this._checkRoundEnd();
@@ -254,7 +248,7 @@ export class Room {
     try {
       if ((p.skipTurns || 0) > 0) {
         p.skipTurns--;
-        this.log(L(`💤 ${p.name} đang ngủ đông, bỏ qua vòng này`, `💤 ${p.name} is hibernating and skips this round`), 'bad');
+        this.log(tr('server.room.isHibernatingAndSkipsThis', { pName: p.name }), 'bad');
         this.update();
         this.roundEnded.add(p.id);
         this._checkRoundEnd();
@@ -307,17 +301,11 @@ export class Room {
     let total = d1 + d2;
 
     this.broadcast({ t: 'dice', d1, d2, playerId: p.id });
-    this.log(L(
-      `${p.name} tung được <b>${d1}</b> + <b>${d2}</b>${doubles ? ' <span class="gold">Đôi!</span>' : ''}`,
-      `${p.name} rolled <b>${d1}</b> + <b>${d2}</b>${doubles ? ' <span class="gold">Doubles!</span>' : ''}`,
-    ));
+    this.log(tr('server.room.rolled', { pName: p.name, d1, d2, v: doubles ? tr('server.room.rolled.doubles') : '' }));
     await delay(2600 / SPEED);
 
     if (doubles && this._doublesCount && this._doublesCount.get(p.id) >= 2) {
-      this.log(L(
-        `${p.name} tung đôi 3 lần liên tiếp, bị tạm giữ vì nghi thao túng thị trường!`,
-        `${p.name} rolled doubles 3 times in a row — detained for market manipulation!`,
-      ), 'bad');
+      this.log(tr('server.room.rolledDoubles3TimesIn', { pName: p.name }), 'bad');
       const from = p.position;
       g.sendToJail(p);
       this.broadcast({ t: 'tele', player: p.id, from, to: JAIL_INDEX, playerName: p.name });
@@ -337,19 +325,16 @@ export class Room {
     await delay(Math.min(1000, 200 + Math.abs(total) * 90) / SPEED);
 
     if (passedGo) {
-      this.log(L(
-        `${p.name} qua điểm Xuất phát, nhận vốn <span class="gold">${formatMoney(GO_SALARY)}</span>`,
-        `${p.name} passed GO and collected <span class="gold">${formatMoney(GO_SALARY)}</span>`,
-      ), 'good');
+      this.log(tr('server.room.passedGoAndCollected', { pName: p.name, money: formatMoney(GO_SALARY) }), 'good');
       const loot = g.drawItemPack(p, 1);
-      if (loot.length) this.log(L(`🎁 Tiếp tế Xuất phát: ${g.formatDrawLoot(loot)}`, `🎁 GO Supply: ${g.formatDrawLoot(loot)}`), 'card');
+      if (loot.length) this.log(tr('server.room.goSupply', { gFormatDrawLoot: g.formatDrawLoot(loot) }), 'card');
     }
 
     await this._resolveLanding(p, total, brain);
     this.update();
 
     if (!p.bankrupt && doubles && !p.inJail && (!useStamina || (p.stamina || 0) >= STAMINA_DICE)) {
-      this.log(L(`${p.name} được thêm một lượt tung xúc xắc`, `${p.name} earned an extra roll`), 'good');
+      this.log(tr('server.room.earnedAnExtraRoll', { pName: p.name }), 'good');
       await delay(400 / SPEED);
       await this._executePlayerRoll(p, engine, brain);
     }
@@ -361,25 +346,25 @@ export class Room {
       p.jailCards--;
       p.inJail = false;
       p.jailTurns = 0;
-      this.log(L(`${p.name} dùng thẻ Miễn tạm giữ và rời đi nhẹ nhàng!`, `${p.name} used a Bail Pass and walked free!`), 'good');
+      this.log(tr('server.room.usedABailPassAnd', { pName: p.name }), 'good');
       return true;
     }
     if (p.money >= JAIL_FINE) {
       p.money -= JAIL_FINE;
       p.inJail = false;
       p.jailTurns = 0;
-      this.log(L(`${p.name} nộp tiền bảo lãnh rời Cục Giám sát`, `${p.name} paid bail to leave Regulatory Custody`), 'good');
+      this.log(tr('server.room.paidBailToLeaveRegulatory', { pName: p.name }), 'good');
       return true;
     }
     const d1 = g.rollDie();
     const d2 = g.rollDie();
     this.broadcast({ t: 'dice', d1, d2, playerId: p.id });
     await delay(2600 / SPEED);
-    this.log(L(`${p.name} tung được ${d1} + ${d2} tại Cục Giám sát`, `${p.name} rolled ${d1} + ${d2} in Custody`));
+    this.log(tr('server.room.rolledInCustody', { pName: p.name, d1, d2 }));
     if (d1 === d2) {
       p.inJail = false;
       p.jailTurns = 0;
-      this.log(L(`${p.name} tung được đôi, được trả tự do!`, `${p.name} rolled doubles and walked free!`), 'good');
+      this.log(tr('server.room.rolledDoublesAndWalkedFree', { pName: p.name }), 'good');
       const { from } = g.moveSteps(p, d1 + d2);
       this.broadcast({ t: 'move', player: p.id, from, steps: d1 + d2 });
       await delay(800 / SPEED);
@@ -391,15 +376,15 @@ export class Room {
     if (p.jailTurns >= 3) {
       p.inJail = false;
       p.jailTurns = 0;
-      this.log(L(`${p.name} quá 3 lần không thoát được, bắt buộc nộp tiền bảo lãnh`, `${p.name} failed 3 times — forced to pay bail`), 'bad');
+      this.log(tr('server.room.failed3TimesForcedTo', { pName: p.name }), 'bad');
       const r = g.forcePay(p, JAIL_FINE, null);
       if (r.bankrupt) {
-        this.log(L(`${p.name} không đủ tiền nộp bảo lãnh, phá sản!`, `${p.name} couldn't pay bail and went bankrupt!`), 'bad');
+        this.log(tr('server.room.couldnTPayBailAnd', { pName: p.name }), 'bad');
         return false;
       }
       return true;
     }
-    this.log(L(`${p.name} chưa tung được đôi (lần ${p.jailTurns}/3)`, `${p.name} failed to roll doubles (${p.jailTurns}/3)`), 'bad');
+    this.log(tr('server.room.failedToRollDoubles3', { pName: p.name, pJailTurns: p.jailTurns }), 'bad');
     return false;
   }
 
@@ -408,48 +393,48 @@ export class Room {
     const g = this.game;
     const i = p.position;
     const t = g.tiles[i];
-    this.log(L(`${p.name} đến <b>${t.name}</b>`, `${p.name} landed on <b>${t.name}</b>`));
+    this.log(tr('server.room.landedOn', { pName: p.name, tName: t.name }));
     switch (t.type) {
       case 'go': break;
       case 'parking': {
-        this.log(L('Nạp năng lượng tại Khu Nghỉ dưỡng, mở gói tiếp tế!', 'Recharging at the Resort — opening supply pack!'));
+        this.log(tr('server.room.rechargingAtTheResortOpening'));
         const loot = g.drawItemPack(p, PARKING_DRAW_N);
-        if (loot.length) this.log(L(`🎁 Quà nghỉ dưỡng: ${g.formatDrawLoot(loot)}`, `🎁 Resort Supply: ${g.formatDrawLoot(loot)}`), 'card');
+        if (loot.length) this.log(tr('common.resortSupply', { gFormatDrawLoot: g.formatDrawLoot(loot) }), 'card');
         await delay(400 / SPEED);
         break;
       }
       case 'jail':
-        this.log(L('Chỉ đi ngang qua cổng Cục Giám sát.', 'Just visiting Regulatory Custody.'));
+        this.log(tr('common.justVisitingRegulatoryCustody'));
         await delay(400 / SPEED);
         break;
       case 'lottery': {
-        this.log(L(`${p.name} mua vé số cào (${formatMoney(LOTTERY_COST)})`, `${p.name} bought a lottery ticket (${formatMoney(LOTTERY_COST)})`));
+        this.log(tr('server.room.boughtALotteryTicket', { pName: p.name, money: formatMoney(LOTTERY_COST) }));
         const r = g.forcePay(p, LOTTERY_COST, null);
-        if (r.bankrupt) { this.log(L(`${p.name} không trả nổi tiền vé số, phá sản!`, `${p.name} couldn't afford the lottery ticket — bankrupt!`), 'bad'); break; }
+        if (r.bankrupt) { this.log(tr('server.room.couldnTAffordTheLottery', { pName: p.name }), 'bad'); break; }
         if (g.rng() < LOTTERY_WIN_CHANCE) {
           p.money += LOTTERY_JACKPOT;
-          this.log(L(`🎉 ${p.name} TRÚNG ĐỘC ĐẮC! +${formatMoney(LOTTERY_JACKPOT)}`, `🎉 ${p.name} HIT THE JACKPOT! +${formatMoney(LOTTERY_JACKPOT)}`), 'good');
+          this.log(tr('server.room.hitTheJackpot', { pName: p.name, money: formatMoney(LOTTERY_JACKPOT) }), 'good');
         } else {
-          this.log(L('😞 Chúc bạn may mắn lần sau.', '😞 Better luck next time.'));
+          this.log(tr('common.betterLuckNextTime'));
         }
         break;
       }
       case 'hospital': {
         const worth = g.netWorth(p);
         const fee = Math.max(HOSPITAL_FEE, HOSPITAL_FEE + Math.floor(worth * 0.03));
-        this.log(L(`${p.name} khám tại Bệnh viện Đa khoa (${formatMoney(fee)}, gồm phí tài sản)`, `${p.name} visited General Hospital (${formatMoney(fee)}, incl. wealth fee)`));
+        this.log(tr('server.room.visitedGeneralHospitalInclWealth', { pName: p.name, money: formatMoney(fee) }));
         const r = g.forcePay(p, fee, null);
-        if (r.bankrupt) this.log(L(`${p.name} không trả nổi viện phí, phá sản!`, `${p.name} couldn't pay hospital fees — bankrupt!`), 'bad');
+        if (r.bankrupt) this.log(tr('server.room.couldnTPayHospitalFees', { pName: p.name }), 'bad');
         break;
       }
       case 'tax': {
-        this.log(L(`${p.name} nộp ${t.name} <span class="bad">${formatMoney(t.amount)}</span>`, `${p.name} paid ${t.name} <span class="bad">${formatMoney(t.amount)}</span>`));
+        this.log(tr('server.room.paid', { pName: p.name, tName: t.name, money: formatMoney(t.amount) }));
         const r = g.forcePay(p, t.amount, null);
-        if (r.bankrupt) this.log(L(`${p.name} phá sản vì tiền thuế!`, `${p.name} went bankrupt from taxes!`), 'bad');
+        if (r.bankrupt) this.log(tr('server.room.wentBankruptFromTaxes', { pName: p.name }), 'bad');
         break;
       }
       case 'gotojail': {
-        this.log(L(`${p.name} vi phạm quy định, bị đưa đi điều tra ngay lập tức!`, `${p.name} violated rules and was sent straight to Custody!`), 'bad');
+        this.log(tr('server.room.violatedRulesAndWasSent', { pName: p.name }), 'bad');
         g.sendToJail(p);
         this.broadcast({ t: 'tele', player: p.id, from: i, to: JAIL_INDEX, playerName: p.name });
         await delay(4200 / SPEED);
@@ -477,13 +462,13 @@ export class Room {
     const t = g.tiles[i];
     const ownerId = g.owner[i];
     if (ownerId === p.id) {
-      this.log(L('Tài sản của mình, ghé thăm kiểm tra một vòng.', 'Own property — stopping by for an inspection.'));
+      this.log(tr('common.ownPropertyStoppingByFor'));
       await delay(300 / SPEED);
       return;
     }
     if (ownerId < 0) {
       if (p.money < t.price) {
-        this.log(L(`${p.name} không đủ tiền mua ${t.name} (${formatMoney(t.price)})`, `${p.name} lacks funds to buy ${t.name} (${formatMoney(t.price)})`), 'bad');
+        this.log(tr('server.room.lacksFundsToBuy', { pName: p.name, tName: t.name, money: formatMoney(t.price) }), 'bad');
         return;
       }
       let buy = false;
@@ -499,62 +484,50 @@ export class Room {
         if (useStamina) {
           p.stamina = Math.max(0, (p.stamina || 0) - STAMINA_BUY_LAND);
         }
-        this.log(L(
-          `${p.name} mua <b>${t.name}</b> với giá <span class="gold">${formatMoney(t.price)}</span>!`,
-          `${p.name} bought <b>${t.name}</b> for <span class="gold">${formatMoney(t.price)}</span>!`,
-        ), 'good');
+        this.log(tr('server.room.boughtFor', { pName: p.name, tName: t.name, money: formatMoney(t.price) }), 'good');
         if (g.rng() < BUY_LAND_DRAW_CHANCE) {
           const loot = g.drawItemPack(p, 1);
-          if (loot.length) this.log(L(`🎁 Quà khai trương: ${g.formatDrawLoot(loot)}`, `🎁 Opening Gift: ${g.formatDrawLoot(loot)}`), 'card');
+          if (loot.length) this.log(tr('common.openingGift', { gFormatDrawLoot: g.formatDrawLoot(loot) }), 'card');
         }
       } else if (!p.isAI && !this.aiManaged.has(p.id)) {
-        this.log(L(
-          `${p.name} dừng tại đất vô chủ ${t.name} (cần thể lực ≥${STAMINA_BUY_LAND} để mua)`,
-          `${p.name} landed on unowned ${t.name} (requires ≥${STAMINA_BUY_LAND} stamina to buy)`,
-        ), 'muted');
+        this.log(tr('server.room.landedOnUnownedRequiresStamina', { pName: p.name, tName: t.name, STAMINA_BUY_LAND }), 'muted');
       }
       return;
     }
     const owner = g.players[ownerId];
     if (g.isMortgaged(i)) {
-      this.log(L(`${t.name} đang thế chấp tại ngân hàng, tạm ngừng thu tiền thuê.`, `${t.name} is mortgaged to the bank — no rent due.`));
+      this.log(tr('common.isMortgagedToTheBank', { tName: t.name }));
       await delay(300 / SPEED);
       return;
     }
     let rent = g.calcRent(i, diceSum);
-    this.log(L(
-      `${t.name} thuộc về ${owner.name}, tiền thuê cần trả <span class="bad">${formatMoney(rent)}</span>`,
-      `${t.name} belongs to ${owner.name} — rent due <span class="bad">${formatMoney(rent)}</span>`,
-    ));
+    this.log(tr('server.room.belongsToRentDue', { tName: t.name, ownerName: owner.name, money: formatMoney(rent) }));
     if (rent > 0 && p.hedgeRent) {
       rent = Math.ceil(rent / 2);
       p.hedgeRent = false;
-      this.log(L(`${p.name} kích hoạt ☂️Bảo hiểm Phòng vệ, giảm nửa tiền thuê còn ${formatMoney(rent)}`, `${p.name} triggered ☂️Rent Hedge — rent halved to ${formatMoney(rent)}`), 'good');
+      this.log(tr('server.room.triggeredRentHedgeRentHalved', { pName: p.name, money: formatMoney(rent) }), 'good');
     }
     const r = g.forcePay(p, rent, owner);
     if (r.bankrupt) {
-      this.log(L(
-        `${p.name} dốc toàn bộ ${formatMoney(r.paid)} trả cho ${owner.name} và phá sản!`,
-        `${p.name} paid all remaining ${formatMoney(r.paid)} to ${owner.name} and went bankrupt!`,
-      ), 'bad');
+      this.log(tr('server.room.paidAllRemainingToAnd', { pName: p.name, money: formatMoney(r.paid), ownerName: owner.name }), 'bad');
     } else {
-      this.log(L(`${p.name} trả ${formatMoney(r.paid)} cho ${owner.name}`, `${p.name} paid ${formatMoney(r.paid)} to ${owner.name}`));
+      this.log(tr('server.room.paidTo', { pName: p.name, money: formatMoney(r.paid), ownerName: owner.name }));
     }
-    if (r.soldHouses > 0) this.log(L(`${p.name} buộc phải bán ${r.soldHouses} công trình để xoay tiền`, `${p.name} had to sell ${r.soldHouses} building(s) to raise cash`), 'bad');
-    if (r.mortgaged > 0) this.log(L(`${p.name} đã thế chấp ${r.mortgaged} bất động sản`, `${p.name} mortgaged ${r.mortgaged} property(ies)`), 'bad');
-    if (r.borrowed > 0) this.log(L(`${p.name} vay khẩn cấp ngân hàng ${formatMoney(r.borrowed)}`, `${p.name} took an emergency bank loan of ${formatMoney(r.borrowed)}`), 'bad');
+    if (r.soldHouses > 0) this.log(tr('server.room.hadToSellBuildingS', { pName: p.name, rSoldHouses: r.soldHouses }), 'bad');
+    if (r.mortgaged > 0) this.log(tr('server.room.mortgagedPropertyIes', { pName: p.name, rMortgaged: r.mortgaged }), 'bad');
+    if (r.borrowed > 0) this.log(tr('server.room.tookAnEmergencyBankLoan', { pName: p.name, money: formatMoney(r.borrowed) }), 'bad');
   }
 
   async _applyCard(p, card, diceSum) {
     const g = this.game;
     const a = card.action;
-    this.log(L(`Thẻ sự kiện: ${card.text}`, `Card: ${card.text}`), 'card');
+    this.log(tr('common.card', { cardText: card.text }), 'card');
     switch (a.kind) {
       case 'money':
         if (a.amount >= 0) p.money += a.amount;
         else {
           const r = g.forcePay(p, -a.amount, null);
-          if (r.bankrupt) this.log(L(`${p.name} phá sản vì không đủ tiền thanh toán!`, `${p.name} went bankrupt trying to pay!`), 'bad');
+          if (r.bankrupt) this.log(tr('server.room.wentBankruptTryingToPay', { pName: p.name }), 'bad');
         }
         break;
       case 'moneyEach':
@@ -562,10 +535,10 @@ export class Room {
           if (other.id === p.id || other.bankrupt) continue;
           if (a.amount >= 0) {
             const r = g.forcePay(other, a.amount, p);
-            if (r.bankrupt) this.log(L(`${other.name} bị thẻ này đẩy đến phá sản!`, `${other.name} was bankrupted by this card!`), 'bad');
+            if (r.bankrupt) this.log(tr('server.room.wasBankruptedByThisCard', { otherName: other.name }), 'bad');
           } else {
             const r = g.forcePay(p, -a.amount, other);
-            if (r.bankrupt) { this.log(L(`${p.name} phá sản khi bồi thường!`, `${p.name} went bankrupt paying others!`), 'bad'); break; }
+            if (r.bankrupt) { this.log(tr('server.room.wentBankruptPayingOthers', { pName: p.name }), 'bad'); break; }
           }
         }
         break;
@@ -589,7 +562,7 @@ export class Room {
           const r = g.moveSteps(p, steps);
           this.broadcast({ t: 'move', player: p.id, from, steps });
           await delay(Math.min(1000, 200 + Math.abs(steps) * 90) / SPEED);
-          if (a.collectGo && r.passedGo) this.log(L(`Qua điểm Xuất phát, nhận vốn ${formatMoney(GO_SALARY)}`, `Passed GO and collected ${formatMoney(GO_SALARY)}`), 'good');
+          if (a.collectGo && r.passedGo) this.log(tr('common.passedGoAndCollected', { money: formatMoney(GO_SALARY) }), 'good');
           this.update();
           await this._resolveLanding(p, diceSum, null);
         }
@@ -613,7 +586,7 @@ export class Room {
           const r = g.moveSteps(p, steps);
           this.broadcast({ t: 'move', player: p.id, from, steps });
           await delay(Math.min(1000, 200 + steps * 90) / SPEED);
-          if (r.passedGo) this.log(L(`Qua điểm Xuất phát, nhận vốn ${formatMoney(GO_SALARY)}`, `Passed GO and collected ${formatMoney(GO_SALARY)}`), 'good');
+          if (r.passedGo) this.log(tr('common.passedGoAndCollected', { money: formatMoney(GO_SALARY) }), 'good');
           this.update();
           await this._resolveLanding(p, diceSum, null);
         }
@@ -624,10 +597,7 @@ export class Room {
         const ind = g.groups[shift.key];
         const st = INDUSTRY_STATES[shift.to];
         if (ind && st) {
-          this.log(L(
-            `Ngành ${ind.icon}<b>${ind.name}</b> chuyển sang trạng thái ${st.icon}<b>${st.name}</b>!`,
-            `${ind.icon}<b>${ind.name}</b> shifted to ${st.icon}<b>${st.name}</b>!`,
-          ), 'card');
+          this.log(tr('common.shiftedTo', { indIcon: ind.icon, indName: ind.name, stIcon: st.icon, stName: st.name }), 'card');
         }
         break;
       }
@@ -635,10 +605,7 @@ export class Room {
         const n = g.applyRandomNews(a.mode);
         const ind = n && g.groups[n.key];
         if (ind) {
-          this.log(L(
-            `📰 Tin thị trường: ${ind.icon}${ind.name} ${a.mode === 'up' ? 'tin tốt' : 'tin xấu'}, hệ số tin tức ${n.from.toFixed(2)}→${n.to.toFixed(2)}`,
-            `📰 Market News: ${ind.icon}${ind.name} ${a.mode === 'up' ? 'bullish' : 'bearish'} news — multiplier ${n.from.toFixed(2)}→${n.to.toFixed(2)}`,
-          ), 'card');
+          this.log(tr('server.room.marketNewsNewsMultiplier', { indIcon: ind.icon, indName: ind.name, v: a.mode === 'up' ? tr('server.room.marketNewsNewsMultiplier.bullish') : tr('server.room.marketNewsNewsMultiplier.bearish'), nFrom: n.from.toFixed(2), nTo: n.to.toFixed(2) }), 'card');
         }
         break;
       }
@@ -649,13 +616,10 @@ export class Room {
           if (g.houses[i] >= 5) hotels++; else houses += g.houses[i];
         }
         const cost = houses * a.house + hotels * a.hotel;
-        this.log(L(
-          `Cần bảo trì ${houses} công trình và ${hotels} cao ốc biểu tượng, tổng cộng <span class="bad">${formatMoney(cost)}</span>`,
-          `Upkeep for ${houses} building(s) & ${hotels} landmark(s): <span class="bad">${formatMoney(cost)}</span>`,
-        ));
+        this.log(tr('common.upkeepForBuildingSLandmark', { houses, hotels, money: formatMoney(cost) }));
         if (cost > 0) {
           const r = g.forcePay(p, cost, null);
-          if (r.bankrupt) this.log(L(`${p.name} phá sản vì chi phí bảo trì!`, `${p.name} went bankrupt from repair costs!`), 'bad');
+          if (r.bankrupt) this.log(tr('server.room.wentBankruptFromRepairCosts', { pName: p.name }), 'bad');
         }
         break;
       }
@@ -667,7 +631,7 @@ export class Room {
     while (g.canFreeDraw(p)) {
       const r = g.takeDraw(p, 'free');
       if (!r?.got?.length) break;
-      this.log(L(`🃏 Tiếp tế lượt: ${g.formatDrawLoot(r.got)}`, `🃏 Turn supply: ${g.formatDrawLoot(r.got)}`), 'card');
+      this.log(tr('common.turnSupply', { gFormatDrawLoot: g.formatDrawLoot(r.got) }), 'card');
     }
   }
 
@@ -682,20 +646,17 @@ export class Room {
       if (shift) {
         const ind = g.groups[shift.key];
         const st = shift.to > shift.from ? '📈' : '📉';
-        this.log(L(
-          `📰 <b>Tin nhanh ngành</b>: ${ind.icon}${ind.name} biến động chu kỳ ${st}`,
-          `📰 <b>Industry News</b>: ${ind.icon}${ind.name} cycle shift ${st}`,
-        ), 'card');
+        this.log(tr('server.room.industryNewsCycleShift', { indIcon: ind.icon, indName: ind.name, st }), 'card');
       }
     }
     this.round++;
     for (const p of g.alivePlayers()) {
       const audit = g.regulatorAudit(p);
       if (audit && audit.fine > 0) {
-        this.log(L(`🕵️ Giám sát: ${audit.reason}, phạt ${formatMoney(audit.fine)}`, `🕵️ Regulator: ${audit.reason}, fine ${formatMoney(audit.fine)}`), 'bad');
+        this.log(tr('server.room.regulatorFine', { auditReason: audit.reason, money: formatMoney(audit.fine) }), 'bad');
         g.forcePay(p, audit.fine, null);
       } else if (audit && audit.fine === 0) {
-        this.log(L(`🕵️ Giám sát: ${audit.reason}`, `🕵️ Regulator: ${audit.reason}`), 'good');
+        this.log(tr('server.room.regulator', { auditReason: audit.reason }), 'good');
       }
     }
     this.broadcast({

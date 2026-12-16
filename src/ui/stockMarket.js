@@ -3,7 +3,7 @@ import {
   INDUSTRIES, INDUSTRY_STATES, STOCK_INDUSTRIES,
   MAX_SHARES_PER_IND, MAX_MARKET_SHARES, MAX_SHORT_PER_IND, formatMoney,
 } from '../data/tiles.js';
-import { L } from '../i18n/index.js';
+import { tr } from '../i18n/index.js';
 
 const CHART_FONT = "'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif";
 
@@ -61,14 +61,14 @@ function createCustomCandleChart(container, initialData = [], opts = {}) {
     ctx.font = `700 9px ${CHART_FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
-    ctx.fillText(L('CỜ TỶ PHÚ 3D', 'TYCOON 3D'), pad.left + 2, h - 4);
+    ctx.fillText(tr('ui.stockMarket.tycoon3d'), pad.left + 2, h - 4);
 
     if (!candles.length) {
       ctx.fillStyle = '#8fa3c0';
       ctx.font = `500 12px ${CHART_FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(L('Chưa có nến', 'No chart data'), (w - pad.right) / 2, h / 2);
+      ctx.fillText(tr('ui.stockMarket.noChartData'), (w - pad.right) / 2, h / 2);
       ctx.restore();
       return;
     }
@@ -360,10 +360,7 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
     const meta = game.calendarMeta || {};
     const wd = meta.weekday || '';
     if (!isOpen()) {
-      cashEl.textContent = L(
-        `🛑 Đóng cửa ${wd} · Tiền mặt ${formatMoney(player?.money || 0)} · Không giao dịch cuối tuần`,
-        `🛑 Closed ${wd} · Cash ${formatMoney(player?.money || 0)} · No weekend trading`,
-      );
+      cashEl.textContent = tr('ui.stockMarket.closedCashNoWeekendTrading', { wd, money: formatMoney(player?.money || 0) });
       return;
     }
     if (canTrade()) {
@@ -371,22 +368,13 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
       const allGated = gated.length === stockKeys.length;
       const hasStocks = stockKeys.some(k => (game.ensureStocks?.(player)?.[k] || player.stocks?.[k] || 0) > 0);
       if (allGated && !hasStocks) {
-        cashEl.textContent = L(
-          `⚠️ Cần mua ít nhất 1 lô đất ngành để giao dịch · Tiền mặt ${formatMoney(player?.money || 0)} · ${wd} Mở cửa`,
-          `⚠️ Buy at least 1 industry property to trade · Cash ${formatMoney(player?.money || 0)} · ${wd} Open`,
-        );
+        cashEl.textContent = tr('ui.stockMarket.buyAtLeast1Industry', { money: formatMoney(player?.money || 0), wd });
       } else {
-        cashEl.textContent = L(
-          `Tiền mặt ${formatMoney(player?.money || 0)} · ${wd} Mở cửa · Có thể giao dịch`,
-          `Cash ${formatMoney(player?.money || 0)} · ${wd} Open · Tradeable`,
-        );
+        cashEl.textContent = tr('ui.stockMarket.cashOpenTradeable', { money: formatMoney(player?.money || 0), wd });
       }
     } else {
       const name = player?.name ? `${player.name} · ` : '';
-      cashEl.textContent = L(
-        `👁 Chế độ xem · ${name}Tiền mặt ${formatMoney(player?.money || 0)} · Chỉ xem`,
-        `👁 Spectating · ${name}Cash ${formatMoney(player?.money || 0)} · Read-only`,
-      );
+      cashEl.textContent = tr('ui.stockMarket.spectatingCashReadOnly', { name, money: formatMoney(player?.money || 0) });
     }
   };
 
@@ -400,21 +388,15 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
   }
   const refreshBanner = () => {
     if (!isOpen()) {
-      const wd = game.calendarMeta?.weekday || L('Cuối tuần', 'Weekend');
-      banner.textContent = L(
-        `🛑 Thị trường đóng cửa (${wd}) · 1 vòng toàn bàn = 1 ngày · Mở cửa T2–T6 · Chỉ xem bảng giá`,
-        `🛑 Market Closed (${wd}) · 1 full round = 1 day · Open Mon–Fri · View only`,
-      );
+      const wd = game.calendarMeta?.weekday || tr('ui.stockMarket.weekend');
+      banner.textContent = tr('ui.stockMarket.marketClosed1FullRound', { wd });
       banner.classList.remove('hidden');
       root.classList.add('market-closed');
     } else if (canTrade()) {
       const gated = stockKeys.filter(k => !game.canTradeStock?.(player, k));
       const hasStocks = stockKeys.some(k => (game.ensureStocks?.(player)?.[k] || player.stocks?.[k] || 0) > 0);
       if (gated.length === stockKeys.length && !hasStocks) {
-        banner.textContent = L(
-          '⚠️ Bạn chưa sở hữu bất động sản ngành nào nên chưa thể giao dịch cổ phiếu. Hãy mua đất trên bàn cờ trước!',
-          '⚠️ You do not own any industry property yet. Buy property on the board to unlock stock trading.',
-        );
+        banner.textContent = tr('ui.stockMarket.youDoNotOwnAny');
         banner.classList.remove('hidden');
       } else {
         banner.classList.add('hidden');
@@ -439,10 +421,7 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
     if (!list.length) {
       const empty = document.createElement('div');
       empty.className = 'stock-news-item active stock-news-empty';
-      empty.textContent = L(
-        'Chưa có tin tức · Thẻ Tin tức / Cơ hội / Rủi ro ngành sẽ hiển thị tại đây',
-        'No active news · Market Intel / Chance / Risk bulletins appear here',
-      );
+      empty.textContent = tr('ui.stockMarket.noActiveNewsMarketIntel');
       track.appendChild(empty);
       return;
     }
@@ -450,7 +429,7 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
       const el = document.createElement('div');
       el.className = `stock-news-item${n.mode === 'up' ? ' up' : n.mode === 'down' ? ' down' : ''}${i === 0 ? ' active' : ''}`;
       const left = n.expireTurn != null ? Math.max(0, n.expireTurn - (game.turn || 0)) : '?';
-      el.textContent = `${n.icon || '📢'} ${n.text}  ·  ${L(`Còn ${left} lượt`, `${left} turns left`)}`;
+      el.textContent = `${n.icon || '📢'} ${n.text}  ·  ${tr('ui.stockMarket.turnsLeft', { left })}`;
       el.dataset.id = String(n.id);
       track.appendChild(el);
     });
@@ -526,7 +505,7 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         .map(p => ({ id: p.id, name: p.name, n: p.stocks[key] }))
         .sort((a, b) => b.n - a.n);
     }
-    if (!list.length) return `<span class="stock-holders empty">${L('Chưa có cổ đông', 'No holders')}</span>`;
+    if (!list.length) return `<span class="stock-holders empty">${tr('ui.stockMarket.noHolders')}</span>`;
     return `<span class="stock-holders">${list.map(h => {
       const me = player && h.id === player.id ? ' me' : '';
       return `<span class="sh${me}">${h.name} <b>${h.n}</b></span>`;
@@ -594,46 +573,46 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         </div>
         <div class="stock-card-chart" data-key="${key}"></div>
         <div class="stock-card-meta">
-          ${L('Bán', 'Sell')} ${formatMoney(sellP)}
-          · ${L('Tổng mua', 'Total Long')} <b>${total}</b>/${MAX_MARKET_SHARES}
-          · ${L('Sức nóng', 'Heat')} ${heat}
-          · ${L('Tin', 'News')}×${Number(news).toFixed(2)}
-          · ${L('Tăng thuê', 'Rent')} ×${Number(boost).toFixed(2)}
+          ${tr('common.sell')} ${formatMoney(sellP)}
+          · ${tr('ui.stockMarket.totalLong')} <b>${total}</b>/${MAX_MARKET_SHARES}
+          · ${tr('ui.stockMarket.heat')} ${heat}
+          · ${tr('ui.stockMarket.news')}×${Number(news).toFixed(2)}
+          · ${tr('ui.stockMarket.rent')} ×${Number(boost).toFixed(2)}
           <br/>
-          ${L('Giữ', 'Long')} <b style="color:#9fd4ff">${hold}</b>/${MAX_SHARES_PER_IND}
-          · ${L('Bán khống', 'Short')} <b style="color:#ff8a80">${shortN}</b>/${MAX_SHORT_PER_IND}
+          ${tr('ui.stockMarket.long')} <b style="color:#9fd4ff">${hold}</b>/${MAX_SHARES_PER_IND}
+          · ${tr('ui.stockMarket.short')} <b style="color:#ff8a80">${shortN}</b>/${MAX_SHORT_PER_IND}
           ${canTrade()
             ? (gate
-              ? ` · ${L('Mua tối đa', 'Max Buy')} <b style="color:#7dffa0">${maxB}</b> · ${L('Khống tối đa', 'Max Short')} <b style="color:#ffb060">${maxSO}</b>`
-              : ` · <span style="color:#e67e22">${L('Cần sở hữu đất chưa thế chấp thuộc ngành này', 'Own unmortgaged property in this sector to trade')}</span>`)
-            : ` · ${L('Còn lại', 'Avail')} <b>${roomMkt}</b>`}
+              ? ` · ${tr('ui.stockMarket.maxBuy')} <b style="color:#7dffa0">${maxB}</b> · ${tr('ui.stockMarket.maxShort')} <b style="color:#ffb060">${maxSO}</b>`
+              : ` · <span style="color:#e67e22">${tr('ui.stockMarket.ownUnmortgagedPropertyInThis')}</span>`)
+            : ` · ${tr('ui.stockMarket.avail')} <b>${roomMkt}</b>`}
         </div>
         <div class="stock-card-holders">
-          <span class="hl">${L('Cổ đông', 'Longs')}</span>
+          <span class="hl">${tr('ui.stockMarket.longs')}</span>
           ${holdersHtml(key)}
         </div>
         ${canTrade() ? `
         <div class="stock-card-qty">
-          <span class="qty-label">${L('Số lô', 'Lots')}</span>
+          <span class="qty-label">${tr('ui.stockMarket.lots')}</span>
           <div class="qty-stepper">
-            <button type="button" class="qty-step" data-qty-step="-1" aria-label="${L('Giảm 1 lô', 'Decrease')}">−</button>
+            <button type="button" class="qty-step" data-qty-step="-1" aria-label="${tr('ui.stockMarket.decrease')}">−</button>
             <span class="qty-display" data-qty-display="${key}">1</span>
-            <button type="button" class="qty-step" data-qty-step="1" aria-label="${L('Tăng 1 lô', 'Increase')}">+</button>
+            <button type="button" class="qty-step" data-qty-step="1" aria-label="${tr('ui.stockMarket.increase')}">+</button>
           </div>
           <div class="qty-btns" data-qty-group="${key}">
             ${opts.map(n => {
               const isMax = n === qtyMax && qtyMax > 1;
-              return `<button type="button" class="qty-btn${n === 1 ? ' active' : ''}" data-qty-val="${n}">${isMax ? L(`Tối đa ${n}`, `Max ${n}`) : n}</button>`;
+              return `<button type="button" class="qty-btn${n === 1 ? ' active' : ''}" data-qty-val="${n}">${isMax ? tr('ui.stockMarket.max', { n }) : n}</button>`;
             }).join('')}
           </div>
         </div>
         <div class="stock-card-actions stock-card-actions-4">
-          <button type="button" class="buy" data-buy="${key}" ${canBuy ? '' : 'disabled'}>${L('Mua', 'Buy')}</button>
-          <button type="button" class="sell" data-sell="${key}" ${canSell ? '' : 'disabled'}>${L('Bán', 'Sell')}</button>
-          <button type="button" class="short" data-short="${key}" ${canShort ? '' : 'disabled'}>${L('Bán khống', 'Short')}</button>
-          <button type="button" class="cover" data-cover="${key}" ${canCover ? '' : 'disabled'}>${L('Đóng khống', 'Cover')}</button>
+          <button type="button" class="buy" data-buy="${key}" ${canBuy ? '' : 'disabled'}>${tr('common.buy')}</button>
+          <button type="button" class="sell" data-sell="${key}" ${canSell ? '' : 'disabled'}>${tr('common.sell')}</button>
+          <button type="button" class="short" data-short="${key}" ${canShort ? '' : 'disabled'}>${tr('ui.stockMarket.short')}</button>
+          <button type="button" class="cover" data-cover="${key}" ${canCover ? '' : 'disabled'}>${tr('ui.stockMarket.cover')}</button>
         </div>` : `
-        <div class="stock-card-meta stock-readonly-tip">${L('👁 Đang xem · Có thể theo dõi giá và nắm giữ · Không thể giao dịch', '👁 Spectating · View quotes & holdings · Trading disabled')}</div>
+        <div class="stock-card-meta stock-readonly-tip">${tr('ui.stockMarket.spectatingViewQuotesHoldingsTrading')}</div>
         `}`;
       grid.appendChild(card);
       const chartEl = card.querySelector('.stock-card-chart');
@@ -673,22 +652,22 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         });
         if (buyBtn) {
           const bn = Math.min(n, maxB || 1);
-          buyBtn.textContent = maxB > 0 ? `${L('Mua', 'Buy')} ${bn}` : L('Mua', 'Buy');
+          buyBtn.textContent = maxB > 0 ? `${tr('common.buy')} ${bn}` : tr('common.buy');
           buyBtn.disabled = maxB <= 0 || !game.canBuyStock(player, key, bn);
         }
         if (sellBtn) {
           const sn = Math.min(n, maxS || 1);
-          sellBtn.textContent = maxS > 0 ? `${L('Bán', 'Sell')} ${sn}` : L('Bán', 'Sell');
+          sellBtn.textContent = maxS > 0 ? `${tr('common.sell')} ${sn}` : tr('common.sell');
           sellBtn.disabled = maxS <= 0;
         }
         if (shortBtn) {
           const sn = Math.min(n, maxSO || 1);
-          shortBtn.textContent = maxSO > 0 ? `${L('Khống', 'Short')} ${sn}` : L('Bán khống', 'Short');
+          shortBtn.textContent = maxSO > 0 ? `${tr('common.short')} ${sn}` : tr('ui.stockMarket.short');
           shortBtn.disabled = maxSO <= 0;
         }
         if (coverBtn) {
           const cn = Math.min(n, maxSC || 1);
-          coverBtn.textContent = maxSC > 0 ? `${L('Đóng', 'Cover')} ${cn}` : L('Đóng khống', 'Cover');
+          coverBtn.textContent = maxSC > 0 ? `${tr('ui.stockMarket.cover2')} ${cn}` : tr('ui.stockMarket.cover');
           coverBtn.disabled = maxSC <= 0;
         }
       };
@@ -721,19 +700,16 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         const key = btn.dataset.buy;
         let n = readQty(key);
         n = Math.min(n, maxBuyable(key));
-        if (n <= 0) { ui.toast?.(L('Không thể mua (chưa đủ điều kiện / tiền / hạn mức)', 'Cannot buy (gate / cash / limit)')); return; }
+        if (n <= 0) { ui.toast?.(tr('ui.stockMarket.cannotBuyGateCashLimit')); return; }
         if (hooks.buy) {
           hooks.buy(key, n);
           setTimeout(() => { if (!closed) renderGrid(); }, 80);
           return;
         }
         const r = game.buyStock(player, key, n);
-        if (!r) { ui.toast?.(L('Không thể mua (chưa đủ điều kiện / tiền / hạn mức)', 'Cannot buy (gate / cash / limit)')); return; }
+        if (!r) { ui.toast?.(tr('ui.stockMarket.cannotBuyGateCashLimit')); return; }
         const grp = groups[key] || { icon: '📈', name: key };
-        ui.log?.(L(
-          `${player.name} mua ${r.n} lô cổ phiếu ${grp.icon}${grp.name} (${formatMoney(r.cost)})`,
-          `${player.name} bought ${r.n} lots of ${grp.icon}${grp.name} (${formatMoney(r.cost)})`,
-        ), 'good');
+        ui.log?.(tr('ui.stockMarket.boughtLotsOf', { playerName: player.name, rN: r.n, grpIcon: grp.icon, grpName: grp.name, money: formatMoney(r.cost) }), 'good');
         onChange?.();
         renderGrid();
       };
@@ -743,19 +719,16 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         const key = btn.dataset.sell;
         let n = readQty(key);
         n = Math.min(n, maxSellable(key));
-        if (n <= 0) { ui.toast?.(L('Không thể bán', 'Cannot sell')); return; }
+        if (n <= 0) { ui.toast?.(tr('ui.stockMarket.cannotSell')); return; }
         if (hooks.sell) {
           hooks.sell(key, n);
           setTimeout(() => { if (!closed) renderGrid(); }, 80);
           return;
         }
         const r = game.sellStock(player, key, n);
-        if (!r) { ui.toast?.(L('Không thể bán', 'Cannot sell')); return; }
+        if (!r) { ui.toast?.(tr('ui.stockMarket.cannotSell')); return; }
         const grp = groups[key] || { icon: '📈', name: key };
-        ui.log?.(L(
-          `${player.name} bán ${r.n} lô cổ phiếu ${grp.icon}${grp.name} (+${formatMoney(r.gain)})`,
-          `${player.name} sold ${r.n} lots of ${grp.icon}${grp.name} (+${formatMoney(r.gain)})`,
-        ), 'card');
+        ui.log?.(tr('ui.stockMarket.soldLotsOf', { playerName: player.name, rN: r.n, grpIcon: grp.icon, grpName: grp.name, money: formatMoney(r.gain) }), 'card');
         onChange?.();
         renderGrid();
       };
@@ -765,24 +738,18 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         const key = btn.dataset.short;
         let n = readQty(key);
         n = Math.min(n, maxShortOpen(key));
-        if (n <= 0) { ui.toast?.(L('Không thể bán khống (điều kiện / hạn mức / đang giữ cổ phiếu)', 'Cannot short (gate / limit / holding long)')); return; }
-        if (!confirm(L(
-          '⚠️ Bán khống phải trả lãi vay mỗi lượt (Ŧ30K × số lô × chu kỳ ngành). Bạn có chắc chắn muốn bán khống?',
-          '⚠️ Shorting charges borrow interest each turn (Ŧ30K × lots × cycle). Confirm opening short position?',
-        ))) return;
+        if (n <= 0) { ui.toast?.(tr('ui.stockMarket.cannotShortGateLimitHolding')); return; }
+        if (!confirm(tr('ui.stockMarket.shortingChargesBorrowInterestEach'))) return;
         if (hooks.openShort) {
           hooks.openShort(key, n);
           setTimeout(() => { if (!closed) renderGrid(); }, 80);
           return;
         }
         const r = game.openShort(player, key, n);
-        if (!r) { ui.toast?.(L('Không thể bán khống', 'Cannot short')); return; }
+        if (!r) { ui.toast?.(tr('ui.stockMarket.cannotShort')); return; }
         const grp = groups[key] || { icon: '📉', name: key };
         ui.log?.(
-          L(
-            `${player.name} bán khống ${r.n} lô ${grp.icon}${grp.name} (+${formatMoney(r.gain)}, chờ đóng)`,
-            `${player.name} shorted ${r.n} lots of ${grp.icon}${grp.name} (+${formatMoney(r.gain)}, open)`,
-          ),
+          tr('ui.stockMarket.shortedLotsOfOpen', { playerName: player.name, rN: r.n, grpIcon: grp.icon, grpName: grp.name, money: formatMoney(r.gain) }),
           'bad',
         );
         onChange?.();
@@ -794,20 +761,17 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         const key = btn.dataset.cover;
         let n = readQty(key);
         n = Math.min(n, maxShortCover(key));
-        if (n <= 0) { ui.toast?.(L('Không thể đóng khống (không có vị thế / thiếu tiền)', 'Cannot cover (no short / insufficient cash)')); return; }
+        if (n <= 0) { ui.toast?.(tr('ui.stockMarket.cannotCoverNoShortInsufficient')); return; }
         if (hooks.coverShort) {
           hooks.coverShort(key, n);
           setTimeout(() => { if (!closed) renderGrid(); }, 80);
           return;
         }
         const r = game.coverShort(player, key, n);
-        if (!r) { ui.toast?.(L('Không thể đóng khống', 'Cannot cover')); return; }
+        if (!r) { ui.toast?.(tr('ui.stockMarket.cannotCover')); return; }
         const grp = groups[key] || { icon: '📈', name: key };
         ui.log?.(
-          L(
-            `${player.name} đóng khống ${r.n} lô ${grp.icon}${grp.name} (-${formatMoney(r.cost)})`,
-            `${player.name} covered ${r.n} lots of ${grp.icon}${grp.name} (-${formatMoney(r.cost)})`,
-          ),
+          tr('ui.stockMarket.coveredLotsOf', { playerName: player.name, rN: r.n, grpIcon: grp.icon, grpName: grp.name, money: formatMoney(r.cost) }),
           'good',
         );
         onChange?.();

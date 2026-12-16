@@ -1,6 +1,6 @@
 // GameState mixin: industry cycles and their effect on rents and prices.
 import { HEAT_PER_BUY, INDUSTRY_STATES, NEWS_MAX, NEWS_MIN, NEWS_STEP, RENT_BOOST_CAP, SHARE_RENT_PER } from '../../data/tiles.js';
-import { L } from '../../i18n/index.js';
+import { tr } from '../../i18n/index.js';
 
 export class IndustryMixin {
   // ---------- 行业景气 ----------
@@ -45,8 +45,8 @@ export class IndustryMixin {
     const indMeta = this.groups[ind];
     const text = extraText || (
       mode === 'up'
-        ? L(`${indMeta.icon}${indMeta.name} đón dòng vốn mạnh, xu hướng tăng`, `${indMeta.icon}${indMeta.name} draws strong capital inflows, bullish trend`)
-        : L(`${indMeta.icon}${indMeta.name} chịu áp lực bán tháo, xu hướng giảm`, `${indMeta.icon}${indMeta.name} faces selling pressure, bearish trend`)
+        ? tr('rules.industry.drawsStrongCapitalInflowsBullish', { indMetaIcon: indMeta.icon, indMetaName: indMeta.name })
+        : tr('rules.industry.facesSellingPressureBearishTrend', { indMetaIcon: indMeta.icon, indMetaName: indMeta.name })
     );
     const item = this.pushNewsBoard({
       text,
@@ -139,7 +139,7 @@ export class IndustryMixin {
     if (typeof clockOrMeta.isMarketOpen === 'boolean') {
       this.marketOpen = clockOrMeta.isMarketOpen;
       this.calendarMeta = {
-        weekday: clockOrMeta.weekdayName || clockOrMeta.parts?.weekday || L('T2', 'Mon'),
+        weekday: clockOrMeta.weekdayName || clockOrMeta.parts?.weekday || tr('common.mon'),
         tPlus: clockOrMeta.tPlus ?? 0,
         dayNumber: clockOrMeta.dayNumber ?? 0,
         marketOpen: this.marketOpen,

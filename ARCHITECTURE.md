@@ -17,7 +17,7 @@ flowchart TB
     engine["src/core/engine.js — turn engine"]
     ai["src/llm/ — AIBrain (+ optional DeepSeek)"]
     data["src/data/, src/maps/ — tiles, cards, items, map packs"]
-    i18n["src/i18n/ — VI/EN text"]
+    i18n["src/i18n/ — locales/*.js + tr()"]
   end
   subgraph Server["server/ (Node, one port)"]
     http["static.mjs — dist/ + /health"]
@@ -93,9 +93,10 @@ buildings,diceFaces}.js`, `src/core/rules/shared.js`, `src/ui/helpers.js`.
 
 ## Text and languages
 
-All player-visible text is Vietnamese by default with English as the second language
-(`src/i18n/index.js`: `L(vi, en)`, `t(key)`, `getLang()`, `setLang()`, `onLangChange()`). Map and card
-data expose text through getters so switching language mid-game re-renders everything.
+Text lives in `src/i18n/locales/<code>.js` (one file per language, Vietnamese is the default and the
+reference). Code calls `tr('key', vars)` / `trList('key')` from `src/i18n/index.js`; map and card data expose
+text through getters (`bi(key)`, `makeCard(() => tr(...))`), so switching language mid-game re-renders
+everything. Details and how to add a language: [docs/I18N.md](docs/I18N.md).
 
 ## Assets
 

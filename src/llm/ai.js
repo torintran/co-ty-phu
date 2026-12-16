@@ -1,41 +1,32 @@
 import { ttc, formatMoney } from '../data/currency.js';
 // AI Persona Brain: DeepSeek-driven decisions/negotiation/chat with local heuristic fallback
 import { TILES, INDUSTRIES, INDUSTRY_STATES } from '../data/tiles.js';
-import { L, getLang } from '../i18n/index.js';
+import { tr, trList } from '../i18n/index.js';
 
 export const PERSONAS = [
   {
     id: 'shenyi',
-    get name() { return L('Minh Trí', 'Alex'); },
+    get name() { return tr('ai.alex'); },
     get style() {
-      return L(
-        'Giám đốc quản trị rủi ro sắc sảo, thận trọng, đặt dòng tiền lên hàng đầu, nói năng ngắn gọn chuyên nghiệp, ghét chi tiêu bốc đồng',
-        'Sharp, conservative risk director who prioritizes cash flow, speaks concisely and professionally, and dislikes impulsive spending',
-      );
+      return tr('ai.sharpConservativeRiskDirectorWho');
     },
     buyReserve: 250,
     risk: 0.4,
   },
   {
     id: 'ahao',
-    get name() { return L('Hùng Mạnh', 'Marcus'); },
+    get name() { return tr('ai.marcus'); },
     get style() {
-      return L(
-        'Nhà đầu tư táo bạo thích mạo hiểm, sẵn sàng dùng đòn bẩy, câu cửa miệng "liều ăn nhiều"',
-        'Aggressive high-roller investor who loves leverage; catchphrase "no risk, no reward"',
-      );
+      return tr('ai.aggressiveHighRollerInvestorWho');
     },
     buyReserve: 60,
     risk: 0.9,
   },
   {
     id: 'linda',
-    get name() { return L('Linh Đan', 'Linda'); },
+    get name() { return tr('ai.linda'); },
     get style() {
-      return L(
-        'Nữ doanh nhân công nghệ, tin tưởng tuyệt đối vào AI và bán dẫn, hay chêm từ tiếng Anh, thích all-in ngành tiên phong',
-        'Tech prodigy bullish on AI and semiconductors who loves going all-in on cutting-edge industries',
-      );
+      return tr('ai.techProdigyBullishOnAi');
     },
     buyReserve: 150,
     risk: 0.7,
@@ -43,24 +34,18 @@ export const PERSONAS = [
   },
   {
     id: 'laozhou',
-    get name() { return L('Ông Ba', 'Old Zhou'); },
+    get name() { return tr('ai.oldZhou'); },
     get style() {
-      return L(
-        'Lão làng khởi nghiệp từ thực nghiệp, tính toán kỹ lưỡng thích mặc cả, hay nói "người trẻ à, làm ăn phải có lý"',
-        'Seasoned industrial veteran who bargains shrewdly and often says "kid, business is all about fairness"',
-      );
+      return tr('ai.seasonedIndustrialVeteranWhoBargains');
     },
     buyReserve: 180,
     risk: 0.55,
   },
   {
     id: 'xiaomeng',
-    get name() { return L('Tiểu Mi', 'Mia'); },
+    get name() { return tr('ai.mia'); },
     get style() {
-      return L(
-        'Tân binh khởi nghiệp cực kỳ may mắn, nói chuyện dễ thương hay dùng biểu cảm, quyết định tùy hứng',
-        'Lucky startup rookie who speaks playfully with cute expressions and makes spontaneous choices',
-      );
+      return tr('ai.luckyStartupRookieWhoSpeaks');
     },
     buyReserve: 100,
     risk: 0.65,
@@ -70,37 +55,13 @@ export const PERSONAS = [
 const pick = (arr, rng = Math.random) => arr[Math.floor(rng() * arr.length)];
 
 // ---------- Local fallback banter ----------
-const BANTER_VI = {
-  buy: ['Mảnh đất này tôi nhắm lâu rồi!', 'Chốt đơn! Giữ tiền mặt cũng mất giá thôi.', 'Vị trí đẹp không chờ đợi ai.', 'Đầu tư một khoản nhỏ, đặt nền móng tương lai.'],
-  skip: ['Đắt quá, bỏ qua.', 'Giá này định coi tôi là gà mờ à?', 'Dòng tiền quan trọng hơn, nhịn một nhịp.'],
-  rent: ['Ái chà… nhát này đau ví thật.', 'Tiền thuê còn cao hơn lợi nhuận của tôi!', 'Lần sau tôi nhất định đi vòng qua chỗ bạn.'],
-  jail: ['Tôi yêu cầu gặp luật sư của mình!', 'Hiểu lầm, tất cả chỉ là hiểu lầm thôi!', 'Trong này có bắt được sóng Wi-Fi không nhỉ…'],
-  bankrupt: ['Không thể nào! Đế chế kinh doanh của tôi…', 'Hẹn gặp lại giang hồ, tôi sẽ trở lại!'],
-  win: ['Đa tạ đã nhường, thương trường vốn khốc liệt mà.', 'Lần sau nhớ gọi tôi một tiếng Chủ tịch nhé.'],
-  doubles: ['Đang vào cầu rồi, cản không nổi đâu!', 'Đôi nữa kìa! Hôm nay thần may mắn đứng về phía tôi.'],
-  chatGeneric: ['Ván này tôi nhất định thắng.', 'Để tôi xem lại báo cáo tài chính đã.', 'Làm ăn mà, cứ có giá là bàn được.', 'Đố bạn lượt sau tôi sẽ mua ô nào?'],
-};
-
-const BANTER_EN = {
-  buy: ['I have had my eye on this lot for a while!', 'Deal! Sitting on cash just loses value.', 'Prime locations wait for no one.', 'A smart stake for the future.'],
-  skip: ['Too pricey, pass.', 'Do I look like an easy mark at that price?', 'Cash flow comes first — holding back.'],
-  rent: ['Ouch… that one really stings.', 'That rent costs more than my profit!', 'Next time I am steering clear of your block.'],
-  jail: ['I demand to see my lawyer!', 'It is all a misunderstanding!', 'Does this place even have Wi-Fi…'],
-  bankrupt: ['Impossible! My business empire…', 'Until next time — I will be back!'],
-  win: ['Good game — business is ruthless.', 'Remember to call me Chairman next time.'],
-  doubles: ['On a hot streak, nobody can stop me!', 'Doubles! Luck is on my side today.'],
-  chatGeneric: ['This match is mine to win.', 'Let me check the balance sheet first.', 'It is just business — everything is negotiable.', 'Guess which property I am buying next?'],
-};
-
 function getBanter(kind) {
-  const dict = getLang() === 'en' ? BANTER_EN : BANTER_VI;
-  return dict[kind] || dict.chatGeneric;
+  const lines = trList('ai.banter.' + kind);
+  return lines.length ? lines : trList('ai.banter.chatGeneric');
 }
 
 function langReplyRule() {
-  return getLang() === 'en'
-    ? 'You MUST reply in natural English.'
-    : 'Bạn BẮT BUỘC phải trả lời bằng tiếng Việt tự nhiên.';
+  return tr('ai.replyLanguageRule');
 }
 
 export class AIBrain {
@@ -145,7 +106,7 @@ export class AIBrain {
       position: tiles[p.position]?.name,
       properties: this.g.playerProperties(p.id).length,
       items: Object.fromEntries(Object.entries(p.items || {}).filter(([, n]) => n > 0)),
-      company: p.company ? `${(groups[p.company.industry]?.name || p.company.industry)} Lv${p.company.level}${p.company.ipo ? ' IPO' : ''}` : L('Chưa có', 'None'),
+      company: p.company ? `${(groups[p.company.industry]?.name || p.company.industry)} Lv${p.company.level}${p.company.ipo ? ' IPO' : ''}` : tr('ai.none'),
       longStocks: stocks,
       shortStocks: shorts,
       industryCycles: Object.fromEntries(
@@ -244,10 +205,10 @@ export class AIBrain {
     }
     fair = Math.round(fair);
     const local = price >= fair
-      ? { decision: 'accept', counterPrice: price, say: L('Chốt giao dịch!', 'Deal!') }
+      ? { decision: 'accept', counterPrice: price, say: tr('ai.deal') }
       : price >= fair * 0.65
-        ? { decision: 'counter', counterPrice: Math.round(fair * 1.05), say: L(`Từng này tiền sao? Phải ${formatMoney(Math.round(fair * 1.05))} mới đủ.`, `That little? ${formatMoney(Math.round(fair * 1.05))} or no deal.`) }
-        : { decision: 'reject', counterPrice: 0, say: L('Trả giá như đùa vậy?', 'Are you kidding with that offer?') };
+        ? { decision: 'counter', counterPrice: Math.round(fair * 1.05), say: tr('ai.thatLittleOrNoDeal', { money: formatMoney(Math.round(fair * 1.05)) }) }
+        : { decision: 'reject', counterPrice: 0, say: tr('ai.areYouKiddingWithThat') };
 
     if (!this.client.enabled) return { ...local, fair };
     const r = await this._json(
@@ -273,10 +234,10 @@ export class AIBrain {
     }
     value = Math.round(value);
     const local = price <= value
-      ? { decision: 'accept', counterPrice: price, say: L('Giá hợp lý đấy, mua luôn!', 'Fair price — I will take it!') }
+      ? { decision: 'accept', counterPrice: price, say: tr('ai.fairPriceIWillTake') }
       : price <= value * 1.35
-        ? { decision: 'counter', counterPrice: Math.max(1, Math.round(value)), say: L('Bớt chút đi, làm quen giao lưu nào.', 'Lower it a bit and we have a deal.') }
-        : { decision: 'reject', counterPrice: 0, say: L('Hét giá trên trời à!', 'That asking price is outrageous.') };
+        ? { decision: 'counter', counterPrice: Math.max(1, Math.round(value)), say: tr('ai.lowerItABitAnd') }
+        : { decision: 'reject', counterPrice: 0, say: tr('ai.thatAskingPriceIsOutrageous') };
     if (!this.client.enabled) return { ...local, fair: value };
     const persona = this.personaOf(buyer);
     const r = await this._json(

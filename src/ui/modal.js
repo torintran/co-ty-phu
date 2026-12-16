@@ -1,5 +1,5 @@
 // UI mixin: generic modal dialog used by panels and prompts.
-import { L } from '../i18n/index.js';
+import { tr } from '../i18n/index.js';
 import { formatMoney } from '../data/tiles.js';
 
 export class ModalMixin {
@@ -117,13 +117,13 @@ export class ModalMixin {
   }
 
   showThinking(name) {
-    this._openModal(`<div class="card-display"><div class="card-icon">🤖</div><h2>${name} ${L('đang suy nghĩ…', 'is thinking…')}</h2><div class="modal-body"><span class="muted">${L('Đang gọi AI ra quyết định', 'Calling LLM for decision')}</span></div></div>`);
+    this._openModal(`<div class="card-display"><div class="card-icon">🤖</div><h2>${name} ${tr('ui.modal.isThinking')}</h2><div class="modal-body"><span class="muted">${tr('ui.modal.callingLlmForDecision')}</span></div></div>`);
   }
 
   /** Simple confirmation dialog, returns true/false */
-  confirmAction(message, yesLabel = L('Xác nhận', 'Confirm'), noLabel = L('Hủy', 'Cancel')) {
+  confirmAction(message, yesLabel = tr('ui.modal.confirm'), noLabel = tr('common.cancel')) {
     this._openModal(`
-      <h2>🤝 ${L('Xác nhận thao tác', 'Confirm Action')}</h2>
+      <h2>🤝 ${tr('ui.modal.confirmAction')}</h2>
       <div class="modal-body"><p>${message}</p></div>
       <div class="btn-row">
         <button class="primary" data-choice="yes">${yesLabel}</button>
@@ -138,7 +138,7 @@ export class ModalMixin {
    * @param {{ icon?: string, title?: string, forceHolo?: boolean, skipChat?: boolean }} [opts]
    */
   notify(text, opts = {}) {
-    const { icon = '📡', title = L('Thông báo hệ thống', 'System Notice'), forceHolo = false, skipChat = true } = opts;
+    const { icon = '📡', title = tr('ui.modal.systemNotice'), forceHolo = false, skipChat = true } = opts;
     if (forceHolo || (text && text.length >= 8)) {
       return this.showHoloNotice({
         kind: 'notice',
@@ -155,18 +155,15 @@ export class ModalMixin {
 
   showGameOver(winner, game) {
     const rows = game.players.map(p =>
-      L(
-        `<div>${p.bankrupt ? '💀' : '🙂'} ${p.name} — Tiền mặt ${formatMoney(p.money)}, Nợ ${formatMoney(p.debt)}, BĐS ${game.playerProperties(p.id).length} lô, Tổng tài sản <b style="color:var(--gold)">${formatMoney(game.netWorth(p))}</b></div>`,
-        `<div>${p.bankrupt ? '💀' : '🙂'} ${p.name} — Cash ${formatMoney(p.money)}, Debt ${formatMoney(p.debt)}, ${game.playerProperties(p.id).length} properties, Net Worth <b style="color:var(--gold)">${formatMoney(game.netWorth(p))}</b></div>`,
-      ),
+      tr('ui.modal.cashDebtPropertiesNetWorth', { v: p.bankrupt ? '💀' : '🙂', pName: p.name, money: formatMoney(p.money), money2: formatMoney(p.debt), playerPropertiesLength: game.playerProperties(p.id).length, money3: formatMoney(game.netWorth(p)) }),
     ).join('');
     this._openModal(`
-      <h2>🏆 ${L('Trận đấu kết thúc', 'Game Over')}</h2>
+      <h2>🏆 ${tr('common.gameOver')}</h2>
       <div class="modal-body" style="text-align:center;font-size:22px;">
-        <b style="color:var(--gold)">${winner.name}</b> ${L('đăng quang Đế Chế Kinh Doanh!', 'wins the Tycoon Empire!')}
+        <b style="color:var(--gold)">${winner.name}</b> ${tr('ui.modal.winsTheTycoonEmpire')}
       </div>
       <div class="gameover-stats">${rows}</div>
-      <div class="btn-row"><button class="primary big" data-choice="again">🔄 ${L('Chơi ván mới', 'Play Again')}</button></div>`);
+      <div class="btn-row"><button class="primary big" data-choice="again">🔄 ${tr('ui.modal.playAgain')}</button></div>`);
     return this._modalButtons();
   }
 }

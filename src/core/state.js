@@ -4,7 +4,7 @@
 // 核心游戏状态与规则（纯逻辑，无 DOM / Three 依赖，可无头测试）
 // 现代商业版：行业景气、银行贷款、地产抵押、创办公司、道具
 import { TILES, INDUSTRIES, INDUSTRY_STATES, GO_SALARY, JAIL_INDEX, JAIL_FINE, START_MONEY, MAX_HOUSES, LOAN_INTEREST, COMPANY_FOUND_COST, COMPANY_MAX_LEVEL, companyUpgradeCost, STOCK_INDUSTRIES, STOCK_UNIT_BASE, STOCK_SPREAD, HEAT_PER_BUY, SHARE_RENT_PER, RENT_BOOST_CAP, DIVIDEND_PER_SHARE, MAX_SHARES_PER_IND, MAX_MARKET_SHARES, MAX_SHORT_PER_IND, SHORT_MARGIN_RATIO, livingZoneFromDie, LIVING_ZONES, calcLivingRentAmount, LIVING_RENT_FREE_SEC, LIVING_RENT_PER_SEC, LIVING_RENT_MAX, OP_TIME_FREE_SEC, OP_TIME_RATE, OP_TIME_MAX, COMPANY_TOTAL_SHARES, COMPANY_IPO_MIN_LEVEL, SHARE_PLEDGE_LOAN, ITEMS, ITEM_DRAW_WEIGHTS, ITEM_STACK_CAP, HAND_CAP, FREE_DRAWS_PER_TURN, PAID_DRAW_COST, PAID_DRAWS_PER_TURN, BUY_LAND_DRAW_CHANCE, GO_DRAW_N, PARKING_DRAW_N, LOTTERY_COST, LOTTERY_JACKPOT, LOTTERY_WIN_CHANCE, HOSPITAL_FEE, DICE_COST, ITEM_MARKET_BASE, STAMINA_MAX, STAMINA_REGEN, STAMINA_DICE, STAMINA_BUY_LAND, STAMINA_BUILD, ttc, formatMoney, CURRENCY_SYMBOL, CURRENCY_NAME, MONEY_SCALE } from '../data/tiles.js';
-import { L } from '../i18n/index.js';
+import { tr } from '../i18n/index.js';
 import { getMap, getGameMode, GAME_MODES } from '../maps/registry.js';
 import { applyMixins } from '../util/mixin.js';
 import { emptyMap, PROPERTY_TYPES, normalizeCompany } from './rules/shared.js';
@@ -93,7 +93,7 @@ export class GameState {
     /** 股市是否开市（周一～五 true；周六日 false；由 GameClock 同步） */
     this.marketOpen = true;
     /** 展示用：周几 / T+ */
-    this.calendarMeta = { weekday: L('T2', 'Mon'), tPlus: 0, dayNumber: 0 };
+    this.calendarMeta = { weekday: tr('common.mon'), tPlus: 0, dayNumber: 0 };
     // K 线历史（lightweight-charts 用）
     this.kline = {};
     for (const k of this.stockGroups) this.kline[k] = [];
@@ -176,11 +176,11 @@ export class GameState {
       to = ((to % this.tiles.length) + this.tiles.length) % this.tiles.length;
     }
     player.position = to;
-    if (passedGo) { player.money += GO_SALARY; this.recordTransaction(player, GO_SALARY, L('Qua điểm Xuất phát nhận vốn', 'Passed GO funding')); }
+    if (passedGo) { player.money += GO_SALARY; this.recordTransaction(player, GO_SALARY, tr('state.passedGoFunding')); }
     if (passedGo && player.doubleGo) {
       player.money += GO_SALARY;
       player.doubleGo = false;
-      this.recordTransaction(player, GO_SALARY, L('Gọi vốn nhân đôi', 'Double GO funding'));
+      this.recordTransaction(player, GO_SALARY, tr('state.doubleGoFunding'));
     }
     return { from, to, passedGo, steps };
   }
@@ -188,7 +188,7 @@ export class GameState {
   moveTo(player, target, collectGo) {
     const from = player.position;
     player.position = target;
-    if (collectGo && target <= from) { player.money += GO_SALARY; this.recordTransaction(player, GO_SALARY, L('Qua điểm Xuất phát nhận vốn', 'Passed GO funding')); }
+    if (collectGo && target <= from) { player.money += GO_SALARY; this.recordTransaction(player, GO_SALARY, tr('state.passedGoFunding')); }
     return { from, to: target };
   }
 
@@ -262,7 +262,7 @@ export class GameState {
     const repaid = Math.min(proceeds, player.debt);
     player.debt -= repaid;
     player.money += proceeds - repaid;
-    this.recordTransaction(player, proceeds - repaid, L(`Phát mãi ${t.name}`, `Foreclosed ${t.name}`));
+    this.recordTransaction(player, proceeds - repaid, tr('state.foreclosed', { tName: t.name }));
     return { tileIdx, proceeds, repaid };
   }
 
@@ -477,7 +477,7 @@ export class GameState {
     g.marketHeat = data.marketHeat ? { ...g._emptyHeat(), ...data.marketHeat } : g._emptyHeat();
     g.newsMult = data.newsMult ? { ...g._emptyNews(), ...data.newsMult } : g._emptyNews();
     g.marketOpen = data.marketOpen !== false;
-    g.calendarMeta = data.calendarMeta || { weekday: L('T2', 'Mon'), tPlus: 0, dayNumber: 0, marketOpen: g.marketOpen };
+    g.calendarMeta = data.calendarMeta || { weekday: tr('common.mon'), tPlus: 0, dayNumber: 0, marketOpen: g.marketOpen };
     g.kline = data.kline || {};
     if (g.mode.enableStocks) {
       for (const k of g.stockGroups) {

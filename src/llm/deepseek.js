@@ -3,7 +3,7 @@
 // base_url: https://api.deepseek.com
 // 开发环境走 Vite 代理 /ds 规避 CORS；Key 仅存 localStorage
 
-import { L } from '../i18n/index.js';
+import { tr } from '../i18n/index.js';
 
 const LS_KEY = 'df_ds_key';
 const LS_MODEL = 'df_ds_model';
@@ -14,23 +14,23 @@ const LS_THINK = 'df_ds_think';
 export const DEEPSEEK_MODELS = [
   {
     id: 'deepseek-v4-flash',
-    get label() { return L('deepseek-v4-flash (Khuyên dùng · Nhanh)', 'deepseek-v4-flash (Recommended · Fast)'); },
+    get label() { return tr('deepseek.deepseekV4FlashRecommendedFast'); },
     thinkingDefault: 'disabled',
   },
   {
     id: 'deepseek-v4-pro',
-    get label() { return L('deepseek-v4-pro (Mạnh hơn)', 'deepseek-v4-pro (Stronger)'); },
+    get label() { return tr('deepseek.deepseekV4ProStronger'); },
     thinkingDefault: 'enabled',
   },
   {
     id: 'deepseek-chat',
-    get label() { return L('deepseek-chat (Tương thích · Sắp ngừng)', 'deepseek-chat (Legacy · Deprecating)'); },
+    get label() { return tr('deepseek.deepseekChatLegacyDeprecating'); },
     thinkingDefault: 'disabled',
     legacy: true,
   },
   {
     id: 'deepseek-reasoner',
-    get label() { return L('deepseek-reasoner (Tương thích · Sắp ngừng)', 'deepseek-reasoner (Legacy · Deprecating)'); },
+    get label() { return tr('deepseek.deepseekReasonerLegacyDeprecating'); },
     thinkingDefault: 'enabled',
     legacy: true,
   },
@@ -204,7 +204,7 @@ export class DeepSeekClient {
   async test() {
     const t0 = Date.now();
     const r = await this.chat(
-      [{ role: 'user', content: L('Trả lời ngắn gọn 3 từ: Kết nối tốt', 'Reply in 2 words: Connection OK') }],
+      [{ role: 'user', content: tr('deepseek.replyIn2WordsConnection') }],
       { maxTokens: 32, timeout: 15000, thinking: 'disabled', temperature: 0.3 },
     );
     return r

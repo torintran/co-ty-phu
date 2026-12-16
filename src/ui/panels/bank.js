@@ -1,6 +1,6 @@
 // UI mixin: bank panel (loans, deposits).
 import { gameGroups, gameTiles, ownable } from '../helpers.js';
-import { L } from '../../i18n/index.js';
+import { tr } from '../../i18n/index.js';
 import { formatMoney, ttc } from '../../data/tiles.js';
 
 export class BankPanelMixin {
@@ -18,36 +18,36 @@ export class BankPanelMixin {
         const h = game.houses[i];
         mortgageRows += `<div class="panel-row">
           <span class="grow">${ownable(t) && t.type === 'property' ? (groups[t.color]?.icon || '') : ''}${t.name}
-            ${h > 0 ? `<span class="tag">${L(`Cấp ${h}`, `Lv${h}`)}</span>` : ''} ${mort ? `<span class="mort-flag">${L('Đã thế chấp', 'Mortgaged')}</span>` : ''}</span>
+            ${h > 0 ? `<span class="tag">${tr('ui.bank.lv', { h })}</span>` : ''} ${mort ? `<span class="mort-flag">${tr('common.mortgaged')}</span>` : ''}</span>
           ${mort
-            ? `<button data-unmort="${i}" ${game.canUnmortgage(player, i) ? '' : 'disabled'}>${L('Chuộc lại', 'Redeem')} ${formatMoney(game.unmortgageCost(i))}</button>`
-            : `<button data-mort="${i}" ${game.canMortgage(player, i) ? '' : 'disabled'}>${L('Thế chấp', 'Mortgage')} +${formatMoney(game.mortgageValue(i))}</button>`}
+            ? `<button data-unmort="${i}" ${game.canUnmortgage(player, i) ? '' : 'disabled'}>${tr('ui.bank.redeem')} ${formatMoney(game.unmortgageCost(i))}</button>`
+            : `<button data-mort="${i}" ${game.canMortgage(player, i) ? '' : 'disabled'}>${tr('common.mortgage')} +${formatMoney(game.mortgageValue(i))}</button>`}
         </div>`;
       }
-      if (!mortgageRows) mortgageRows = `<p class="muted">${L('Bạn chưa sở hữu bất động sản nào', 'You do not own any property yet')}</p>`;
+      if (!mortgageRows) mortgageRows = `<p class="muted">${tr('ui.bank.youDoNotOwnAny')}</p>`;
       this._openModal(`
-        <h2>🏦 ${L('Ngân hàng Đế Chế', 'Empire Bank')}</h2>
+        <h2>🏦 ${tr('common.empireBank')}</h2>
         <div class="modal-body">
           <div class="panel-section">
-            <h3>💰 ${L('Tín dụng', 'Credit')} <small class="muted">${L('Lãi suất nợ 5% mỗi lượt (lãi kép)', '5% compound interest per turn')}</small></h3>
-            <div class="panel-row"><span class="grow">${L('Tiền mặt', 'Cash')} <b style="color:var(--gold)">${formatMoney(player.money)}</b>  ${L('Nợ', 'Debt')} <b class="debt">${formatMoney(player.debt)}</b></span></div>
-            <div class="panel-row"><span class="grow">${L('Hạn mức tín dụng', 'Credit limit')} ${formatMoney(limit)}, ${L('còn lại', 'available')} <b>${formatMoney(avail)}</b></span></div>
+            <h3>💰 ${tr('common.credit')} <small class="muted">${tr('ui.bank.n5CompoundInterestPerTurn')}</small></h3>
+            <div class="panel-row"><span class="grow">${tr('common.cash')} <b style="color:var(--gold)">${formatMoney(player.money)}</b>  ${tr('common.debt')} <b class="debt">${formatMoney(player.debt)}</b></span></div>
+            <div class="panel-row"><span class="grow">${tr('common.creditLimit')} ${formatMoney(limit)}, ${tr('ui.bank.available')} <b>${formatMoney(avail)}</b></span></div>
             <div class="panel-row">
-              <span>${L('Vay:', 'Borrow:')}</span>
+              <span>${tr('common.borrow')}</span>
               ${[ttc(100), ttc(300), ttc(500)].map(v => `<button data-borrow="${v}" ${game.canBorrow(player, v) ? '' : 'disabled'}>+${formatMoney(v)}</button>`).join('')}
             </div>
             <div class="panel-row">
-              <span>${L('Trả nợ:', 'Repay:')}</span>
+              <span>${tr('common.repay')}</span>
               ${[ttc(100), ttc(500)].map(v => `<button data-repay="${v}" ${player.debt > 0 && player.money > 0 ? '' : 'disabled'}>-${formatMoney(v)}</button>`).join('')}
-              <button data-repay="all" ${player.debt > 0 && player.money > 0 ? '' : 'disabled'}>${L('Trả hết', 'Pay All')}</button>
+              <button data-repay="all" ${player.debt > 0 && player.money > 0 ? '' : 'disabled'}>${tr('common.payAll')}</button>
             </div>
           </div>
           <div class="panel-section">
-            <h3>🏢 ${L('Thế chấp BĐS', 'Property Mortgage')} <small class="muted">${L('Nhận 50% giá trị, chuộc lại +10%; đất thế chấp không thu thuê và không được có nhà', 'Get 50% value, redeem at +10%; mortgaged lots collect no rent and must have no buildings')}</small></h3>
+            <h3>🏢 ${tr('common.propertyMortgage')} <small class="muted">${tr('ui.bank.get50ValueRedeemAt')}</small></h3>
             ${mortgageRows}
           </div>
         </div>
-        <div class="btn-row"><button class="primary" data-close>${L('Đóng', 'Close')}</button></div>`);
+        <div class="btn-row"><button class="primary" data-close>${tr('common.close')}</button></div>`);
 
       this.el.modalBox.querySelectorAll('[data-borrow]').forEach(b => b.onclick = () => {
         game.borrow(player, +b.dataset.borrow); onChange(); render();

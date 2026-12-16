@@ -9,7 +9,7 @@ import { GameClock } from './core/gameClock.js';
 import { DeepSeekClient } from './llm/deepseek.js';
 import { AIBrain, PERSONAS } from './llm/ai.js';
 import { soundManager } from './audio.js';
-import { L, toggleLang, onLangChange, applyStaticI18n } from './i18n/index.js';
+import { tr, toggleLang, onLangChange, applyStaticI18n } from './i18n/index.js';
 import { applyMixins } from './util/mixin.js';
 import { AiTurnEndMixin } from './adapter/aiTurnEnd.js';
 import { CardsTradeMixin } from './adapter/cardsAndTrade.js';
@@ -120,22 +120,16 @@ class BrowserAdapter {
         const open = info.marketOpen;
         if (open) {
           this.log(
-            L(
-              `📅 <b>T+${info.tPlus}</b> · ${info.weekday} · <span class="good">Sàn mở cửa</span> · Hoàn thành vòng trước`,
-              `📅 <b>T+${info.tPlus}</b> · ${info.weekday} · <span class="good">Market Open</span> · Round complete`,
-            ),
+            tr('main.tMarketOpenRoundComplete', { infoTPlus: info.tPlus, infoWeekday: info.weekday }),
             'turn',
           );
-          this.ui.toast(L(`📅 T+${info.tPlus} ${info.weekday} · Mở cửa`, `📅 T+${info.tPlus} ${info.weekday} · Open`), 1600);
+          this.ui.toast(tr('main.tOpen', { infoTPlus: info.tPlus, infoWeekday: info.weekday }), 1600);
         } else {
           this.log(
-            L(
-              `📅 Ngày ${this.clock.dayIndex} · ${info.weekday} · <span class="bad">Sàn đóng cửa</span> (cuối tuần không giao dịch)`,
-              `📅 Day ${this.clock.dayIndex} · ${info.weekday} · <span class="bad">Market Closed</span> (weekend)`,
-            ),
+            tr('main.dayMarketClosedWeekend', { clockDayIndex: this.clock.dayIndex, infoWeekday: info.weekday }),
             'turn',
           );
-          this.ui.toast(L(`📅 ${info.weekday} · Đóng cửa`, `📅 ${info.weekday} · Closed`), 1600);
+          this.ui.toast(tr('main.closed', { infoWeekday: info.weekday }), 1600);
         }
         try {
           const raw = localStorage.getItem(SAVE_KEY);
@@ -173,12 +167,12 @@ class BrowserAdapter {
       this.activeId = p.id;
       this.world.setFollow(p.id);
       const tPlus = this.clock ? `T+${this.clock.tPlus} · ` : '';
-      this._setTurn(() => L(`🎯 ${tPlus}Lượt của ${p.name}`, `🎯 ${tPlus}${p.name}'s Turn`));
+      this._setTurn(() => tr('main.sTurn', { tPlus, pName: p.name }));
       this.ui.setButtons({});
       this.ui.el.itemBar.innerHTML = '';
       this._panelTarget = null;
       this.update();
-      this.ui.toast(L(`Đến lượt ${p.name}`, `${p.name}'s turn`));
+      this.ui.toast(tr('main.sTurn2', { pName: p.name }));
     }
   }
 
@@ -197,7 +191,7 @@ class BrowserAdapter {
   // ---------- 掷骰 ----------
   async waitRoll(p) {
     if (p.isAI) {
-      this._setTurn(() => L(`🤖 ${p.name} đang suy nghĩ…`, `🤖 ${p.name} is thinking…`));
+      this._setTurn(() => tr('main.isThinking', { pName: p.name }));
       await delay(400);
       if (p.money < ttc(10)) return { type: 'skip', opSeconds: 0 };
       const landingScores = {};
@@ -211,7 +205,7 @@ class BrowserAdapter {
     const livingRentOn = this.g.mode?.enableLivingRent !== false;
     const stopRent = livingRentOn ? this.ui.startRentMeter({ waived: this.g.hasHousing(p) }) : () => 0;
     if (this._jailRoll) {
-      this._setTurn(() => L(`${p.name}: Tung xúc xắc đôi để ra ngoài`, `${p.name}: Roll doubles to leave custody`));
+      this._setTurn(() => tr('main.rollDoublesToLeaveCustody', { pName: p.name }));
       this.ui.setButtons({ roll: true, stock: this.g.mode?.enableStocks !== false });
       await this.ui.waitButton('roll');
       this.ui.setButtons({ stock: this.g.mode?.enableStocks !== false });
@@ -219,16 +213,10 @@ class BrowserAdapter {
       return { type: 'roll', opSeconds };
     }
     this._setTurn(() => livingRentOn
-      ? L(
-        `${p.name}: Tung xúc xắc · Nhấn bài bên dưới để dùng thẻ · ⏱️Tiền thuê theo giây ⚡${p.stamina || 100}${p.money < ttc(100) ? ' · ⚠️Thiếu tiền!' : ''}`,
-        `${p.name}: Roll dice · Click hand cards below · ⏱️Live rent ⚡${p.stamina || 100}${p.money < ttc(100) ? ' · ⚠️Low cash!' : ''}`,
-      )
-      : L(
-        `${p.name}: Tung xúc xắc · Nhấn bài bên dưới để dùng thẻ${p.money < ttc(100) ? ' · ⚠️Thiếu tiền!' : ''}`,
-        `${p.name}: Roll dice · Click hand cards below${p.money < ttc(100) ? ' · ⚠️Low cash!' : ''}`,
-      ));
+      ? tr('main.rollDiceClickHandCards', { pName: p.name, v: p.stamina || 100, v2: p.money < ttc(100) ? tr('main.rollDiceClickHandCards.lowCash') : '' })
+      : tr('main.rollDiceClickHandCards2', { pName: p.name, v: p.money < ttc(100) ? tr('main.rollDiceClickHandCards2.lowCash') : '' }));
     this.ui.setButtons({ roll: true, build: true, bank: true, trade: true, company: true, stock: true });
-    if (p.money < ttc(100)) this.ui.toast(L('⚠️ Tiền mặt sắp cạn! Phí tung xúc xắc tăng dần mỗi vòng, hãy thu thuê hoặc vay ngân hàng', '⚠️ Low cash! Roll fee increases each round — collect rent or borrow'), 3000);
+    if (p.money < ttc(100)) this.ui.toast(tr('main.lowCashRollFeeIncreases'), 3000);
     this._panelTarget = p;
     this._rollBoost = false;
 
@@ -247,13 +235,13 @@ class BrowserAdapter {
       const bindHand = () => {
         this.world.setHandCards(p.items, 'roll', async (item) => {
           if (item === 'remote') {
-            const n = await this.ui.askNumber(L('🎯 Xúc xắc điều khiển: Chọn số điểm', '🎯 Loaded Dice: Pick Roll'), 1, 6);
+            const n = await this.ui.askNumber(tr('common.loadedDicePickRoll'), 1, 6);
             if (n != null) finish({ type: 'remote', total: n });
           } else if (item === 'boost') {
             this._rollBoost = !this._rollBoost;
             this.ui.toast(this._rollBoost
-              ? L('🚀 Đã kích hoạt Thẻ Tăng tốc: lượt này +3 bước', '🚀 Turbo Boost active: +3 steps this roll')
-              : L('Đã hủy Thẻ Tăng tốc', 'Turbo Boost cancelled'));
+              ? tr('common.turboBoostActive3Steps')
+              : tr('common.turboBoostCancelled'));
             bindHand();
           }
         });
@@ -298,16 +286,13 @@ class BrowserAdapter {
 
   async waitEndTurn(p) {
     if (p.isAI) {
-      this._setTurn(() => L(`🤖 ${p.name} đang hoạch định chiến lược…`, `🤖 ${p.name} planning turn…`));
+      this._setTurn(() => tr('main.planningTurn', { pName: p.name }));
       await this._aiExecuteTurnEnd(p);
       this.update();
       await delay(400);
       return;
     }
-    this._setTurn(() => L(
-      `${p.name}: Xây dựng / Chứng khoán / Góp vốn / Rút bài · Nhấn bài để dùng · hoặc Kết thúc lượt`,
-      `${p.name}: Build / Stocks / Invest / Draw · Click cards to play · or End Turn`,
-    ));
+    this._setTurn(() => tr('main.buildStocksInvestDrawClick', { pName: p.name }));
     this._panelTarget = p;
     this._stockTradeable = true;
     this.ui.el.itemBar.innerHTML = '';
@@ -318,7 +303,7 @@ class BrowserAdapter {
       this.ui.setButtons({
         end: true, build: true, bank: true, trade: true, company: true, stock: true, draw: can,
       });
-      this.ui.setDrawLabel(can ? `🃏 ${L('Rút bài', 'Draw')}(${left})` : `🃏 ${L('Rút bài', 'Draw')}`);
+      this.ui.setDrawLabel(can ? `🃏 ${tr('common.draw')}(${left})` : `🃏 ${tr('common.draw')}`);
     };
     const refreshHand = () => {
       this.world.setHandCards(p.items, 'endTurn', async (item) => {
@@ -332,13 +317,13 @@ class BrowserAdapter {
 
     const onDraw = () => {
       if (!this.g.canPaidDraw(p)) {
-        this.ui.toast(L('Không thể rút bài (thiếu tiền hoặc hết lượt rút)', 'Cannot draw (insufficient cash or limit reached)'));
+        this.ui.toast(tr('main.cannotDrawInsufficientCashOr'));
         return;
       }
       const r = this.g.takeDraw(p, 'paid');
-      if (!r) { this.ui.toast(L('Rút bài thất bại', 'Draw failed')); return; }
-      this.log(L(`🃏 ${p.name} trả phí rút gói thẻ (${formatMoney(r.cost)}): ${this.g.formatDrawLoot(r.got)}`, `🃏 ${p.name} paid draw (${formatMoney(r.cost)}): ${this.g.formatDrawLoot(r.got)}`), 'card');
-      this.ui.toast(L(`Nhận được ${this.g.formatDrawLoot(r.got)}`, `Drew ${this.g.formatDrawLoot(r.got)}`));
+      if (!r) { this.ui.toast(tr('main.drawFailed')); return; }
+      this.log(tr('main.paidDraw', { pName: p.name, money: formatMoney(r.cost), gFormatDrawLoot: this.g.formatDrawLoot(r.got) }), 'card');
+      this.ui.toast(tr('main.drew', { gFormatDrawLoot: this.g.formatDrawLoot(r.got) }));
       this.update();
       refreshHand();
       syncDrawBtn();
@@ -424,9 +409,9 @@ class BrowserAdapter {
     soundManager.play('win');
     this.ui.setButtons({});
     this.ui.el.itemBar.innerHTML = '';
-    this._setTurn(() => L('Trận đấu kết thúc', 'Game Over'));
+    this._setTurn(() => tr('common.gameOver'));
     this.world.setFollow(null);
-    this.log(L(`🏆 ${winner.name} đăng quang Đế Chế Kinh Doanh!`, `🏆 ${winner.name} wins the Tycoon Empire!`), 'turn');
+    this.log(tr('main.winsTheTycoonEmpire', { winnerName: winner.name }), 'turn');
     if (winner.isAI) this._say(winner, 'win');
     await this.ui.showGameOver(winner, this.g);
     location.reload();
@@ -480,7 +465,7 @@ if (setup.online) {
       document.getElementById('btn-roll').click();
     }
     if (e.code === 'KeyF') document.getElementById('btn-camera')?.click();
-    if (e.code === 'KeyM') ui.toast(soundManager.toggle() ? L('🔊 Đã bật âm thanh', '🔊 Sound ON') : L('🔇 Đã tắt âm thanh', '🔇 Sound OFF'));
+    if (e.code === 'KeyM') ui.toast(soundManager.toggle() ? tr('main.soundOn') : tr('main.soundOff'));
   });
   await startOnline(world, ui);
 } else {
@@ -491,7 +476,7 @@ if (setup.online) {
       const save = JSON.parse(localStorage.getItem(SAVE_KEY));
       game = GameState.deserialize(save.state);
       resumeFrom = save.nextPlayer ?? null;
-      ui.toast(L(`🕒 Đã khôi phục bản lưu, đến lượt ${game.players[resumeFrom]?.name ?? '?'}`, `🕒 Save restored — ${game.players[resumeFrom]?.name ?? '?'}'s turn`));
+      ui.toast(tr('main.saveRestoredSTurn', { v: game.players[resumeFrom]?.name ?? '?' }));
     } catch (e) {
       console.error('Corrupt save, starting new game', e);
       localStorage.removeItem(SAVE_KEY);
@@ -553,9 +538,9 @@ function startLocalGame(game, resumeFrom, clockData = null) {
     const mode = world.cycleCameraMode();
     ui.setCameraLabel(mode);
     const tips = {
-      follow: L('📷 Theo dõi người chơi hiện tại', '📷 Following active player'),
-      free: L('📷 Góc nhìn tự do (cận cảnh xúc xắc không cướp camera)', '📷 Free camera (dice close-up will not hijack view)'),
-      orbit: L('🎥 Quay toàn cảnh · Tự động xoay quanh bàn cờ', '🎥 Orbit view · Auto-orbiting board'),
+      follow: tr('common.followingActivePlayer'),
+      free: tr('common.freeCameraDiceCloseUp'),
+      orbit: tr('common.orbitViewAutoOrbitingBoard'),
     };
     ui.toast(tips[mode] || tips.follow, 1600);
   };
@@ -564,8 +549,8 @@ function startLocalGame(game, resumeFrom, clockData = null) {
       ui.chatAdd({
         sys: true,
         text: client.enabled
-          ? L('🤖 AI đã kết nối với DeepSeek', '🤖 AI connected to DeepSeek')
-          : L('🤖 AI đang dùng chiến thuật nội bộ (chưa có Key)', '🤖 AI using built-in strategy (no Key)'),
+          ? tr('main.aiConnectedToDeepseek')
+          : tr('main.aiUsingBuiltInStrategy'),
       });
     });
   };
@@ -586,14 +571,14 @@ function startLocalGame(game, resumeFrom, clockData = null) {
       const mode = world.cycleCameraMode();
       ui.setCameraLabel(mode);
     }
-    if (e.code === 'KeyM') ui.toast(soundManager.toggle() ? L('🔊 Đã bật âm thanh', '🔊 Sound ON') : L('🔇 Đã tắt âm thanh', '🔇 Sound OFF'));
+    if (e.code === 'KeyM') ui.toast(soundManager.toggle() ? tr('main.soundOn') : tr('main.soundOff'));
   });
 
   ui.onChatSend = (text) => {
     const me = game.alivePlayers().find(p => !p.isAI) || game.alivePlayers()[0];
     ui.chatAdd({ from: me.name, color: PLAYER_COLORS_CSS[me.id], text });
     const ais = game.alivePlayers().filter(p => p.isAI);
-    if (!ais.length) { ui.chatAdd({ sys: true, text: L('Không có đối thủ AI trên bàn…', 'No AI opponents on the board…') }); return; }
+    if (!ais.length) { ui.chatAdd({ sys: true, text: tr('main.noAiOpponentsOnThe') }); return; }
     const target = ais.find(p => text.includes(p.name)) || ais[Math.floor(Math.random() * ais.length)];
     brain.chatReply(target, me.name, text).then(reply => {
       ui.chatAdd({ from: target.name, color: PLAYER_COLORS_CSS[target.id], text: reply });
@@ -602,20 +587,20 @@ function startLocalGame(game, resumeFrom, clockData = null) {
 
   ui.log(
     resumeFrom != null
-      ? L(`🕒 Đã khôi phục bản lưu (Lượt ${game.turn}), tiếp tục ván đấu!`, `🕒 Save restored (Turn ${game.turn}), resuming match!`)
-      : L('Chào mừng đến với Cờ Tỷ Phú 3D! Nhấn vào ô đất để xem chi tiết; trong lượt có thể dùng thẻ / xây dựng / vay vốn / góp vốn / lập công ty.', 'Welcome to Tycoon Empire 3D! Click tiles for details; use cards, build, borrow, invest, or found companies on your turn.'),
+      ? tr('main.saveRestoredTurnResumingMatch', { gameTurn: game.turn })
+      : tr('main.welcomeToTycoonEmpire3d'),
   );
   ui.chatAdd({
     sys: true,
     text: client.enabled
-      ? L('🤖 AI đã kết nối DeepSeek — bạn có thể trò chuyện với đối thủ bất cứ lúc nào', '🤖 DeepSeek AI is active — chat with opponents anytime')
-      : L('🤖 AI dùng chiến thuật nội bộ; nhấn «⚙️ AI» để cấu hình DeepSeek Key mở khóa trò chuyện thực', '🤖 Built-in AI active; click "⚙️ AI" to add a DeepSeek Key for real LLM chat'),
+      ? tr('main.deepseekAiIsActiveChat')
+      : tr('main.builtInAiActiveClick'),
   });
 
   const engine = new Engine(game, adapter);
   engine.run(resumeFrom).catch(err => {
     console.error('[engine]', err);
-    ui.toast(L('Lỗi engine game: ', 'Game engine error: ') + err.message, 6000);
+    ui.toast(tr('main.gameEngineError') + err.message, 6000);
   });
 
   window.__df = { game, world, engine, adapter, ui, client, brain };

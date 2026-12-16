@@ -1,7 +1,7 @@
 // GameState mixin: bank loans, deposits, pledges and interest.
 import { normalizeCompany } from './shared.js';
 import { BANK_BASE_CREDIT, SHARE_PLEDGE_LOAN, ttc } from '../../data/tiles.js';
-import { L } from '../../i18n/index.js';
+import { tr } from '../../i18n/index.js';
 
 export class BankMixin {
   /** 信用额度 = 基础额度 + 净资产担保 */
@@ -23,7 +23,7 @@ export class BankMixin {
     if (!this.canBorrow(player, amount)) return false;
     player.debt += amount;
     player.money += amount;
-    this.recordTransaction(player, amount, L('Vay ngân hàng', 'Bank loan'));
+    this.recordTransaction(player, amount, tr('common.bankLoan'));
     return true;
   }
 
@@ -32,7 +32,7 @@ export class BankMixin {
     if (real <= 0) return 0;
     player.debt -= real;
     player.money -= real;
-    this.recordTransaction(player, -real, L('Trả nợ ngân hàng', 'Loan repayment'));
+    this.recordTransaction(player, -real, tr('rules.bank.loanRepayment'));
     return real;
   }
 
@@ -92,16 +92,16 @@ export class BankMixin {
     let reason = '';
     if (player.debt > ttc(800) && player.money < player.debt * 0.3) {
       fine = ttc(60) + Math.floor(rng() * ttc(80));
-      reason = L('Đòn bẩy nợ cao gây cảnh báo tuân thủ', 'High leverage triggered compliance review');
+      reason = tr('rules.bank.highLeverageTriggeredComplianceReview');
     } else if (player.company?.ipo && this.effectiveCompanyShares(player, player.id) < 40) {
       fine = ttc(40) + Math.floor(rng() * ttc(50));
-      reason = L('Quyền kiểm soát sau IPO bất thường, tiến hành thanh tra', 'Abnormal post-IPO control triggered deep audit');
+      reason = tr('rules.bank.abnormalPostIpoControlTriggered');
     } else {
       let mono = 0;
       for (const k of this.stockGroups) if (this.hasMonopoly(player.id, k)) mono++;
       if (mono >= 2) {
         fine = ttc(50) + mono * ttc(20);
-        reason = L('Độc quyền đa ngành nghi vấn cạnh tranh không lành mạnh', 'Multi-sector monopoly suspected of unfair competition');
+        reason = tr('rules.bank.multiSectorMonopolySuspectedOf');
       }
     }
     if (!fine) {
@@ -109,8 +109,8 @@ export class BankMixin {
       const worth = this.netWorth(player);
       if (worth > ttc(500)) {
         fine = Math.floor(worth * (0.01 + rng() * 0.03));
-        reason = L('Thanh tra tài sản: giá trị vượt ngưỡng, áp thuế lũy tiến', 'Wealth audit: net worth above threshold, progressive tax levied');
-      } else if (rng() < 0.35) return { fine: 0, reason: L('Kiểm tra đạt chuẩn, kinh doanh tuân thủ quy định', 'Spot check passed — operations compliant') };
+        reason = tr('rules.bank.wealthAuditNetWorthAbove');
+      } else if (rng() < 0.35) return { fine: 0, reason: tr('rules.bank.spotCheckPassedOperationsCompliant') };
       return null;
     }
     return { fine, reason };
