@@ -13,7 +13,8 @@
     "net-sim": "node test/net-sim.mjs",
     "net-web": "node test/net-web.mjs",
     "balance": "node test/balance.mjs",
-    "test:rules": "node test/rules.mjs"
+    "test:rules": "node test/rules.mjs",
+    "docs:symbols": "node scripts/gen-symbol-index.mjs"
   },
   "dependencies": {
     "three": "^0.182.0",

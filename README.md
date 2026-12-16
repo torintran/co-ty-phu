@@ -77,16 +77,20 @@ co-ty-phu/
 ├─ src/
 │  ├─ i18n/        # Bộ từ điển & chuyển ngôn ngữ trực tiếp VI / EN
 │  ├─ maps/        # Hệ thống Map Pack (vietnam, classic-biz, world/japan, world/europe)
-│  ├─ core/        # GameState, Engine, GameClock (chạy độc lập cả Browser & Node.js)
-│  ├─ three/       # world.js (3D PBR, 8 token, kỳ quan) & assetLoader.js (GLB loader)
-│  ├─ ui/          # HUD, Lobby, Modal, Chợ đen, Biểu đồ chứng khoán Canvas 2D
+│  ├─ core/        # GameState (+ rules/ theo mảng luật), Engine, GameClock — chạy cả Browser & Node.js
+│  ├─ three/       # world.js (lõi 3D) + world/ (bàn cờ, quân cờ, xúc xắc, camera, …) & assetLoader.js
+│  ├─ ui/          # ui.js (lõi) + HUD, prompts, pickers, modal, panels/ (ngân hàng, công ty, …)
+│  ├─ adapter/     # Luồng AI cuối lượt, dùng thẻ & giao dịch cho chế độ chơi offline
 │  ├─ net/         # WebSocket client, invite link ?room=, auto-reconnect
-│  └─ llm/         # DeepSeek API client & AI nhân cách song ngữ
-├─ server/         # Single-port HTTP + WebSocket authoritative server (:8081)
+│  ├─ llm/         # DeepSeek API client & AI nhân cách song ngữ
+│  └─ util/        # applyMixins (ghép class lớn từ nhiều file tính năng)
+├─ server/         # Server HTTP + WebSocket 1 cổng (:8081): server.mjs, protocol, room, ops, trade, …
 ├─ k8s/            # Manifests Kubernetes / K3s (Namespace, Deployment, Service, Ingress)
-├─ scripts/        # deploy-k8s.sh (build image local + tự import k3s/containerd + deploy)
-└─ docs/           # Tài liệu hướng dẫn deploy K3s + Cloudflare Tunnel
+├─ scripts/        # deploy-k8s.sh, gen-symbol-index.mjs (tạo docs/SYMBOLS.md), …
+└─ docs/           # MODULES.md (tính năng → file), SYMBOLS.md (chỉ mục hàm), hướng dẫn deploy K3s
 ```
+
+> 🤖 **Dành cho AI / người mới:** đọc [`AGENTS.md`](AGENTS.md) trước, rồi [`docs/MODULES.md`](docs/MODULES.md) để biết mỗi tính năng nằm ở file nào và [`ARCHITECTURE.md`](ARCHITECTURE.md) cho luồng dữ liệu offline / online.
 
 ---
 
