@@ -335,11 +335,21 @@ export class Engine {
   }
 
   async _handleJail(p) {
-    const choice = await this.a.promptJail(p, { canPay: p.money >= JAIL_FINE, hasCard: p.jailCards > 0 });
-    if (choice === 'card' && p.jailCards > 0) {
-      p.jailCards--;
-      p.inJail = false;
-      this.a.log(tr('engine.usedABailPassAnd', { who: this._tag(p) }), 'good');
+    // A bail-pass (jailCards) or a Bail Order hand card both count as "use a card" here.
+    const hasCard = p.jailCards > 0 || (p.items?.bail || 0) > 0;
+    const choice = await this.a.promptJail(p, { canPay: p.money >= JAIL_FINE, hasCard });
+    if (choice === 'card' && hasCard) {
+      if (p.jailCards > 0) {
+        p.jailCards--;
+        p.inJail = false;
+        p.jailTurns = 0;
+        this.a.log(tr('engine.usedABailPassAnd', { who: this._tag(p) }), 'good');
+      } else {
+        this.g.useItem(p, 'bail');
+        this.g.playBail(p);
+        this.a.onItemCast?.(p, 'bail');
+        this.a.log(tr('common.usedBailOrderToLeave', { pName: p.name }), 'good');
+      }
       this.a.update();
       return false;
     }

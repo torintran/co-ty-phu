@@ -152,8 +152,11 @@ export class World {
     this.resize();
   }
 
-  /** 显示/刷新 CSS 手牌；mode: roll | endTurn | all | hide */
-  setHandCards(items, mode = 'endTurn', onUse = null) {
+  /**
+   * Show/refresh the CSS hand. mode: roll | endTurn | all | hide.
+   * extra: { blockReason(item) -> text|null, active: [items] } (see handUI.setHand).
+   */
+  setHandCards(items, mode = 'endTurn', onUse = null, extra = {}) {
     if (mode === 'hide' || !items) {
       handUI.clear();
       return;
@@ -162,6 +165,7 @@ export class World {
       mode,
       interactive: typeof onUse === 'function',
       onUse: typeof onUse === 'function' ? onUse : null,
+      ...extra,
     });
   }
 

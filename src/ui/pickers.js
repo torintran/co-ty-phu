@@ -4,7 +4,51 @@ import { formatMoney } from '../data/tiles.js';
 import { PLAYER_COLORS_CSS } from '../three/world.js';
 import { gameGroups, gameTiles } from './helpers.js';
 
+/**
+ * Wires the shared pick overlay: Esc cancels, the first option gets focus, and only one
+ * picker is live at a time. Returns finish(value), which hides the overlay and resolves.
+ */
+function armPickOverlay(root, res) {
+  let done = false;
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); }
+  };
+  function finish(v, { hide = true } = {}) {
+    if (done) return;
+    done = true;
+    removeEventListener('keydown', onKey, true);
+    if (root._release === release) root._release = null;
+    if (hide) {
+      root.classList.remove('show');
+      root.classList.add('hiding');
+      root._pickHideT = setTimeout(() => {
+        root.classList.add('hidden');
+        root.classList.remove('hiding');
+        root.innerHTML = '';
+        root._pickHideT = null;
+      }, 280);
+    }
+    res(v);
+  }
+  const release = (v) => finish(v, { hide: false });
+  root._release = release;
+  addEventListener('keydown', onKey, true);
+  setTimeout(() => {
+    if (!done) root.querySelector('.dice-face-btn, .pick-option-btn')?.focus({ preventScroll: true });
+  }, 30);
+  return finish;
+}
+
+/** True while a picker overlay (target, dice face, number) is waiting for a choice. */
+export function isPickOverlayOpen() {
+  const root = typeof document !== 'undefined' ? document.getElementById('dice-pick-overlay') : null;
+  return !!root && !!root._release;
+}
+
 export class PickersMixin {
+  /** A picker overlay is open (keyboard shortcuts such as Space must not act behind it). */
+  get pickOpen() { return isPickOverlayOpen(); }
+
   /**
    * 全屏平铺选择层（与遥控骰子同风格）
    * @param {{
@@ -34,6 +78,7 @@ export class PickersMixin {
     const colN = cols || (n <= 2 ? 2 : n <= 4 ? 2 : n <= 6 ? 3 : 3);
     root.className = 'dice-pick-overlay pick-overlay';
     clearTimeout(root._pickHideT);
+    root._release?.(null); // a newer picker replaces an open one: the older caller gets "cancelled"
     root.innerHTML = `
       <div class="dice-pick-backdrop"></div>
       <div class="dice-pick-stage">
@@ -63,17 +108,7 @@ export class PickersMixin {
     root.classList.add('show');
 
     return new Promise((res) => {
-      const finish = (v) => {
-        root.classList.remove('show');
-        root.classList.add('hiding');
-        root._pickHideT = setTimeout(() => {
-          root.classList.add('hidden');
-          root.classList.remove('hiding');
-          root.innerHTML = '';
-          root._pickHideT = null;
-        }, 280);
-        res(v);
-      };
+      const finish = armPickOverlay(root, res);
       root.querySelectorAll('[data-pick]').forEach((b) => {
         b.onclick = () => {
           if (b.dataset.pick === '') {
@@ -134,13 +169,17 @@ export class PickersMixin {
     })));
   }
 
-  async openSwap(game, me, onPick) {
+  /**
+   * Land swap card: rival, then your tile, then theirs. Resolves to the choice or null when cancelled.
+   * @returns {Promise<{targetId:number, myTile:number, theirTile:number}|null>}
+   */
+  async openSwap(game, me) {
     const tiles = gameTiles(game);
     const others = game.players.filter(p => p.id !== me.id && !p.bankrupt);
     const myTiles = game.playerProperties(me.id).filter(i => game.canSwapTile(me, i));
-    if (!myTiles.length) { this.toast(tr('ui.pickers.youHaveNoSwappableProperty')); return; }
+    if (!myTiles.length) { this.toast(tr('ui.pickers.youHaveNoSwappableProperty')); return null; }
     const othersWithTiles = others.filter(o => game.playerProperties(o.id).some(i => game.canSwapTile(o, i)));
-    if (!othersWithTiles.length) { this.toast(tr('ui.pickers.noOpponentHasSwappableProperty')); return; }
+    if (!othersWithTiles.length) { this.toast(tr('ui.pickers.noOpponentHasSwappableProperty')); return null; }
 
     const targetId = await this.openPickOverlay({
       title: tr('ui.pickers.landSwapPickRival'),
@@ -152,7 +191,7 @@ export class PickersMixin {
         meta: tr('ui.pickers.swappable', { filterLength: game.playerProperties(p.id).filter(i => game.canSwapTile(p, i)).length }),
       })),
     });
-    if (targetId == null) return;
+    if (targetId == null) return null;
 
     const myTile = await this.openPickOverlay({
       title: tr('ui.pickers.landSwapYourProperty'),
@@ -164,7 +203,7 @@ export class PickersMixin {
         meta: formatMoney(tiles[i].price),
       })),
     });
-    if (myTile == null) return;
+    if (myTile == null) return null;
 
     const opp = game.players[targetId];
     const theirList = game.playerProperties(opp.id).filter(i => game.canSwapTile(opp, i));
@@ -178,8 +217,8 @@ export class PickersMixin {
         meta: formatMoney(tiles[i].price),
       })),
     });
-    if (theirTile == null) return;
-    onPick({ targetId: +targetId, myTile: +myTile, theirTile: +theirTile });
+    if (theirTile == null) return null;
+    return { targetId: +targetId, myTile: +myTile, theirTile: +theirTile };
   }
 
   askNumber(title, min, max) {
@@ -207,6 +246,7 @@ export class PickersMixin {
     }
     root.className = 'dice-pick-overlay';
     clearTimeout(root._pickHideT);
+    root._release?.(null); // a newer picker replaces an open one: the older caller gets "cancelled"
     root.innerHTML = `
       <div class="dice-pick-backdrop"></div>
       <div class="dice-pick-stage">
@@ -244,17 +284,7 @@ export class PickersMixin {
     });
 
     return new Promise((res) => {
-      const finish = (v) => {
-        root.classList.remove('show');
-        root.classList.add('hiding');
-        root._pickHideT = setTimeout(() => {
-          root.classList.add('hidden');
-          root.classList.remove('hiding');
-          root.innerHTML = '';
-          root._pickHideT = null;
-        }, 280);
-        res(v);
-      };
+      const finish = armPickOverlay(root, res);
       root.querySelectorAll('[data-n]').forEach((b) => {
         b.onclick = () => {
           if (b.dataset.n !== '') {

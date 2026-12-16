@@ -3,6 +3,10 @@
 import assert from 'node:assert/strict';
 import { GameState, JAIL_INDEX, JAIL_FINE } from '../src/core/state.js';
 import { Engine } from '../src/core/engine.js';
+import { playCard } from '../server/ops.mjs';
+import { Room } from '../server/room.mjs';
+import { AiTurnEndMixin } from '../src/adapter/aiTurnEnd.js';
+import { ttc } from '../src/data/currency.js';
 
 const results = [];
 async function test(name, fn) {
@@ -115,6 +119,151 @@ await test('card weighting uses the player who drew the card', () => {
   });
   g.drawCard('chance', drawer);
   assert.ok(reads > 0, "the drawer's cash should drive the card weights");
+});
+
+// ---------- Hand cards ("chọn bài"): availability, targets, server and AI ----------
+const threePlayers = () => [{ name: 'A' }, { name: 'B' }, { name: 'C' }];
+
+await test('cards whose effect is already on, or that would do nothing, are blocked instead of wasted', () => {
+  const g = new GameState(twoPlayers(), { mode: 'party' });
+  const p = g.players[0];
+  for (const k of ['hedge', 'rush', 'doubleGo', 'reverse', 'debtCut', 'bail']) p.items[k] = 1;
+  p.debt = 0; p.inJail = false;
+  assert.equal(g.itemBlockReason(p, 'hedge'), null);
+  g.playHedge(p); g.playRush(p); g.playDoubleGo(p); g.playReverse(p);
+  for (const k of ['hedge', 'rush', 'doubleGo', 'reverse']) {
+    assert.equal(g.itemBlockReason(p, k), 'rules.items.blocked.alreadyActive', k);
+  }
+  assert.equal(g.itemBlockReason(p, 'debtCut'), 'rules.items.blocked.noDebt');
+  assert.equal(g.itemBlockReason(p, 'bail'), 'rules.items.blocked.notInJail');
+  p.debt = ttc(100);
+  assert.equal(g.itemBlockReason(p, 'debtCut'), null);
+  p.items.swap = 0;
+  assert.equal(g.itemBlockReason(p, 'swap'), 'rules.items.blocked.none', 'not held');
+});
+
+await test('card targets: never yourself, a bankrupt player, a player with no cash to rob, or your own building', () => {
+  const g = new GameState(threePlayers(), { mode: 'party' });
+  const [a, b, c] = g.players;
+  a.items.rob = 1; a.items.demolish = 1;
+  c.bankrupt = true;
+  b.money = 0;
+  assert.equal(g.itemBlockReason(a, 'rob'), 'rules.items.blocked.noCashTarget');
+  b.money = ttc(500);
+  assert.deepEqual(g.cardTargetPlayers(a, 'rob').map(o => o.id), [b.id]);
+  assert.equal(g.isValidCardTarget(a, 'rob', { targetId: a.id }), false, 'self');
+  assert.equal(g.isValidCardTarget(a, 'rob', { targetId: c.id }), false, 'bankrupt');
+
+  const props = g.tiles.map((t, i) => (t.type === 'property' ? i : -1)).filter(i => i >= 0);
+  const [mine, theirs] = props;
+  g.owner[mine] = a.id; g.houses[mine] = 2;
+  assert.equal(g.itemBlockReason(a, 'demolish'), 'rules.items.blocked.noBuilding', 'own building is not a target');
+  assert.equal(g.playDemolish(a, mine), false);
+  assert.equal(g.houses[mine], 2);
+  g.owner[theirs] = b.id; g.houses[theirs] = 3;
+  assert.deepEqual(g.cardTargetTiles(a, 'demolish'), [theirs]);
+  assert.equal(g.playDemolish(a, theirs), true);
+  assert.equal(g.houses[theirs], 2);
+});
+
+function fakeRoom(g) {
+  const sent = [];
+  return { game: g, broadcast: (m) => sent.push(m), sent };
+}
+
+await test('online playCard rejects a wasted or illegal card without spending it', () => {
+  const g = new GameState(twoPlayers(), { mode: 'party' });
+  const [a, b] = g.players;
+  const room = fakeRoom(g);
+  const errs = [];
+  const err = (m) => errs.push(m);
+  a.items.hedge = 2;
+  assert.ok(playCard(room, a, { item: 'hedge' }, err));
+  assert.equal(a.items.hedge, 1);
+  assert.equal(playCard(room, a, { item: 'hedge' }, err), '', 'second hedge while active is refused');
+  assert.equal(a.items.hedge, 1, 'card kept');
+
+  const props = g.tiles.map((t, i) => (t.type === 'property' ? i : -1)).filter(i => i >= 0);
+  g.owner[props[0]] = a.id; g.houses[props[0]] = 1;
+  g.owner[props[1]] = b.id; g.houses[props[1]] = 1;
+  a.items.demolish = 1;
+  assert.equal(playCard(room, a, { item: 'demolish', tileIdx: props[0] }, err), '', 'own building refused');
+  assert.equal(a.items.demolish, 1);
+  assert.ok(playCard(room, a, { item: 'demolish', tileIdx: props[1] }, err));
+  assert.equal(g.houses[props[1]], 0);
+
+  a.items.rob = 1;
+  assert.equal(playCard(room, a, { item: 'rob', targetId: a.id }, err), '', 'cannot rob yourself');
+  assert.equal(a.items.rob, 1);
+  assert.ok(errs.length >= 3);
+});
+
+await test('online warp card moves the token on every client', () => {
+  const g = new GameState(twoPlayers(), { mode: 'party' });
+  const a = g.players[0];
+  const room = fakeRoom(g);
+  const tile = g.tiles.findIndex(t => t.type === 'property');
+  g.owner[tile] = a.id;
+  a.items.warp = 1;
+  a.position = 0;
+  assert.ok(playCard(room, a, { item: 'warp', tileIdx: tile }, () => {}));
+  assert.equal(a.position, tile);
+  assert.deepEqual(room.sent.find(m => m.t === 'tele'), { t: 'tele', player: a.id, from: 0, to: tile, playerName: a.name });
+});
+
+await test('AI card plans with an illegal target fall back to a legal one', async () => {
+  const g = new GameState(threePlayers(), { mode: 'party' });
+  const [a, b, c] = g.players;
+  b.money = ttc(400); c.money = ttc(900); a.money = ttc(100);
+  const ai = Object.assign(Object.create(AiTurnEndMixin.prototype), {
+    g, ui: {}, log() {}, animateTeleport: async () => {},
+  });
+  a.items.rob = 1;
+  const before = a.money;
+  await ai._aiPlayCardFromPlan(a, { item: 'rob', targetId: a.id });
+  assert.equal(a.items.rob, 0);
+  assert.ok(a.money > before, 'stole from a rival, not from itself');
+  assert.ok(c.money < ttc(900), 'richest rival was the fallback target');
+
+  const props = g.tiles.map((t, i) => (t.type === 'property' ? i : -1)).filter(i => i >= 0);
+  g.owner[props[0]] = a.id; g.houses[props[0]] = 2;
+  a.items.demolish = 1;
+  await ai._aiPlayCardFromPlan(a, { item: 'demolish', tileIdx: props[0] });
+  assert.equal(g.houses[props[0]], 2, 'AI never demolishes its own building');
+  assert.equal(a.items.demolish, 1, 'no legal target: card kept');
+});
+
+await test('a Bail Order hand card is offered and used at the custody prompt', async () => {
+  const g = new GameState(twoPlayers(), { mode: 'party' });
+  const p = g.players[0];
+  g.sendToJail(p);
+  p.jailCards = 0;
+  p.items.bail = 1;
+  let offered = null;
+  const e = new Engine(g, quietAdapter({ promptJail: async (_p, o) => { offered = o; return 'card'; } }));
+  const over = await e._handleJail(p);
+  assert.equal(offered.hasCard, true);
+  assert.equal(over, false);
+  assert.equal(p.inJail, false);
+  assert.equal(p.items.bail, 0);
+});
+
+await test('online custody uses a Bail Order card before paying the fine', async () => {
+  const room = new Room('TEST');
+  const g = new GameState(twoPlayers(), { mode: 'party' });
+  room.game = g;
+  room.broadcast = () => {};
+  room.log = () => {};
+  const p = g.players[0];
+  g.sendToJail(p);
+  p.jailCards = 0;
+  p.items.bail = 1;
+  const money = p.money;
+  const res = await room._handleJailEscape(p);
+  assert.equal(res, true);
+  assert.equal(p.inJail, false);
+  assert.equal(p.items.bail, 0);
+  assert.equal(p.money, money, 'fine not charged');
 });
 
 let failed = 0;

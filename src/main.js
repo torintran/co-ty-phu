@@ -25,6 +25,12 @@ function isTypingTarget(el) {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
+/** Space on a focused button (a hand card, a panel button) presses that button, not "roll". */
+function isOtherButton(el) {
+  const b = el?.closest?.('button, [role="button"]');
+  return !!b && b.id !== 'btn-roll';
+}
+
 class BrowserAdapter {
   constructor(world, ui, game, brain, clock = null) {
     this.world = world;
@@ -234,17 +240,19 @@ class BrowserAdapter {
 
       const bindHand = () => {
         this.world.setHandCards(p.items, 'roll', async (item) => {
+          if (settled) return;
           if (item === 'remote') {
-            const n = await this.ui.askNumber(tr('common.loadedDicePickRoll'), 1, 6);
+            const n = await this.ui.askDiceFace(tr('common.loadedDicePickRoll'));
             if (n != null) finish({ type: 'remote', total: n });
           } else if (item === 'boost') {
+            // A toggle for the coming roll: the card is spent (and announced) only when the dice are rolled.
             this._rollBoost = !this._rollBoost;
             this.ui.toast(this._rollBoost
               ? tr('common.turboBoostActive3Steps')
               : tr('common.turboBoostCancelled'));
             bindHand();
           }
-        });
+        }, { active: this._rollBoost ? ['boost'] : [] });
       };
       bindHand();
 
@@ -310,7 +318,7 @@ class BrowserAdapter {
         await this.useCard(p, item);
         refreshHand();
         syncDrawBtn();
-      });
+      }, { blockReason: (item) => this.cardBlockText(p, item) });
     };
     refreshHand();
     syncDrawBtn();
@@ -460,7 +468,8 @@ if (setup.online) {
   const { startOnline } = await import('./net/online.js');
   addEventListener('keydown', (e) => {
     if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.code === 'Space' && !ui.modalOpen && !document.getElementById('btn-roll').disabled) {
+    if (ui.pickOpen) return; // a picker overlay handles its own keys (Esc cancels)
+    if (e.code === 'Space' && !isOtherButton(e.target) && !ui.modalOpen && !document.getElementById('btn-roll').disabled) {
       e.preventDefault();
       document.getElementById('btn-roll').click();
     }
@@ -558,12 +567,13 @@ function startLocalGame(game, resumeFrom, clockData = null) {
   addEventListener('keydown', (e) => {
     // Không bắt phím tắt khi đang gõ chat / tên người chơi
     if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (ui.pickOpen) return; // a picker overlay handles its own keys (Esc cancels)
     if (e.code === 'Escape' && ui.modalOpen) {
       // Đóng hộp thoại có nút đóng (không tự chọn thay người chơi ở hộp thoại bắt buộc)
       document.querySelector('#modal-box [data-close]')?.click();
       return;
     }
-    if (e.code === 'Space' && !document.getElementById('btn-roll').disabled && !ui.modalOpen) {
+    if (e.code === 'Space' && !isOtherButton(e.target) && !document.getElementById('btn-roll').disabled && !ui.modalOpen) {
       e.preventDefault();
       document.getElementById('btn-roll').click();
     }

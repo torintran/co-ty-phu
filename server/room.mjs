@@ -349,6 +349,12 @@ export class Room {
       this.log(tr('server.room.usedABailPassAnd', { pName: p.name }), 'good');
       return true;
     }
+    if ((p.items?.bail || 0) > 0 && g.useItem(p, 'bail')) {
+      g.playBail(p);
+      this.broadcast({ t: 'itemCast', playerId: p.id, item: 'bail', name: p.name });
+      this.log(tr('common.usedBailOrderToLeave', { pName: p.name }), 'good');
+      return true;
+    }
     if (p.money >= JAIL_FINE) {
       p.money -= JAIL_FINE;
       p.inJail = false;
