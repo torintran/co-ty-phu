@@ -33,11 +33,14 @@
   <!-- Thanh chu kỳ ngành -->
   <div id="industries" class="hidden"></div>
 
-  <!-- Đồng hồ lịch game / T+ -->
-  <div id="game-clock" class="hidden" data-i18n-title="clock.title" title="Mỗi vòng tất cả người chơi đi xong = 1 ngày giao dịch T+&#10;Nhấn để đổi tốc độ đồng hồ">
-    <span class="gc-icon">📅</span>
-    <span id="game-clock-text">T+0 · —</span>
-    <span class="gc-speed" id="game-clock-speed">1×</span>
+  <!-- Thanh điều hướng trên cùng: đồng hồ T+ & nút Cài đặt -->
+  <div id="top-hud-bar" class="hidden">
+    <div id="game-clock" class="hidden" data-i18n-title="clock.title" title="Mỗi vòng tất cả người chơi đi xong = 1 ngày giao dịch T+&#10;Nhấn để đổi tốc độ đồng hồ">
+      <span class="gc-icon">📅</span>
+      <span id="game-clock-text">T+0 · —</span>
+      <span class="gc-speed" id="game-clock-speed">1×</span>
+    </div>
+    <button id="btn-settings" class="top-settings-btn" type="button" data-i18n="hud.settings" data-i18n-title="ui.settings.title" title="Cài đặt">⚙️ Cài đặt</button>
   </div>
 
   <!-- Bài trên tay dạng quạt CSS -->
@@ -102,7 +105,6 @@
           <button id="btn-market" data-i18n="hud.market">🏴 Chợ đen</button>
           <button id="btn-draw" data-i18n="hud.draw" data-i18n-title="hud.drawTitle" title="Trả phí rút gói thẻ vật phẩm">🃏 Rút bài</button>
           <button id="btn-camera" data-i18n="hud.camera">📷 Theo dõi</button>
-          <button id="btn-settings" data-i18n="hud.settings">⚙️ Cài đặt</button>
         </div>
         <button id="btn-end" class="hud-end" data-i18n="hud.end">Kết thúc lượt ➜</button>
       </div>

@@ -21,13 +21,72 @@ export class ChatLogMixin {
     if (this.el.log) {
       const div = document.createElement('div');
       if (cls) div.className = cls;
-      div.innerHTML = html;
+      div.innerHTML = this._formatLogHtml(html);
       this.el.log.appendChild(div);
       this.el.log.scrollTop = this.el.log.scrollHeight;
       while (this.el.log.children.length > 80) this.el.log.firstChild.remove();
     }
     // 场景内 3D 弹幕（不再用左侧 2D 弹幕）
     this._spawnDanmaku(html, cls);
+  }
+
+  /** Highlight player names, money values, and property names inside log entries safely. */
+  _formatLogHtml(html) {
+    if (!html || typeof document === 'undefined') return html;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+
+    const game = this._lastPlayersArgs?.game;
+    const playerNames = (game?.players || [])
+      .map((p) => p?.name)
+      .filter((n) => n && n.length >= 2);
+    const tileNames = (game?.tiles || [])
+      .filter((t) => t && ['property', 'railroad', 'utility'].includes(t.type) && t.name && t.name.length >= 3)
+      .map((t) => t.name);
+
+    const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const tokens = [];
+    // Money values: e.g. 1.2 Tr₫, 500 K₫, 15 Trđ, 200₫, $1,200, ¥10,000, €500, +1.5M
+    tokens.push({ cls: 'log-hl-money', re: '(?:[+-]?\\d[\\d.,]*\\s*(?:(?:Tr|K|Tỷ)[₫đ]|[₫đ]|(?:M|K)\\b)|[+-]?[$¥€£]\\s*\\d[\\d.,]*[MK]?)' });
+    if (playerNames.length) {
+      const sorted = [...new Set(playerNames)].sort((a, b) => b.length - a.length);
+      tokens.push({ cls: 'log-hl-player', re: sorted.map(escRe).join('|') });
+    }
+    if (tileNames.length) {
+      const sorted = [...new Set(tileNames)].sort((a, b) => b.length - a.length);
+      tokens.push({ cls: 'log-hl-tile', re: sorted.map(escRe).join('|') });
+    }
+    const combined = new RegExp(tokens.map((t, i) => `(?<g${i}>${t.re})`).join('|'), 'g');
+
+    const walk = (node) => {
+      if (node.nodeType === 3) {
+        const text = node.nodeValue;
+        if (!text || !text.trim()) return;
+        let last = 0;
+        let m;
+        combined.lastIndex = 0;
+        const frag = document.createDocumentFragment();
+        let matched = false;
+        while ((m = combined.exec(text)) !== null) {
+          matched = true;
+          if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+          const span = document.createElement('span');
+          const grpIdx = tokens.findIndex((_, i) => m.groups?.[`g${i}`] !== undefined);
+          span.className = tokens[grpIdx]?.cls || '';
+          span.textContent = m[0];
+          frag.appendChild(span);
+          last = m.index + m[0].length;
+        }
+        if (matched) {
+          if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+          node.parentNode?.replaceChild(frag, node);
+        }
+      } else if (node.nodeType === 1 && !node.classList?.contains('log-hl-money') && !node.classList?.contains('log-hl-player') && !node.classList?.contains('log-hl-tile')) {
+        [...node.childNodes].forEach(walk);
+      }
+    };
+    walk(tmp);
+    return tmp.innerHTML;
   }
 
   /** 操作日志 → 棋盘上空 3D 弹幕 */
@@ -39,7 +98,7 @@ export class ChatLogMixin {
     // 无 3D 世界时兜底：仍不使用左侧层，只写历史
   }
 
-  chatAdd({ from, color, text, sys = false }) {
+  chatAdd({ from, color, text, sys = false, barrage = !sys }) {
     // 右侧历史面板
     if (this.el.chatLog) {
       const div = document.createElement('div');
@@ -49,8 +108,10 @@ export class ChatLogMixin {
       this.el.chatLog.scrollTop = this.el.chatLog.scrollHeight;
       while (this.el.chatLog.children.length > 80) this.el.chatLog.firstChild.remove();
     }
-    // 视频式弹幕：从右往左飞过
-    this._spawnChatBarrage({ from, color, text, sys });
+    // Only player/AI chat flies across the board; system notices stay neatly in the right panel
+    if (barrage) {
+      this._spawnChatBarrage({ from, color, text, sys });
+    }
   }
 
   _escapeHtml(s) {

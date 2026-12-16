@@ -80,6 +80,7 @@ export class HudMixin {
     this._lastPlayersArgs = { game, activeIdx };
     const wrap = this.el.players;
     wrap.classList.toggle('compact', game.players.length > 8);
+    wrap.classList.toggle('has-active', activeIdx >= 0);
     wrap.classList.add('rank-board');
     const expanded = new Set(
       [...wrap.querySelectorAll('.player-card.expanded')].map((el) => el.dataset.pid),
@@ -162,36 +163,44 @@ export class HudMixin {
           return `<span class="phand-chip" data-item="${k}" title="${meta.name}×${n}">${meta.icon}${n > 1 ? `<b>×${n}</b>` : ''}</span>`;
         }).join('')
         : `<span class="phand-empty">${tr('ui.hud.noCards')}</span>`;
-      const rankIcon = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `${rank}`;
       const deltaHtml = delta !== 0
         ? `<span class="money-delta ${delta > 0 ? 'up' : 'down'}">${delta > 0 ? '+' : ''}${formatMoney(delta)}</span>`
         : '';
       const shortTotal = Object.values(p.shorts || {}).reduce((s, v) => s + (v || 0), 0);
+      const companyCount = p.company ? 1 : 0;
+      const companyTitle = p.company
+        ? `${(gameGroups(game)[p.company.industry]?.name) || tr('common.company')} Lv${p.company.level}`
+        : tr('common.company');
+      div.style.setProperty('--player-color', PLAYER_COLORS_CSS[p.id]);
       div.innerHTML = `
-        <div class="rank-badge" aria-label="${tr('ui.hud.rank', { rank })}">${rankIcon}</div>
         <div class="rank-main">
           <div class="pname">
             <span class="dot" style="background:${PLAYER_COLORS_CSS[p.id]}"></span>
-            <span>${p.name}</span>
+            <span class="pname-text">${p.name}</span>
             ${p.isAI ? '<span class="ai-badge">AI</span>' : ''}
-            ${shortTotal > 0 ? `<span class="short-badge">📉${tr('common.short')}${shortTotal}</span>` : ''}
+            ${shortTotal > 0 ? `<span class="short-badge">📉${shortTotal}</span>` : ''}
+            ${p.inJail ? '<span class="status-flag" title="Jail">⚖️</span>' : ''}
+            ${p.bankrupt ? '<span class="status-flag" title="Bankrupt">💀</span>' : ''}
             <button class="ledger-btn" data-ledger="${p.id}" title="${tr('ui.hud.ledger')}">📋</button>
           </div>
-          <div class="pworth">${formatMoney(worth)}<div class="wealth-bar" style="width:${wealthPercent}%"></div></div>
-          <div class="pmoney">${tr('ui.hud.cash')} ${formatMoney(p.money)}${p.debt > 0 ? ` <small class="debt">${tr('common.debt')} ${formatMoney(p.debt)}</small>` : ''}${deltaHtml}</div>
+          <div class="pworth">
+            <span class="pworth-val">${formatMoney(worth)}</span>${deltaHtml}${p.debt > 0 ? `<small class="debt">${tr('common.debt')} ${formatMoney(p.debt)}</small>` : ''}
+            <div class="wealth-bar" style="width:${wealthPercent}%"></div>
+          </div>
           <div class="pmeta">
-            <span title="${tr('ui.hud.propertiesOwned')}">🏢 ${props}${mortCount ? ` <small class="mort-count" title="${tr('common.mortgaged')}">🔒${mortCount}</small>` : ''}</span><span>🏬 ${houses}</span>
-            ${p.company ? `<span>${(gameGroups(game)[p.company.industry]?.icon) || '🏢'}Lv${p.company.level}</span>` : ''}
-            ${itemCount ? `<span>🎒${itemCount}</span>` : ''}
-            ${p.jailCards ? `<span>🃏×${p.jailCards}</span>` : ''}
-            ${(p.skipTurns || 0) > 0 ? '<span>😴</span>' : ''}
+            <span class="pmeta-item" title="${tr('ui.hud.cash')}">💵 ${formatMoney(p.money)}</span>
+            <span class="pmeta-sep">·</span>
+            <span class="pmeta-item" title="${tr('ui.hud.propertiesOwned')}">🏠 ${props}${mortCount ? ` <small class="mort-count" title="${tr('common.mortgaged')}">🔒${mortCount}</small>` : ''}</span>
+            <span class="pmeta-sep">·</span>
+            <span class="pmeta-item" title="${companyTitle}">🏢 ${companyCount}</span>
+            <span class="pmeta-sep">·</span>
+            <span class="pmeta-item" title="${tr('hand.aria')}">🃏 ${itemCount}</span>
+            ${p.jailCards ? `<span class="pmeta-sep">·</span><span class="pmeta-item" title="Bail">🔑${p.jailCards}</span>` : ''}
+            ${(p.skipTurns || 0) > 0 ? '<span class="pmeta-sep">·</span><span class="pmeta-item">😴</span>' : ''}
           </div>
           <div class="phand">${handHtml}</div>
           <div class="pprops" aria-label="${tr('ui.hud.propertiesOwned')}"><span class="pprops-title" style="color:${PLAYER_COLORS_CSS[p.id]}">🚩 ${tr('ui.hud.propertiesOwned')}</span>${propsHtml}</div>
-          ${itemCount ? `<div class="pexpand-hint">${tr('ui.hud.hoverClickToViewCards')}</div>` : ''}
-        </div>
-        ${p.inJail ? '<span class="jail-flag">⚖️</span>' : ''}
-        ${p.bankrupt ? '<span class="jail-flag">💀</span>' : ''}`;
+        </div>`;
       div.addEventListener('click', (e) => {
         if (e.target.closest('button')) return;
         div.classList.toggle('expanded');

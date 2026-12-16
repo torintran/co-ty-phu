@@ -309,13 +309,13 @@ export class StartScreenMixin {
   }
 
   enterGame() {
-    for (const k of ['players', 'actions', 'logWrap', 'chatWrap', 'chatDanmaku', 'industries', 'gameClock', 'rightPanel']) {
+    for (const k of ['players', 'actions', 'logWrap', 'chatWrap', 'chatDanmaku', 'industries', 'topHudBar', 'gameClock', 'rightPanel']) {
       this.el[k]?.classList.remove('hidden');
     }
   }
 
   leaveGame() {
-    for (const k of ['players', 'actions', 'logWrap', 'chatWrap', 'chatDanmaku', 'industries', 'gameClock', 'rightPanel']) {
+    for (const k of ['players', 'actions', 'logWrap', 'chatWrap', 'chatDanmaku', 'industries', 'topHudBar', 'gameClock', 'rightPanel']) {
       this.el[k]?.classList.add('hidden');
     }
     this.stopRentMeter?.();

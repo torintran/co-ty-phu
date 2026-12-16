@@ -37,6 +37,7 @@ export class UI {
       countLabel: $('#player-count-label'),
       gameClock: $('#game-clock'), gameClockText: $('#game-clock-text'),
       gameClockSpeed: $('#game-clock-speed'),
+      topHudBar: $('#top-hud-bar'),
       rightPanel: $('#right-panel'),
     };
     this._rentTimer = null;

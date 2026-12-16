@@ -106,15 +106,21 @@ export class World {
     this._sun = sun;
     this._frameListeners = new Set();
 
+    this._groundTex = this._makeTabletopTexture(0x101c2e);
     const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(70, 48),
-      stdMat('ground', { color: 0xffffff, roughness: 1, metalness: 0, repeat: 10, offsetX: 0, offsetY: 0 })
+      new THREE.CircleGeometry(75, 64),
+      new THREE.MeshStandardMaterial({
+        map: this._groundTex,
+        color: 0xffffff,
+        roughness: 0.92,
+        metalness: 0.04,
+      }),
     );
-    if (!TEX.ground) ground.material.color.setHex(0x14273a);
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -1.0;
     ground.receiveShadow = true;
     this.scene.add(ground);
+    this._ground = ground;
 
     this.animations = new Set();
     this.tokens = [];
@@ -193,11 +199,17 @@ export class World {
     this._groups = mapPack?.groups || INDUSTRIES;
     this._theme = mapPack?.theme || null;
 
-    // 1. Sky & fog theme
+    // 1. Sky, fog & smooth radial tabletop backdrop
     const skyHex = this._theme?.skyHex ?? 0x101c2e;
     const fogHex = this._theme?.fogHex ?? skyHex;
     this.scene.background = new THREE.Color(skyHex);
     if (this.scene.fog) this.scene.fog.color.setHex(fogHex);
+    if (this._ground?.material) {
+      this._groundTex?.dispose?.();
+      this._groundTex = this._makeTabletopTexture(skyHex);
+      this._ground.material.map = this._groundTex;
+      this._ground.material.needsUpdate = true;
+    }
 
     // 2. Center board logo texture
     this._refreshBoardLogo();
@@ -327,6 +339,31 @@ export class World {
       const hits = ray.intersectObjects(this.tileMeshes, false);
       if (hits.length) cb(hits[0].object.userData.tileIndex, e.clientX, e.clientY);
     });
+  }
+
+  /** Smooth dark tabletop texture with soft center radial glow & vignette (replaces debug grid). */
+  _makeTabletopTexture(baseHex = 0x101c2e) {
+    const size = 1024;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    const base = new THREE.Color(baseHex);
+    const center = base.clone().multiplyScalar(0.55).offsetHSL(0, 0.05, 0.05);
+    const mid = base.clone().multiplyScalar(0.32);
+    const edge = base.clone().multiplyScalar(0.16);
+
+    const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.03, size / 2, size / 2, size * 0.48);
+    g.addColorStop(0.0, `#${center.getHexString()}`);
+    g.addColorStop(0.34, `#${mid.getHexString()}`);
+    g.addColorStop(0.72, `#${edge.getHexString()}`);
+    g.addColorStop(1.0, '#050912');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   /** Adjust renderer pixel ratio and shadow casting (used by Settings -> Graphics). */

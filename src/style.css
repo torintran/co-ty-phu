@@ -111,82 +111,84 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   cursor: default;
 }
 .player-card.rank-row {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  gap: 8px;
-  align-items: start;
-  padding: 10px 12px 10px 8px;
+  display: block;
+  padding: 9px 11px 9px 14px;
+  overflow: hidden;
+  transition: opacity 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, background 0.2s ease;
 }
-.player-card .rank-badge {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  font-size: 15px;
-  font-weight: 900;
-  color: #c8d4ea;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  flex-shrink: 0;
-  margin-top: 2px;
+.player-card.rank-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: transparent;
+  transition: background 0.2s ease, width 0.2s ease;
 }
-.player-card .rank-main { min-width: 0; }
+#players.has-active .player-card:not(.active):not(.bankrupt) {
+  opacity: 0.75;
+}
+#players.has-active .player-card:not(.active):not(.bankrupt):hover {
+  opacity: 0.94;
+}
+.player-card .rank-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .player-card .pworth {
-  font-size: 18px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 19px;
+  line-height: 1.15;
   color: var(--gold);
-  font-weight: 900;
-  margin: 4px 0 6px;
-  letter-spacing: 0.03em;
-  text-shadow: 0 0 12px rgba(240,199,94,0.3);
+  font-weight: 800;
+  margin: 1px 0 2px;
+  padding: 1px 4px;
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 12px rgba(240,199,94,0.28);
   position: relative;
   overflow: hidden;
   border-radius: 5px;
+}
+.player-card .pworth .debt {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fca5a5;
 }
 .wealth-bar {
   position: absolute;
   left: 0;
   top: 0;
   bottom: 0;
-  background: linear-gradient(90deg, rgba(240, 199, 94, 0.22), rgba(240, 199, 94, 0.06));
+  background: linear-gradient(90deg, rgba(240, 199, 94, 0.2), rgba(240, 199, 94, 0.04));
   border-radius: 5px;
   z-index: -1;
   transition: width 0.4s ease;
 }
 .player-card.top-1 {
-  border-color: rgba(240, 199, 94, 0.55);
-  background: linear-gradient(120deg, rgba(70, 52, 10, 0.55), rgba(16, 24, 40, 0.88));
-  box-shadow: 0 0 20px rgba(240, 199, 94, 0.18);
-}
-.player-card.top-1 .rank-badge {
-  background: linear-gradient(145deg, #f0c75e, #c4921a);
-  color: #3a2805;
-  border-color: transparent;
-  font-size: 17px;
+  border-color: rgba(240, 199, 94, 0.36);
+  background: linear-gradient(125deg, rgba(50, 40, 14, 0.45), rgba(16, 24, 40, 0.86));
 }
 .player-card.top-2 {
-  border-color: rgba(180, 200, 220, 0.4);
-  background: linear-gradient(120deg, rgba(50, 58, 72, 0.5), rgba(16, 24, 40, 0.88));
-}
-.player-card.top-2 .rank-badge {
-  background: linear-gradient(145deg, #d8e0ec, #9aa8bc);
-  color: #243044;
-  border-color: transparent;
+  border-color: rgba(180, 200, 220, 0.24);
 }
 .player-card.top-3 {
-  border-color: rgba(196, 120, 70, 0.45);
-  background: linear-gradient(120deg, rgba(70, 42, 22, 0.45), rgba(16, 24, 40, 0.88));
-}
-.player-card.top-3 .rank-badge {
-  background: linear-gradient(145deg, #d4925a, #8a5528);
-  color: #2a1808;
-  border-color: transparent;
+  border-color: rgba(196, 120, 70, 0.26);
 }
 .player-card.active {
-  border-color: var(--gold);
-  box-shadow: 0 0 18px rgba(240,199,94,0.35);
-  transform: scale(1.02);
-  z-index: 1;
+  opacity: 1 !important;
+  border-color: rgba(240, 199, 94, 0.92);
+  background: linear-gradient(125deg, rgba(64, 52, 22, 0.72), rgba(24, 38, 66, 0.96));
+  box-shadow:
+    0 0 22px rgba(240, 199, 94, 0.32),
+    inset 0 1px 0 rgba(255, 236, 179, 0.16);
+  transform: translateX(3px);
+  z-index: 2;
+}
+.player-card.active::before {
+  width: 4px;
+  background: linear-gradient(180deg, #ffe08a, var(--player-color, #f0c75e));
+  box-shadow: 0 0 10px rgba(240, 199, 94, 0.8);
 }
 .player-card.bankrupt { opacity: 0.4; filter: grayscale(1); }
 .player-card.danger {
@@ -215,12 +217,37 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   35% { box-shadow: 0 0 28px rgba(100, 200, 255, 0.65); }
   100% { box-shadow: 0 0 0 transparent; }
 }
-.player-card .pname { display: flex; align-items: center; gap: 8px; font-weight: bold; font-size: 15px; }
-.player-card .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.6); flex-shrink: 0; }
-.player-card .ai-badge { font-size: 11px; background: #7d3cff; padding: 1px 7px; border-radius: 8px; }
-.player-card .short-badge { font-size: 11px; background: #c0392b; padding: 1px 7px; border-radius: 8px; color: #ffcccc; }
-.player-card .ledger-btn { background: none; border: 1px solid rgba(120,160,220,0.3); color: #8fa3c0; font-size: 14px; padding: 0 6px; border-radius: 6px; cursor: pointer; margin-left: 4px; }
-.player-card .ledger-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+.player-card .pname { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 14px; color: #f1f5f9; }
+.player-card .pname-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.player-card .dot { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.65); flex-shrink: 0; }
+.player-card .ai-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+  padding: 1px 6px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.player-card .short-badge { font-size: 10px; background: rgba(192, 57, 43, 0.45); border: 1px solid rgba(248, 113, 113, 0.35); padding: 1px 5px; border-radius: 6px; color: #fecaca; flex-shrink: 0; }
+.player-card .status-flag { font-size: 13px; flex-shrink: 0; }
+.player-card .ledger-btn { background: none; border: 1px solid rgba(148,163,184,0.22); color: #94a3b8; font-size: 12px; padding: 1px 5px; border-radius: 6px; cursor: pointer; margin-left: auto; flex-shrink: 0; }
+.player-card .ledger-btn:hover { background: rgba(255,255,255,0.1); color: #fff; border-color: rgba(240,199,94,0.45); }
+.player-card .pmeta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  line-height: 1.3;
+  margin-top: 1px;
+}
+.player-card .pmeta-item { white-space: nowrap; }
+.player-card .pmeta-sep { color: rgba(148, 163, 184, 0.45); user-select: none; }
 .player-card .pmoney { font-size: 12px; color: #9ab0cc; font-weight: 600; margin-top: 1px; letter-spacing: 0.02em; }
 .player-card .pmoney::before { content: none; }
 .money-delta {
@@ -488,12 +515,21 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
 .bm-warn { padding: 6px 10px; border-radius: 8px; background: rgba(200, 40, 30, 0.2); color: #ffb0a8; font-size: 12px; font-weight: 700; margin-top: 4px; }
 
 /* ---------- 游戏日历 / T+（顶部居中，高于行业条与日志） ---------- */
-#game-clock {
+#top-hud-bar {
   position: fixed;
   top: 10px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  max-width: min(94vw, 560px);
+}
+#game-clock {
+  position: static;
+  transform: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -513,12 +549,31 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   backdrop-filter: blur(10px);
   transition: border-color 0.15s, transform 0.12s, box-shadow 0.15s;
   pointer-events: auto;
-  max-width: min(92vw, 420px);
+}
+.top-settings-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(20, 32, 56, 0.94), rgba(12, 20, 36, 0.92));
+  border: 1px solid rgba(240, 199, 94, 0.48);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  color: #f1f5f9;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  backdrop-filter: blur(10px);
+}
+.top-settings-btn:hover {
+  border-color: var(--gold);
+  color: var(--gold);
 }
 #game-clock.hidden { display: none !important; }
 #game-clock:hover {
   border-color: rgba(255, 220, 120, 0.9);
-  transform: translateX(-50%) translateY(-1px);
+  transform: translateY(-1px);
   box-shadow: 0 10px 32px rgba(0, 0, 0, 0.6), 0 0 24px rgba(240, 199, 94, 0.2);
 }
 #game-clock .gc-icon { font-size: 16px; line-height: 1; }
@@ -551,12 +606,13 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   color: #ffc8c8;
 }
 @media (max-width: 720px) {
+  #top-hud-bar { top: 8px; gap: 6px; }
   #game-clock {
-    top: 8px;
     font-size: 11px;
     padding: 6px 12px 6px 10px;
     gap: 6px;
   }
+  .top-settings-btn { font-size: 11px; padding: 6px 10px; }
 }
 
 /* ---------- 底部操作 HUD ---------- */
@@ -671,9 +727,11 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
 }
 .hud-ops button {
   width: 100%;
-  padding: 10px 4px;
+  padding: 9px 8px;
   font-size: 12px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
 }
@@ -1251,7 +1309,7 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
 /* ---------- 行业景气条（顶部居中，避开右上日志） ---------- */
 #industries {
   position: fixed;
-  top: 14px;
+  top: 56px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 9;
@@ -1259,7 +1317,7 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   gap: 6px;
   flex-wrap: wrap;
   justify-content: center;
-  max-width: min(42vw, calc(100vw - 360px));
+  max-width: min(46vw, calc(100vw - 560px));
 }
 .ind-chip {
   font-size: 11px; padding: 3px 9px; border-radius: 12px; color: #eee;
@@ -1384,9 +1442,9 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   min-height: 120px;
   overflow-y: auto;
   overflow-x: hidden;
-  font-size: 12px;
-  line-height: 1.55;
-  color: rgba(210, 220, 240, 0.88);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #CBD5E1;
   background: transparent;
   border-radius: 0;
   padding: 8px 12px 10px;
@@ -1394,7 +1452,10 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   pointer-events: auto;
   mask-image: none;
 }
-#log.log-history > div { margin-bottom: 4px; }
+#log.log-history > div { margin-bottom: 5px; }
+#log.log-history .log-hl-player { color: #f8fafc; font-weight: 700; }
+#log.log-history .log-hl-money { color: #fbbf24; font-weight: 700; }
+#log.log-history .log-hl-tile { color: #7dd3fc; font-weight: 600; }
 /* 旧 2D 左侧弹幕层停用（改 3D 场景弹幕） */
 #danmaku-layer { display: none !important; }
 
@@ -1544,21 +1605,20 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
 
 .world-danmaku {
   pointer-events: none;
-  max-width: min(420px, 48vw);
-  padding: 8px 16px;
+  max-width: min(760px, 80vw);
+  padding: 8px 18px;
   border-radius: 999px;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.4;
   letter-spacing: 0.02em;
   color: #f4f7ff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  text-align: center;
   text-shadow:
     0 0 8px rgba(0, 0, 0, 0.9),
     0 2px 4px rgba(0, 0, 0, 0.85);
-  background: linear-gradient(90deg, rgba(12, 22, 40, 0.82), rgba(12, 22, 40, 0.45));
+  background: linear-gradient(90deg, rgba(12, 22, 40, 0.86), rgba(12, 22, 40, 0.62));
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
   backdrop-filter: blur(4px);
@@ -3768,13 +3828,16 @@ html[lang="en"] #stock-market.readonly .stock-market-head h2::after {
 /* ---------- 开始界面 ---------- */
 #start-screen {
   position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
-  background: radial-gradient(ellipse at center, rgba(20,34,60,0.55), rgba(8,12,22,0.92));
+  background:
+    radial-gradient(ellipse at center, rgba(8, 14, 26, 0.36) 0%, rgba(5, 10, 20, 0.78) 100%),
+    url('/textures/menu-bg.jpg') center / cover no-repeat #0b1424;
 }
 .start-card {
   position: relative;
-  text-align: center; padding: 40px 60px; border-radius: 20px;
-  background: rgba(14, 20, 34, 0.9); border: 1px solid var(--glass-border);
-  box-shadow: 0 30px 80px rgba(0,0,0,0.7); backdrop-filter: blur(10px); color: #eee;
+  text-align: center; padding: 36px 52px; border-radius: 20px;
+  background: rgba(11, 18, 32, 0.84); border: 1px solid rgba(240, 199, 94, 0.42);
+  box-shadow: 0 30px 80px rgba(0,0,0,0.75), inset 0 1px 0 rgba(255, 232, 165, 0.1);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: #eee;
 }
 .start-settings-btn {
   position: absolute;
@@ -4049,10 +4112,10 @@ html[lang="en"] #stock-market.readonly .stock-market-head h2::after {
 }
 
 /* ---------- UX polish: layout, mobile, accessibility ---------- */
-/* HUD: cột tự co giãn theo số nút đang hiện (Party 5 nút, Tycoon 9 nút) — không còn nút lẻ dòng / cột trống */
-.hud-ops { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
+/* HUD: 4 cột đều nhau ở Tycoon (2 hàng × 4 nút) và 1 hàng ở Party (4 nút), không tràn chữ Chứng khoán */
+.hud-ops { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
 @media (max-width: 640px) {
-  .hud-ops { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
+  .hud-ops { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
 }
 @media (pointer: coarse) {
   .hud-ops button, #actions .hud-roll, #actions .hud-end { min-height: 44px; }
