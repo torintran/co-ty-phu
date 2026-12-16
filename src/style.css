@@ -3834,55 +3834,142 @@ html[lang="en"] #stock-market.readonly .stock-market-head h2::after {
 }
 .start-card {
   position: relative;
-  text-align: center; padding: 36px 52px; border-radius: 20px;
-  background: rgba(11, 18, 32, 0.84); border: 1px solid rgba(240, 199, 94, 0.42);
-  box-shadow: 0 30px 80px rgba(0,0,0,0.75), inset 0 1px 0 rgba(255, 232, 165, 0.1);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: #eee;
+  text-align: left;
+  width: min(980px, 94vw);
+  padding: 24px 28px 20px;
+  border-radius: 20px;
+  background: rgba(11, 18, 32, 0.82);
+  border: 1px solid rgba(240, 199, 94, 0.42);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 232, 165, 0.1);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #eee;
+}
+.start-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.start-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.start-brand-text { min-width: 0; }
+.start-logo-img {
+  width: 54px;
+  height: 54px;
+  border-radius: 13px;
+  object-fit: cover;
+  flex: none;
+  box-shadow: 0 6px 20px rgba(240, 199, 94, 0.32);
 }
 .start-settings-btn {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  width: 38px;
-  height: 38px;
+  flex: none;
+  width: 40px;
+  height: 40px;
   padding: 0;
-  border-radius: 10px;
-  font-size: 18px;
+  border-radius: 11px;
+  font-size: 19px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255,255,255,0.08);
-  border: 1px solid rgba(240,199,94,0.4);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(240, 199, 94, 0.42);
 }
 .start-settings-btn:hover {
   border-color: var(--gold);
-  background: rgba(240,199,94,0.16);
+  background: rgba(240, 199, 94, 0.18);
 }
-.start-card h1 { font-size: 52px; color: var(--gold); text-shadow: 0 4px 20px rgba(240,199,94,0.4); }
-.start-card h1 span { color: #fff; font-size: 34px; }
-.subtitle { color: #9ab; margin: 8px 0 24px; }
-#quick-count { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-bottom: 12px; }
-#continue-game { margin-bottom: 18px; }
-#continue-game .continue-meta { margin-top: 8px; font-size: 12px; color: #9ab; display: flex; gap: 12px; justify-content: center; align-items: center; }
-#continue-game a { color: #ff8a80; text-decoration: none; font-size: 12px; }
-#continue-game .divider { margin: 14px 0 2px; font-size: 12px; color: #667; display: flex; align-items: center; gap: 10px; }
-#continue-game .divider::before, #continue-game .divider::after { content: ''; flex: 1; height: 1px; background: rgba(255,255,255,0.12); }
-.qc-chip { padding: 4px 12px !important; font-size: 13px !important; border-radius: 16px !important; }
-#player-setup { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; max-height: 38vh; overflow-y: auto; padding-right: 4px; scrollbar-width: thin; }
-.setup-player { display: flex; align-items: center; gap: 10px; }
-.setup-player .dot { width: 16px; height: 16px; border-radius: 50%; flex: none; }
+.start-card h1 {
+  font-size: 32px;
+  line-height: 1.1;
+  color: var(--gold);
+  text-shadow: 0 4px 20px rgba(240, 199, 94, 0.4);
+}
+.start-card h1 span { color: #fff; font-size: 22px; }
+.subtitle { color: #94a3b8; font-size: 12.5px; margin: 4px 0 0; }
+
+#continue-game { margin-bottom: 14px; }
+.continue-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(240, 199, 94, 0.1);
+  border: 1px solid rgba(240, 199, 94, 0.35);
+}
+.continue-info-wrap { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; color: #e2e8f0; }
+#btn-continue { padding: 8px 18px; font-size: 14px; white-space: nowrap; }
+
+.start-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.start-col-left, .start-col-right { min-width: 0; }
+.start-col-left .map-picker-grid { margin-bottom: 10px; }
+.start-col-left .mode-picker-row { margin-bottom: 0; }
+
+.players-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+#quick-count { display: flex; gap: 5px; flex-wrap: wrap; margin: 0; }
+.qc-chip { padding: 4px 10px !important; font-size: 12px !important; border-radius: 14px !important; }
+#player-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 0;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.setup-player { display: flex; align-items: center; gap: 8px; }
+.setup-player .dot { width: 13px; height: 13px; border-radius: 50%; flex: none; }
 .setup-player input {
-  flex: 1; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
-  border-radius: 8px; color: #fff; padding: 8px 12px; font-size: 15px; font-family: inherit;
+  flex: 1; min-width: 0; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18);
+  border-radius: 8px; color: #fff; padding: 7px 10px; font-size: 14px; font-family: inherit;
 }
 .setup-player select {
-  background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
-  border-radius: 8px; color: #fff; padding: 8px; font-size: 14px; font-family: inherit;
+  background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18);
+  border-radius: 8px; color: #fff; padding: 7px 6px; font-size: 13px; font-family: inherit;
 }
 .setup-player select option { color: #000; }
-.setup-row { display: flex; align-items: center; justify-content: center; gap: 16px; margin-bottom: 22px; color: #ccc; }
-.setup-row button { width: 38px; height: 38px; padding: 0; font-size: 20px; border-radius: 50%; }
-.hint { margin-top: 20px; font-size: 12px; color: #788; line-height: 1.8; }
+.setup-row { display: flex; align-items: center; gap: 8px; margin: 0; color: #cbd5e1; font-size: 12.5px; }
+.setup-row button { width: 28px; height: 28px; padding: 0; font-size: 15px; border-radius: 50%; }
+
+.start-cta-row {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 12px;
+  margin-top: 18px;
+}
+.start-cta-row button.big {
+  width: 100%;
+  font-size: 17px;
+  padding: 13px 20px;
+}
+.hint { margin-top: 14px; font-size: 11.5px; color: #7e8ea8; line-height: 1.65; text-align: center; }
+
+@media (max-width: 860px) {
+  .start-columns { grid-template-columns: 1fr; gap: 14px; }
+  .start-cta-row { grid-template-columns: 1fr; }
+  .continue-banner { flex-direction: column; align-items: stretch; }
+}
 
 /* 游戏结束 */
 .gameover-stats { text-align: left; margin: 12px 0; font-size: 14px; }
@@ -4136,20 +4223,19 @@ select:focus-visible {
   align-items: flex-start; /* + margin:auto ở thẻ con: vẫn căn giữa nhưng không cắt mất phần trên khi nội dung dài */
   padding: max(16px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
 }
-.start-card { max-width: min(760px, 100%); margin: auto; }
+.start-card { max-width: min(980px, 100%); margin: auto; }
 .start-card .link-btn {
   background: none; border: none; padding: 0; border-radius: 4px;
   color: #ff8a80; font-size: 12px; text-decoration: underline; text-underline-offset: 2px;
 }
 .start-card .link-btn:hover:not(:disabled) { background: none; transform: none; color: #ffb3ad; }
 @media (max-width: 640px) {
-  .start-card { padding: 22px 16px; border-radius: 16px; }
-  .start-card h1 { font-size: 34px; }
-  .start-card h1 span { font-size: 24px; }
-  .subtitle { font-size: 13px; margin-bottom: 16px; }
-  button.big { font-size: 17px; padding: 12px 20px; width: 100%; }
+  .start-card { padding: 18px 16px; border-radius: 16px; }
+  .start-card h1 { font-size: 26px; }
+  .start-card h1 span { font-size: 18px; }
+  .subtitle { font-size: 12px; }
+  button.big { font-size: 16px; padding: 12px 18px; width: 100%; }
   .hint { font-size: 11px; }
-  .start-settings-btn { top: 10px; right: 10px; width: 34px; height: 34px; font-size: 16px; }
 }
 
 /* Toast không tràn màn hình hẹp */

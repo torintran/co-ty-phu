@@ -6,7 +6,7 @@ export default {
 
   // ---- static ----
   'app.title': 'Cờ Tỷ Phú 3D · Đế Chế Kinh Doanh AI',
-  'start.titleHtml': '🌆 CỜ TỶ PHÚ <span>3D</span>',
+  'start.titleHtml': 'CỜ TỶ PHÚ <span>3D</span>',
   'start.subtitle': 'Bản đồ Việt Nam · Nhật Bản · Châu Âu · 2–8 người chơi · Đối thủ AI · Chu kỳ ngành · Chứng khoán IPO',
   'start.continue': '🕒 Tiếp tục ván trước',
   'start.deleteSave': 'Xóa bản lưu',

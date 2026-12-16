@@ -6,7 +6,7 @@ export default {
 
   // ---- static ----
   'app.title': 'Tycoon Empire 3D · AI Monopoly',
-  'start.titleHtml': '🌆 TYCOON EMPIRE <span>3D</span>',
+  'start.titleHtml': 'TYCOON EMPIRE <span>3D</span>',
   'start.subtitle': 'Vietnam · Japan · Europe maps · 2–8 Players · AI Rivals · Industry Cycles · IPO Stocks',
   'start.continue': '🕒 Continue Last Game',
   'start.deleteSave': 'Delete Save',

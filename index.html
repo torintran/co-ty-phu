@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#101c2e" />
   <meta name="description" content="Cờ Tỷ Phú 3D trên trình duyệt: mua đất, xây cao ốc, chứng khoán, đấu với AI hoặc bạn bè." />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8C%86%3C/text%3E%3C/svg%3E" />
+  <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <title>Cờ Tỷ Phú 3D · Đế Chế Kinh Doanh AI</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -194,25 +195,49 @@
   <!-- Màn hình bắt đầu -->
   <div id="start-screen">
     <div class="start-card">
-      <button type="button" id="btn-start-settings" class="start-settings-btn" data-i18n-title="ui.settings.title" title="Cài đặt">⚙️</button>
-      <h1 data-i18n-html="start.titleHtml">🌆 CỜ TỶ PHÚ <span>3D</span></h1>
-      <p class="subtitle" data-i18n="start.subtitle">Bản đồ Việt Nam · Nhật Bản · Châu Âu · 2–34 người chơi · Đối thủ AI · Chu kỳ ngành · Chứng khoán IPO</p>
+      <div class="start-header">
+        <div class="start-brand">
+          <img src="/textures/logo.png" alt="Cờ Tỷ Phú 3D" class="start-logo-img" />
+          <div class="start-brand-text">
+            <h1 data-i18n-html="start.titleHtml">CỜ TỶ PHÚ <span>3D</span></h1>
+            <p class="subtitle" data-i18n="start.subtitle">Bản đồ Việt Nam · Nhật Bản · Châu Âu · 2–8 người chơi · Đối thủ AI · Chu kỳ ngành · Chứng khoán IPO</p>
+          </div>
+        </div>
+        <button type="button" id="btn-start-settings" class="start-settings-btn" data-i18n-title="ui.settings.title" title="Cài đặt">⚙️</button>
+      </div>
+
       <div id="continue-game" class="hidden">
-        <button id="btn-continue" class="primary big" data-i18n="start.continue">🕒 Tiếp tục ván trước</button>
-        <div class="continue-meta"><span id="continue-info"></span><button type="button" id="btn-delete-save" class="link-btn" data-i18n="start.deleteSave">Xóa bản lưu</button></div>
-        <div class="divider" data-i18n="start.divider">hoặc tạo ván mới</div>
+        <div class="continue-banner">
+          <div class="continue-info-wrap">
+            <span id="continue-info"></span>
+            <button type="button" id="btn-delete-save" class="link-btn" data-i18n="start.deleteSave">Xóa bản lưu</button>
+          </div>
+          <button id="btn-continue" class="primary" data-i18n="start.continue">🕒 Tiếp tục ván trước</button>
+        </div>
       </div>
-      <div id="map-picker" class="map-picker-grid"></div>
-      <div id="mode-picker" class="mode-picker-row"></div>
-      <div id="quick-count"></div>
-      <div id="player-setup"></div>
-      <div class="setup-row">
-        <button id="btn-remove-player">－</button>
-        <span id="player-count-label">3 người chơi</span>
-        <button id="btn-add-player">＋</button>
+
+      <div class="start-columns">
+        <div class="start-col-left">
+          <div id="map-picker" class="map-picker-grid"></div>
+          <div id="mode-picker" class="mode-picker-row"></div>
+        </div>
+        <div class="start-col-right">
+          <div class="players-toolbar">
+            <div id="quick-count"></div>
+            <div class="setup-row">
+              <button type="button" id="btn-remove-player">－</button>
+              <span id="player-count-label">4 người chơi</span>
+              <button type="button" id="btn-add-player">＋</button>
+            </div>
+          </div>
+          <div id="player-setup"></div>
+        </div>
       </div>
-      <button id="btn-start" class="primary big" data-i18n="start.playLocal">🎮 Chơi đơn / Tại máy</button>
-      <button id="btn-online" class="big" style="margin-top:10px;" data-i18n="start.playOnline">🌐 Đấu trực tuyến với bạn bè</button>
+
+      <div class="start-cta-row">
+        <button id="btn-start" class="primary big" data-i18n="start.playLocal">🎮 Chơi đơn / Tại máy</button>
+        <button id="btn-online" class="big" data-i18n="start.playOnline">🌐 Đấu trực tuyến với bạn bè</button>
+      </div>
       <p class="hint" data-i18n-html="start.hintHtml">Mua đất xây cao ốc thu tiền thuê · Chu kỳ ngành tác động lợi nhuận · Vay ngân hàng đòn bẩy · Lập công ty IPO · Thẻ bài xoay chuyển cục diện<br/>
         Kéo chuột xoay · Cuộn thu phóng · <b>WASD</b> di chuyển (Shift tăng tốc) · <b>Nhấp đúp</b> điều khiển góc nhìn (Esc thoát) · F đổi camera · Space tung xúc xắc · M tắt tiếng</p>
     </div>
