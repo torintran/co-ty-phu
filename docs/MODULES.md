@@ -8,12 +8,12 @@ How the parts talk: [../ARCHITECTURE.md](../ARCHITECTURE.md).
 
 | Feature | Rules (shared) | Offline flow | Online flow (server) | Test |
 |---|---|---|---|---|
-| Turn order, rolling, GO salary, doubles | `src/core/state.js` | `src/core/engine.js` (`playTurn`) | `server/room.mjs` (`runRoundLoop`, `_executePlayerRoll`) | `test/simulate.mjs` |
-| Landing on a tile, rent | `src/core/rules/property.js` | `engine.js` (`_resolveLanding`, `_resolveProperty`) | `room.mjs` (`_resolveLanding`, `_resolveProperty`) | `test/rules.mjs` |
+| Turn order, first-turn roll, rolling, GO salary, doubles | `src/core/state.js`, `src/core/rng.js` | `src/core/engine.js` (`_determineTurnOrder`, `playTurn`) | `server/room.mjs` (`Engine.run()` via `makeNetAdapter`) | `test/simulate.mjs`, `test/net-sim.mjs` |
+| Landing on a tile, rent | `src/core/rules/property.js` | `engine.js` (`_resolveLanding`, `_resolveProperty`) | shared via `Engine.run()` in `server/room.mjs` | `test/rules.mjs` |
 | Buying, building, mortgage | `src/core/rules/property.js` | prompts via `src/ui/prompts.js`, `src/ui/panels/build.js` | `server/ops.mjs` | `test/simulate.mjs` |
-| Auctions (offline only) | — | `engine.js` (`_runAuction`), `ui/prompts.js` (`promptAuction`) | not used online | `test/simulate.mjs` |
-| Jail | `src/core/state.js` (`sendToJail`) | `engine.js` (`_handleJail`) | `room.mjs` (`_handleJailEscape`) | `test/rules.mjs` |
-| Chance / Risk cards | data: `src/data/cards.js`, map packs | `engine.js` (`_applyCard`) | `room.mjs` (`_applyCard`) | `test/rules.mjs` |
+| Auctions | — | `engine.js` (`_runAuction`), `ui/prompts.js` (`promptAuction`) | shared via `Engine.run()` (`ask: 'auction'`) | `test/simulate.mjs` |
+| Jail | `src/core/state.js` (`sendToJail`) | `engine.js` (`_handleJail`) | shared via `Engine.run()` | `test/rules.mjs` |
+| Chance / Risk cards | data: `src/data/cards.js`, map packs | `engine.js` (`_applyCard`) | shared via `Engine.run()` | `test/rules.mjs` |
 | Item (hand) cards | data: `ITEMS` in `src/data/tiles.js`; rules: `src/core/rules/items.js` | `src/adapter/cardsAndTrade.js` (`useCard`), `src/ui/handUI.js` | `server/ops.mjs` (`playCard`) | `test/visual-cards.mjs` |
 | Industry cycles, news | `src/core/rules/industry.js` | `engine.js` (`_maybeNews`) | `room.mjs` (`advanceRound`) | `test/simulate.mjs` |
 | Stock market | `src/core/rules/stocks.js` | `src/ui/stockMarket.js`, `src/ui/panels/markets.js` | `server/ops.mjs` | `test/simulate.mjs` |
@@ -92,8 +92,8 @@ How the parts talk: [../ARCHITECTURE.md](../ARCHITECTURE.md).
 - **Add an item card:** add an entry to `ITEMS` (and `ITEM_DRAW_WEIGHTS`) in `src/data/tiles.js`, its
   effect in `src/core/rules/items.js`, the offline play flow in `src/adapter/cardsAndTrade.js` (`useCard`),
   the online one in `server/ops.mjs` (`playCard`), and AI use in `src/adapter/aiTurnEnd.js`.
-- **Change a landing or card rule:** change it in `src/core/engine.js` **and** `server/room.mjs`
-  (see ARCHITECTURE.md, "Two ways to play"), then run `npm run test:rules && npm run sim && npm run net-sim`.
+- **Change a landing or card rule:** change it in `src/core/engine.js` (shared by both offline and online via
+  `Engine.run()`), then run `npm run test:rules && npm run sim && npm run net-sim`.
 - **Add or swap a 3D token model:** put a `.glb` in `public/models/tokens/`, add a row for its kind
   (0..7, order in `BUILDERS`) to `TOKEN_GLB` in `src/three/world/tokenModels.js` (fit, size, idle/move
   clip names), and record its source and licence in `public/CREDITS.md` and `NOTICE`. Without a GLB the

@@ -909,6 +909,8 @@ export default {
   'online.rollingDice': 'tung xúc xắc',
   'online.endingTurn': 'kết thúc lượt',
   'online.reviewingTrade': 'cân nhắc giao dịch',
+  'online.biddingAuction': 'đấu giá',
+  'online.rollingFirstTurn': 'đổ xúc xắc giành lượt đi trước',
   'online.acting': 'thao tác',
   'online.onlineConnectionFailed': 'Kết nối trực tuyến thất bại',
   'online.cards': 'Thẻ bài',

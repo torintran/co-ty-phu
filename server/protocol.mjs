@@ -4,10 +4,8 @@ import { destroyRoom, freeSeat, makeCode, rooms } from './rooms.mjs';
 import { getGameMode, getMap } from '../src/maps/registry.js';
 import { tr } from '../src/i18n/index.js';
 import { PERSONAS } from '../src/llm/ai.js';
-import { STAMINA_DICE, formatMoney } from '../src/core/state.js';
 import { Room } from './room.mjs';
 import { CHAT_COOLDOWN_MS, DEFAULT_MAX_SEATS, HARD_MAX_SEATS, MAX_ROOMS } from './config.mjs';
-import { serializeState } from './serialize.mjs';
 import { handleOp } from './ops.mjs';
 import { runTrade } from './trade.mjs';
 
@@ -143,19 +141,23 @@ export function onMessage(ws, msg) {
           t: 'begin',
           mapId: room.mapId,
           mode: room.modeId,
-          state: serializeState(room.game, room.round),
+          state: room.snapshot(),
           yourSeat: seat,
           roster,
           rejoin: true,
         };
         if (matchedByToken) beginPayload.sessionToken = slot.sessionToken;
         room.send(ws, beginPayload);
-        if (room._roundTimer) {
-          room.send(ws, { t: 'roundTimer', ...room._roundTimer });
+        if (room._firstTurnState) {
+          room.send(ws, { t: 'firstTurnStart', ...room._firstTurnState });
         }
-        // 重放该座位正在等待的 ask
+        if (room.turnTimer) {
+          room.send(ws, { t: 'turnTimer', ...room.turnTimer });
+        }
+        // 重放该座位正在等待的 ask (含 prompt 与 trade)
         for (const [reqId, e] of room.pending) {
-          if (e.cat === 'prompt' && e.seat === seat) {
+          if (e.seat !== seat) continue;
+          if (e.cat === 'prompt') {
             room.send(ws, { t: 'ask', reqId, kind: e.kind, ...(e.ctx || {}) });
           }
         }
@@ -323,52 +325,46 @@ export function onMessage(ws, msg) {
       ws._room?.resolvePrompt(ws._seat, msg.reqId, msg.value);
       break;
     }
+    case 'firstTurnRoll': {
+      const room = ws._room;
+      if (!room?.started) return;
+      const seat = ws._seat;
+      if (room.activeSeat !== seat || room.turnPhase !== 'firstTurn') {
+        room.send(ws, { t: 'error', msg: 'Not your turn to roll.' });
+        return;
+      }
+      room.resolvePromptByKind(seat, 'firstTurnRoll', true);
+      break;
+    }
     case 'op': {
       const room = ws._room;
       if (room?.started) handleOp(room, ws._seat, msg);
       break;
     }
+    case 'endTurn':
     case 'endRound': {
       const room = ws._room;
       if (!room?.started) return;
       const seat = ws._seat;
-      if (room.roundEnded.has(seat)) break;
-      const p = room.game.players[seat];
-      room.roundEnded.add(seat);
-      room.broadcast({ t: 'playerEnded', seat, stamina: p?.stamina || 0 });
-      room.log(tr('server.protocol.endedTheirTurn', { v: p?.name || tr('server.protocol.endedTheirTurn.player') }), 'muted');
-      room._checkRoundEnd();
+      if (room.activeSeat !== seat || room.turnPhase !== 'endTurn') {
+        room.send(ws, { t: 'error', msg: 'Not your turn to end.' });
+        return;
+      }
+      room.resolvePromptByKind(seat, 'endTurn', null);
       break;
     }
     case 'roll': {
       const room = ws._room;
       if (!room?.started) return;
       const seat = ws._seat;
-      room._enqueueOp(seat, async () => {
-        const p = room.game.players[seat];
-        if (!p || p.bankrupt || room.roundEnded.has(seat)) return;
-        // 每回合每位玩家只能主动掷骰一次（双数追加由服务器内部处理）
-        if (room.rolledThisRound?.has(seat)) {
-          room.sendSeat(seat, { t: 'error', msg: tr('server.protocol.youAlreadyRolledThisRound') });
-          return;
-        }
-        const useStamina = room.game.mode?.enableStamina !== false;
-        if (useStamina && (p.stamina || 0) < STAMINA_DICE) {
-          room.sendSeat(seat, { t: 'error', msg: tr('server.protocol.notEnoughStaminaNeed', { STAMINA_DICE }) });
-          return;
-        }
-        room.rolledThisRound?.add(seat);
-        await room._executePlayerRoll(p, room.engine, room.brain);
-        await room._autoFreeDraw(p);
-        if (!p.bankrupt && room.game.bankShouldPitchPledge(p) && (p.isAI || room.aiManaged.has(seat))) {
-          const accept = await room.brain.decideBuy?.(p, -1)?.then?.(() => false) || false;
-          if (accept) {
-            const r = room.game.pledgeSharesForLoan(p, 5);
-            if (r) room.log(tr('server.protocol.pledged5CompanySharesFor', { pName: p.name, money: formatMoney(r.loan) }), 'card');
-          }
-        }
-        room.update();
-      });
+      if (room.activeSeat !== seat || (room.turnPhase !== 'waitRoll' && room.turnPhase !== 'jailRoll')) {
+        room.send(ws, { t: 'error', msg: 'Not your turn to roll.' });
+        return;
+      }
+      const action = (msg.action && typeof msg.action === 'object')
+        ? msg.action
+        : { type: msg.type || 'roll', boost: !!msg.boost, total: msg.total };
+      room.resolvePromptByKind(seat, 'roll', action);
       break;
     }
     case 'trade': {
@@ -376,6 +372,7 @@ export function onMessage(ws, msg) {
       if (!room?.started) return;
       const seat = ws._seat;
       const err = (m) => room.send(ws, { t: 'error', msg: m });
+      if (!room.canSeatAct(seat)) return err('Not your turn to trade.');
       const { buyerId, sellerId } = msg;
       const tileIdx = msg.tileIdx | 0;
       if (!Number.isInteger(buyerId) || !Number.isInteger(sellerId)) return err(tr('server.protocol.invalidTradeCounterparty'));

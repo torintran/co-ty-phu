@@ -1,5 +1,6 @@
 // Snapshot of GameState sent to clients (state sync after each step).
-export function serializeState(g, round = 0) {
+export function serializeState(g, meta = {}) {
+  const m = typeof meta === 'number' ? { round: meta } : (meta || {});
   return {
     mapId: g.mapId,
     modeId: g.modeId,
@@ -15,6 +16,10 @@ export function serializeState(g, round = 0) {
     newsBoard: g.newsBoard,
     blackMarket: g.blackMarket,
     turn: g.turn,
-    round,
+    turnOrder: Array.isArray(g.turnOrder) ? g.turnOrder : [],
+    round: m.round ?? 0,
+    activeSeat: m.activeSeat ?? null,
+    turnPhase: m.turnPhase ?? null,
+    turnTimer: m.turnTimer ?? null,
   };
 }

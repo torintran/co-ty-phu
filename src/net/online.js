@@ -38,13 +38,30 @@ const ACTIVE_CARD_KEYS = [
 function waitLabel(kind) {
   const map = {
     buy: tr('online.decidingToBuy'),
+    auction: tr('online.biddingAuction'),
     jail: tr('online.leavingCustody'),
     itemUse: tr('online.decidingCardUse'),
+    firstTurnRoll: tr('online.rollingFirstTurn'),
     roll: tr('online.rollingDice'),
     endTurn: tr('online.endingTurn'),
     trade: tr('online.reviewingTrade'),
   };
   return map[kind] || tr('online.acting');
+}
+
+function toRollsMap(src) {
+  const map = new Map();
+  if (!src) return map;
+  if (src instanceof Map) {
+    for (const [k, v] of src.entries()) map.set(Number(k), v);
+  } else if (Array.isArray(src)) {
+    for (const entry of src) {
+      if (Array.isArray(entry) && entry.length >= 2) map.set(Number(entry[0]), entry[1]);
+    }
+  } else if (typeof src === 'object') {
+    for (const [k, v] of Object.entries(src)) map.set(Number(k), v);
+  }
+  return map;
 }
 
 async function copyText(text) {
@@ -258,15 +275,24 @@ export async function startOnline(world, ui, opts = {}) {
   ui.applyGameMode(activeMode);
 
   let mirror = revive(begin.state, activeMapId, activeModeId);
-  let activeId = -1;
+  let activeId = begin.state?.activeSeat ?? -1;
+  let turnPhase = begin.state?.turnPhase || null;
   let acting = false;
-  let myRoundEnded = false;
-  let currentRound = begin.state.round || 0;
+  let pendingRollReq = null; // { reqId, kind: 'firstTurnRoll'|'roll', inJail?: boolean }
+  let pendingEndReq = null;  // { reqId }
+  let rollBoost = false;
+  let stopRentFn = null;
+  let ftHideTimer = null;
+  const ftState = { round: 1, contenders: new Set(), rolls: new Map(), sub: '' };
   const deadTokens = new Set();
   let panelOpen = null;
   let over = false;
   let roundTimerHandle = null;
 
+  const stopRentMeter = () => {
+    if (stopRentFn) { try { stopRentFn(); } catch { /* ignore */ } stopRentFn = null; }
+    ui.stopRentMeter?.();
+  };
   const clearRoundTimer = () => {
     if (roundTimerHandle) { clearInterval(roundTimerHandle); roundTimerHandle = null; }
     ui.setRoundTimer?.(null);
@@ -288,6 +314,7 @@ export async function startOnline(world, ui, opts = {}) {
     tick();
     roundTimerHandle = setInterval(tick, 250);
   };
+  if (begin.state?.turnTimer) startRoundTimer(begin.state.turnTimer);
 
   world.setPlayerCount(begin.roster.length);
   for (const p of mirror.players) {
@@ -297,13 +324,12 @@ export async function startOnline(world, ui, opts = {}) {
       world.createToken(p.id, p.position ?? 0, tk);
     }
   }
-  // Default online camera mode to free overview so other players don't hijack camera
+  // Strict turn-by-turn mode: default camera to follow active player (matching offline)
   if (typeof world.setCameraMode === 'function') {
-    world.setCameraMode('free');
-  } else {
-    world.setFollow?.(null);
+    world.setCameraMode('follow');
   }
-  ui.setCameraLabel('free');
+  if (activeId >= 0) world.setFollow?.(activeId);
+  ui.setCameraLabel('follow');
   world.onPick((tileIdx, x, y) => ui.showTileInfo(tileIdx, mirror, x, y));
 
   document.getElementById('btn-cards')?.remove();
@@ -319,25 +345,46 @@ export async function startOnline(world, ui, opts = {}) {
   if (activeMode.enableStocks === false) marketBtn.classList.add('hidden');
   cardsBtn.after(marketBtn);
 
+  const canActNow = () => acting && activeId === mySeat && (turnPhase === 'waitRoll' || turnPhase === 'endTurn');
+  const canTradeStockNow = () => acting && activeId === mySeat && turnPhase === 'endTurn' && !!pendingEndReq;
+
   const setActing = (on) => {
     acting = on;
     cardsBtn.disabled = !on;
     marketBtn.disabled = !on;
   };
   const tryOpen = (name, fn) => {
-    if ((!acting || myRoundEnded) && name !== 'stock') return;
+    if (!canActNow() && name !== 'stock') return;
     if (ui.modalOpen || over) return;
     fn();
   };
   $('#btn-build').onclick = () => tryOpen('build', openBuild);
   $('#btn-bank').onclick = () => tryOpen('bank', openBank);
   $('#btn-company').onclick = () => tryOpen('company', openCompanyOnline);
-  const onStockClick = () => openStock(!!acting && !myRoundEnded);
+  const onStockClick = () => openStock(canTradeStockNow());
   $('#btn-stock')?.addEventListener('click', onStockClick);
   if (ui.el.btnStock) ui.el.btnStock.disabled = false;
   cardsBtn.onclick = () => tryOpen('cards', openCards);
-  marketBtn.onclick = () => { if (!over) openBlackMarketOnline(); };
+  marketBtn.onclick = () => { if (!over && canActNow()) openBlackMarketOnline(); };
   $('#btn-trade').onclick = () => tryOpen('invest', openInvest);
+  if (ui.el.btnDraw) {
+    ui.el.btnDraw.disabled = true;
+    ui.el.btnDraw.onclick = () => {
+      if (!canTradeStockNow()) return;
+      const p = me();
+      if (!p) return;
+      const count = mirror.countItems?.(p) || 0;
+      if (count >= HAND_CAP) {
+        ui.toast(tr('main.handFullUseOrSell', { cur: count, max: HAND_CAP }));
+        return;
+      }
+      if (!mirror.canPaidDraw?.(p)) {
+        ui.toast(tr('main.cannotDrawInsufficientCashOr'));
+        return;
+      }
+      send({ t: 'op', op: 'draw' });
+    };
+  }
 
   const syncOnlineBtnLabels = () => {
     cardsBtn.textContent = `🃏 ${tr('online.cards')}`;
@@ -352,24 +399,108 @@ export async function startOnline(world, ui, opts = {}) {
     renderMirror();
   });
 
+  const closeNonStockPanels = () => {
+    if (panelOpen === 'stock') stockUi?.refresh?.();
+    else if (panelOpen === 'invest') { investUi?.close?.(); panelOpen = null; }
+    else if (panelOpen === 'bmarket') {
+      document.getElementById('black-market')?.classList.add('hidden');
+      detachBlackMarketEsc();
+      panelOpen = null;
+    } else if (panelOpen) {
+      closeModal();
+      panelOpen = null;
+    }
+  };
+
+  const bindRollHandCards = () => {
+    const p = me();
+    if (!p || !pendingRollReq || pendingRollReq.kind !== 'roll' || pendingRollReq.inJail) {
+      world.clearHandCards();
+      return;
+    }
+    world.setHandCards(p.items, 'roll', async (item) => {
+      if (!pendingRollReq || pendingRollReq.kind !== 'roll') return;
+      if (item === 'remote') {
+        const n = await ui.askDiceFace(tr('common.loadedDicePickRoll'));
+        if (n != null && pendingRollReq?.kind === 'roll') {
+          const reqId = pendingRollReq.reqId;
+          pendingRollReq = null;
+          stopRentMeter();
+          world.clearHandCards();
+          setActing(false);
+          ui.setButtons({ stock: activeMode.enableStocks !== false });
+          send({ t: 'resp', reqId, value: { type: 'remote', total: n } });
+        }
+      } else if (item === 'boost') {
+        rollBoost = !rollBoost;
+        ui.toast(rollBoost
+          ? tr('common.turboBoostActive3Steps')
+          : tr('common.turboBoostCancelled'));
+        bindRollHandCards();
+      }
+    }, { active: rollBoost ? ['boost'] : [] });
+  };
+
+  const syncEndTurnControls = () => {
+    const p = me();
+    if (!p || !pendingEndReq || activeId !== mySeat || turnPhase !== 'endTurn') return;
+    const canDraw = !!mirror.canPaidDraw?.(p);
+    const count = mirror.countItems?.(p) || 0;
+    const full = count >= HAND_CAP;
+    const left = Math.max(0, 3 - (p.paidDrawsUsed || 0));
+    ui.setButtons({
+      end: true,
+      build: true,
+      bank: true,
+      trade: true,
+      company: true,
+      stock: activeMode.enableStocks !== false,
+      draw: canDraw,
+    });
+    if (full) {
+      ui.setDrawLabel?.(`🃏 ${tr('main.drawHandFull', { cur: count, max: HAND_CAP })}`);
+    } else {
+      ui.setDrawLabel?.(canDraw ? `🃏 ${tr('common.draw')}(${left})` : `🃏 ${tr('common.draw')}`);
+    }
+    world.setHandCards(p.items, 'endTurn', (item) => {
+      if (!pendingEndReq) return;
+      useCard(item);
+    }, {
+      blockReason: (item) => {
+        const key = mirror.itemBlockReason?.(p, item);
+        return key ? tr(key) : null;
+      },
+    });
+  };
+
   ui.el.btnRoll.onclick = () => {
-    if (myRoundEnded || !acting) return;
+    if (!pendingRollReq) return;
+    const req = pendingRollReq;
+    pendingRollReq = null;
     ui.el.btnRoll.disabled = true;
-    send({ t: 'roll' });
+    if (req.kind === 'firstTurnRoll') {
+      send({ t: 'resp', reqId: req.reqId, value: true });
+      return;
+    }
+    stopRentMeter();
+    world.clearHandCards();
+    setActing(false);
+    ui.setButtons({ stock: activeMode.enableStocks !== false });
+    send({ t: 'resp', reqId: req.reqId, value: { type: 'roll', boost: !req.inJail && rollBoost } });
+    rollBoost = false;
     ui.toast(tr('online.rollSent'), 800);
   };
   ui.el.btnEnd.onclick = () => {
-    if (myRoundEnded) return;
-    myRoundEnded = true;
-    send({ t: 'endRound' });
+    if (!pendingEndReq) return;
+    const reqId = pendingEndReq.reqId;
+    pendingEndReq = null;
+    send({ t: 'resp', reqId, value: true });
     world.clearHandCards();
-    ui.setButtons({ stock: true, roll: false });
+    ui.setButtons({ stock: activeMode.enableStocks !== false });
     setActing(false);
     ui.el.itemBar.innerHTML = '';
     ui.setTurnInfo(tr('online.turnEndedWaitingForOther'));
-    if (panelOpen === 'stock') stockUi?.refresh?.();
-    else if (panelOpen === 'invest') investUi?.refresh?.();
-    else if (panelOpen) { closeModal(); panelOpen = null; }
+    closeNonStockPanels();
   };
   $('#btn-camera').onclick = () => {
     const mode = world.cycleCameraMode();
@@ -399,11 +530,15 @@ export async function startOnline(world, ui, opts = {}) {
   };
   const cleanupMatchResources = () => {
     clearRoundTimer();
+    stopRentMeter();
+    if (ftHideTimer) { clearTimeout(ftHideTimer); ftHideTimer = null; }
+    ui.hideFirstTurnOverlay?.();
     hideReconnectBanner();
     detachBlackMarketEsc();
     if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
     unsubMatchLang?.();
     $('#btn-stock')?.removeEventListener('click', onStockClick);
+    if (ui.el.btnDraw) ui.el.btnDraw.onclick = null;
     cardsBtn.remove();
     marketBtn.remove();
     registerBackHandler?.(null);
@@ -442,24 +577,50 @@ export async function startOnline(world, ui, opts = {}) {
   ui.onChatSend = (text) => send({ t: 'chat', text });
 
   // ---------- Mirror -> Presentation ----------
+  const prevMoney = new Map();
+  let prevHouses = null;
+  let prevIndSig = '';
+
   function renderMirror() {
     const tiles = mirror.tiles || TILES;
+    let builtAny = false;
     for (let i = 0; i < tiles.length; i++) {
       world.setOwner(i, ownerInfo(mirror, i));
-      world.setHouses(i, mirror.houses[i]);
+      const h = mirror.houses[i] || 0;
+      if (prevHouses && h > (prevHouses[i] || 0)) builtAny = true;
+      world.setHouses(i, h);
     }
+    prevHouses = (mirror.houses || []).slice();
+    if (builtAny) soundManager.play('build');
+
+    const deltas = {};
     for (const p of mirror.players) {
       world.setCompany(p.id, p.company, p.name);
       if (p.bankrupt && !deadTokens.has(p.id)) {
         deadTokens.add(p.id);
         world.removeToken(p.id);
         world.setCompany(p.id, null, p.name);
+        soundManager.play('bankrupt');
       }
+      if (prevMoney.has(p.id)) {
+        const dm = p.money - prevMoney.get(p.id);
+        if (dm !== 0) deltas[p.id] = dm;
+      }
+      prevMoney.set(p.id, p.money);
     }
-    ui.renderPlayers(mirror, activeId);
+    const indSig = JSON.stringify(mirror.industry || {});
+    if (prevIndSig && prevIndSig !== indSig) soundManager.play('news');
+    prevIndSig = indSig;
+
+    ui.renderPlayers(mirror, activeId, deltas);
     if (activeMode.enableStamina !== false) updateStaminaBars();
     ui.renderIndustries(mirror);
     world.syncLivingZones?.(mirror.players, PLAYER_COLORS);
+    if (pendingEndReq && activeId === mySeat && turnPhase === 'endTurn') {
+      syncEndTurnControls();
+    } else if (pendingRollReq?.kind === 'roll' && !pendingRollReq.inJail && activeId === mySeat) {
+      bindRollHandCards();
+    }
     if (panelOpen === 'stock') {
       stockUi?.refresh?.();
     } else if (panelOpen) {
@@ -538,30 +699,40 @@ export async function startOnline(world, ui, opts = {}) {
     }
   };
 
-  const restoreButtonsFromMirror = () => {
-    const myP = mirror.players?.[mySeat];
-    if (!myP || myP.bankrupt) {
-      setActing(false);
-      ui.setButtons({ stock: true });
-      return;
+  const applyStateSnapshot = (st) => {
+    if (!st) return;
+    mirror = revive(st, activeMapId, activeModeId);
+    if (st.activeSeat !== undefined) {
+      activeId = st.activeSeat ?? -1;
+      if (activeId >= 0) world.setFollow?.(activeId);
     }
-    const useStamina = activeMode.enableStamina !== false;
-    const staminaOk = !useStamina || (myP.stamina ?? STAMINA_MAX) >= STAMINA_DICE;
-    if (!myRoundEnded) {
-      setActing(true);
-      ui.setButtons({
-        roll: staminaOk,
-        end: true,
-        build: staminaOk,
-        bank: staminaOk,
-        trade: staminaOk,
-        company: staminaOk,
-        stock: true,
-      });
-    } else {
-      setActing(false);
-      ui.setButtons({ stock: true });
-    }
+    if (st.turnPhase !== undefined) turnPhase = st.turnPhase;
+    if (st.turnTimer) startRoundTimer(st.turnTimer);
+    renderMirror();
+  };
+
+  const renderFirstTurn = (extra = {}) => {
+    ui.renderFirstTurnOverlay?.({
+      title: ftState.round > 1
+        ? tr('main.firstTurnTieTitle', { round: ftState.round })
+        : tr('main.firstTurnTitle'),
+      subtitle: ftState.sub || tr('main.firstTurnSub'),
+      players: mirror.players,
+      contenderIds: ftState.contenders,
+      activeId,
+      rolls: ftState.rolls,
+      ...extra,
+    });
+  };
+
+  const restoreOffTurnBaseline = () => {
+    pendingRollReq = null;
+    pendingEndReq = null;
+    stopRentMeter();
+    world.clearHandCards();
+    setActing(false);
+    ui.setButtons({ stock: activeMode.enableStocks !== false });
+    if (activeId >= 0) world.setFollow?.(activeId);
   };
 
   const handleMessage = (ev) => {
@@ -582,18 +753,16 @@ export async function startOnline(world, ui, opts = {}) {
         hideReconnectBanner();
         reconnecting = false;
         if (m.yourSeat != null) mySeat = m.yourSeat;
-        if (m.state) {
-          mirror = revive(m.state, activeMapId, activeModeId);
-          renderMirror();
-        }
+        if (m.state) applyStateSnapshot(m.state);
+        if (m.turnTimer) startRoundTimer(m.turnTimer);
         if (awaitingReconnectBegin) {
           awaitingReconnectBegin = false;
           syncTokensToMirror();
-          restoreButtonsFromMirror();
+          restoreOffTurnBaseline();
           ui.toast(tr('online.reconnectedToMatch'), 2200);
         }
         break;
-      case 'state': mirror = revive(m.state, activeMapId, activeModeId); renderMirror(); break;
+      case 'state': applyStateSnapshot(m.state); break;
       case 'log': ui.log(m.html, m.cls); break;
       case 'chat': ui.chatAdd({ from: m.name, color: PLAYER_COLORS_CSS[m.seat], text: m.text }); break;
       case 'say': {
@@ -608,18 +777,91 @@ export async function startOnline(world, ui, opts = {}) {
         }
         break;
       }
+      case 'turnTimer':
       case 'roundTimer': startRoundTimer(m); break;
-      case 'roundStart': onRoundStart(m); break;
-      case 'newRound': onNewRound(m); break;
-      case 'playerEnded': onPlayerEnded(m); break;
+      case 'firstTurnStart': {
+        if (ftHideTimer) { clearTimeout(ftHideTimer); ftHideTimer = null; }
+        ftState.round = m.round || 1;
+        ftState.contenders = new Set((m.contenders || []).map(Number));
+        ftState.rolls = toRollsMap(m.lastRolls);
+        const cNames = [...ftState.contenders].map(id => mirror.players[id]?.name || '').filter(Boolean).join(', ');
+        ftState.sub = ftState.round > 1
+          ? tr('main.firstTurnTieSub', { names: cNames })
+          : tr('main.firstTurnSub');
+        activeId = -1;
+        turnPhase = 'firstTurn';
+        restoreOffTurnBaseline();
+        ui.setButtons({});
+        renderFirstTurn({ activeId: -1 });
+        break;
+      }
+      case 'firstTurnRoll': {
+        const pid = Number(m.playerId);
+        ftState.rolls.set(pid, { d1: m.d1, d2: m.d2, total: m.total, round: m.round || ftState.round });
+        if (m.scores) {
+          for (const [k, v] of toRollsMap(m.scores).entries()) ftState.rolls.set(k, v);
+        }
+        renderFirstTurn({ activeId: -1 });
+        break;
+      }
+      case 'firstTurnTie': {
+        const leaders = (m.leaders || []).map(Number);
+        const names = leaders.map(id => mirror.players[id]?.name || '').filter(Boolean).join(', ');
+        ftState.sub = tr('main.firstTurnTieNotice', { max: m.max, names });
+        renderFirstTurn({ activeId: -1 });
+        ui.toast(ftState.sub, 2000);
+        break;
+      }
+      case 'firstTurnDone': {
+        const order = (m.order || []).map(Number);
+        const winner = mirror.players[order[0]];
+        const orderText = order.map((id, i) => `${i + 1}. ${mirror.players[id]?.name || ''}`).join(' → ');
+        soundManager.play('coin');
+        if (winner) {
+          ui.setTurnInfo(tr('main.firstTurnWinnerBanner', { winner: winner.name }));
+          ui.toast(tr('main.firstTurnWinnerToast', { winner: winner.name }), 2400);
+        }
+        const finalRolls = m.lastRolls ? toRollsMap(m.lastRolls) : ftState.rolls;
+        ui.renderFirstTurnOverlay?.({
+          title: tr('main.firstTurnWinnerTitle', { winner: winner?.name || '' }),
+          subtitle: tr('main.firstTurnOrderSub', { order: orderText }),
+          players: mirror.players,
+          activeId: -1,
+          rolls: finalRolls,
+          winnerId: winner?.id,
+          order,
+        });
+        if (ftHideTimer) clearTimeout(ftHideTimer);
+        ftHideTimer = setTimeout(() => {
+          ftHideTimer = null;
+          ui.hideFirstTurnOverlay?.();
+        }, 1500);
+        break;
+      }
+      case 'turnStart': onTurnStart(m); break;
+      case 'newRound': {
+        if (m.state) applyStateSnapshot(m.state);
+        break;
+      }
+      case 'playerEnded': {
+        if (m.state) applyStateSnapshot(m.state);
+        const p = mirror.players[m.seat];
+        if (p) ui.log(tr('online.endedTurn', { pName: p.name }), 'muted');
+        break;
+      }
       case 'phase': onPhase(m); break;
       case 'dice': {
-        const isMe = m.player === mySeat || m.player == null;
+        const pid = m.playerId ?? m.player;
+        const isMe = pid === mySeat || pid == null;
         if (!isMe) {
-          const pl = mirror.players[m.player];
-          ui.toast(`🎲 ${pl?.name || `P${(m.player ?? 0) + 1}`}: ${m.d1} + ${m.d2} = ${m.d1 + m.d2}`, 1400);
+          const pl = mirror.players[pid];
+          const label = pl?.name || `P${(pid ?? 0) + 1}`;
+          const msg = m.d2 === 0
+            ? `🎯 ${label}: ${m.d1}`
+            : `🎲 ${label}: ${m.d1} + ${m.d2} = ${m.d1 + m.d2}`;
+          ui.toast(msg, 1400);
         }
-        enqueueFor(m.player, () => world.animateDice(m.d1, m.d2, { focusCamera: isMe }));
+        enqueueFor(pid, () => world.animateDice(m.d1, m.d2, { ...(m.opts || {}), focusCamera: isMe }));
         break;
       }
       case 'move': enqueueFor(m.player, () => world.moveToken(m.player, m.from, m.steps)); break;
@@ -635,7 +877,8 @@ export async function startOnline(world, ui, opts = {}) {
         if (!mine) soundManager.play('card');
         await ui.showItemCast?.(pl, m.item, { silent: mine, skipFx: mine });
       }); break;
-      case 'holo': enqueue(() => ui.showHoloNotice({
+      case 'holo':
+      case 'holoNotice': enqueue(() => ui.showHoloNotice({
         kind: m.kind || 'notice',
         icon: m.icon || '📡',
         title: m.title || tr('online.notice'),
@@ -643,7 +886,15 @@ export async function startOnline(world, ui, opts = {}) {
         auto: m.auto !== false,
         duration: m.duration || 3800,
       })); break;
-      case 'ask': enqueue(() => onAsk(m)); break;
+      case 'ask': {
+        // Non-blocking HUD asks (firstTurnRoll / roll / endTurn) arm HUD buttons directly
+        if (m.kind === 'firstTurnRoll' || m.kind === 'roll' || m.kind === 'endTurn') {
+          onHudAsk(m);
+        } else {
+          enqueue(() => onAsk(m));
+        }
+        break;
+      }
       case 'tradeResult': enqueue(() => onTradeResult(m)); break;
       case 'over': enqueue(() => onOver(m)); break;
       case 'error': ui.toast(m.msg); break;
@@ -705,83 +956,115 @@ export async function startOnline(world, ui, opts = {}) {
   ws.onmessage = handleMessage;
   ws.onclose = handleClose;
 
-  function onRoundStart(m) {
+  function onTurnStart(m) {
+    if (ftHideTimer) { clearTimeout(ftHideTimer); ftHideTimer = null; }
+    ui.hideFirstTurnOverlay?.();
     dismissStalePrompt();
-    currentRound = m.round;
-    myRoundEnded = false;
-    if (m.state) { mirror = revive(m.state, activeMapId, activeModeId); renderMirror(); }
-    if (m.roundTimer) startRoundTimer(m.roundTimer);
-    const me = () => mirror.players[mySeat];
-    const myP = me();
-    const useStamina = activeMode.enableStamina !== false;
-    ui.setTurnInfo(useStamina
-      ? tr('online.roundSimultaneousTurnStamina', { v: m.round + 1, v2: myP ? (myP.stamina || 0) : '?', STAMINA_MAX })
-      : tr('online.roundSimultaneousTurn', { v: m.round + 1 }));
-    setActing(true);
-    const staminaOk = !useStamina || (myP && (myP.stamina || 0) >= STAMINA_DICE);
-    ui.setButtons({ roll: staminaOk && !myRoundEnded, end: true, build: true, bank: true, trade: true, company: true, stock: true });
-    if (staminaOk) {
-      ui.toast(tr('online.roundStarted', { v: m.round + 1 }));
-    } else {
-      ui.toast(tr('online.roundOutOfStaminaRecovering', { v: m.round + 1 }));
-      ui.setButtons({ roll: false, end: true, build: false, bank: false, trade: false, company: false, stock: true });
-    }
+    stopRentMeter();
+    pendingRollReq = null;
+    pendingEndReq = null;
+    rollBoost = false;
+    activeId = m.seat ?? m.playerId ?? -1;
+    turnPhase = 'turnStart';
+    if (m.state) applyStateSnapshot(m.state);
+    else renderMirror();
+    world.setFollow?.(activeId);
     world.clearHandCards();
     ui.el.itemBar.innerHTML = '';
-    if (useStamina) updateStaminaBars();
-  }
-
-  function onNewRound(m) {
-    dismissStalePrompt();
-    if (m.state) { mirror = revive(m.state, activeMapId, activeModeId); renderMirror(); }
-    if (m.roundTimer) startRoundTimer(m.roundTimer);
-    currentRound = m.round;
-    myRoundEnded = false;
-    const me = () => mirror.players[mySeat];
-    const myP = me();
-    const useStamina = activeMode.enableStamina !== false;
-    ui.setTurnInfo(useStamina
-      ? tr('online.roundSimultaneousTurnStamina', { v: m.round + 1, v2: myP ? (myP.stamina || 0) : '?', STAMINA_MAX })
-      : tr('online.roundSimultaneousTurn', { v: m.round + 1 }));
-    setActing(true);
-    const staminaOk = !useStamina || (myP && (myP.stamina || 0) >= STAMINA_DICE);
-    ui.setButtons({ roll: staminaOk && !myRoundEnded, end: true, build: true, bank: true, trade: true, company: true, stock: true });
-    if (useStamina) updateStaminaBars();
-  }
-
-  function onPlayerEnded(m) {
-    if (m.state) { mirror = revive(m.state, activeMapId, activeModeId); renderMirror(); }
-    const p = mirror.players[m.seat];
-    if (p) {
-      ui.log(tr('online.endedTurn', { pName: p.name }), 'muted');
+    setActing(false);
+    ui.setButtons({ stock: activeMode.enableStocks !== false });
+    closeNonStockPanels();
+    const p = mirror.players[activeId];
+    ui.setTurnInfo(tr('main.sTurn', { tPlus: '', pName: p ? p.name : '' }));
+    if (activeId === mySeat && p) {
+      ui.toast(tr('main.sTurn2', { pName: p.name }));
     }
-    if (activeMode.enableStamina !== false) updateStaminaBars();
   }
 
   function onPhase(m) {
-    const p = mirror.players[m.playerId];
-    const me = () => mirror.players[mySeat];
-    if (m.name === 'turnStart') {
+    const ph = m.phase || m.name;
+    if (ph) turnPhase = ph;
+    if (m.playerId != null) {
       activeId = m.playerId;
-      world.setFollow(m.playerId);
+      world.setFollow?.(activeId);
+    }
+    const p = mirror.players[activeId];
+    if (ph === 'turnStart') {
       ui.setTurnInfo(tr('online.acting2', { v: p ? p.name : '' }));
-      if (m.playerId === mySeat) {
-        setActing(true);
-        ui.setButtons({ roll: (me().stamina || 0) >= STAMINA_DICE, build: true, bank: true, trade: true, company: true, stock: true });
-      } else {
-        setActing(false);
+      if (activeId !== mySeat) {
+        restoreOffTurnBaseline();
+        closeNonStockPanels();
       }
-      ui.el.itemBar.innerHTML = '';
       ui.renderPlayers(mirror, activeId);
-      updateStaminaBars();
-    } else if (m.name === 'waitRoll' && m.playerId !== mySeat) {
-      world.clearHandCards();
+      if (activeMode.enableStamina !== false) updateStaminaBars();
+    } else if ((ph === 'waitRoll' || ph === 'jailRoll') && activeId !== mySeat) {
+      restoreOffTurnBaseline();
       ui.setTurnInfo(tr('online.rollingClickStocksToSpectate', { v: p ? p.name : tr('online.rollingClickStocksToSpectate.opponent') }));
-      ui.setButtons({ stock: true });
-    } else if (m.name === 'endTurn' && m.playerId !== mySeat) {
-      world.clearHandCards();
+    } else if (ph === 'endTurn' && activeId !== mySeat) {
+      restoreOffTurnBaseline();
       ui.setTurnInfo(tr('online.actingClickStocksToSpectate', { v: p ? p.name : tr('online.actingClickStocksToSpectate.opponent') }));
-      ui.setButtons({ stock: true });
+    }
+  }
+
+  function onHudAsk(m) {
+    const p = me();
+    if (m.kind === 'firstTurnRoll') {
+      activeId = mySeat;
+      turnPhase = 'firstTurn';
+      pendingRollReq = { reqId: m.reqId, kind: 'firstTurnRoll' };
+      pendingEndReq = null;
+      world.setFollow?.(mySeat);
+      renderFirstTurn({ activeId: mySeat });
+      ui.setTurnInfo(tr('main.firstTurnHumanPrompt', { pName: p ? p.name : '' }));
+      ui.setButtons({ roll: true });
+      return;
+    }
+    if (m.kind === 'roll') {
+      if (ftHideTimer) { clearTimeout(ftHideTimer); ftHideTimer = null; }
+      ui.hideFirstTurnOverlay?.();
+      activeId = mySeat;
+      const inJail = !!m.inJail;
+      turnPhase = inJail ? 'jailRoll' : 'waitRoll';
+      pendingRollReq = { reqId: m.reqId, kind: 'roll', inJail };
+      pendingEndReq = null;
+      rollBoost = false;
+      world.setFollow?.(mySeat);
+      stopRentMeter();
+      if (activeMode.enableLivingRent !== false && p) {
+        stopRentFn = ui.startRentMeter?.({ waived: mirror.hasHousing?.(p) });
+      }
+      if (inJail) {
+        setActing(false);
+        world.clearHandCards();
+        ui.setButtons({ roll: true, stock: activeMode.enableStocks !== false });
+        ui.setTurnInfo(tr('main.rollDoublesToLeaveCustody', { pName: p ? p.name : '' }));
+      } else {
+        setActing(true);
+        ui.setButtons({
+          roll: true,
+          build: true,
+          bank: true,
+          trade: true,
+          company: true,
+          stock: activeMode.enableStocks !== false,
+        });
+        const livingRentOn = activeMode.enableLivingRent !== false;
+        ui.setTurnInfo(livingRentOn
+          ? tr('main.rollDiceClickHandCards', { pName: p?.name || '', v: p?.stamina ?? STAMINA_MAX, v2: (p?.money || 0) < ttc(100) ? tr('main.rollDiceClickHandCards.lowCash') : '' })
+          : tr('main.rollDiceClickHandCards2', { pName: p?.name || '', v: (p?.money || 0) < ttc(100) ? tr('main.rollDiceClickHandCards2.lowCash') : '' }));
+        bindRollHandCards();
+      }
+      return;
+    }
+    if (m.kind === 'endTurn') {
+      stopRentMeter();
+      activeId = mySeat;
+      turnPhase = 'endTurn';
+      pendingRollReq = null;
+      pendingEndReq = { reqId: m.reqId };
+      setActing(true);
+      ui.setTurnInfo(tr('main.buildStocksInvestDrawClick', { pName: p ? p.name : '' }));
+      syncEndTurnControls();
     }
   }
 
@@ -793,13 +1076,18 @@ export async function startOnline(world, ui, opts = {}) {
         send({ t: 'resp', reqId: m.reqId, value: yes });
         break;
       }
+      case 'auction': {
+        const bid = await ui.promptAuction(me(), m.tileIdx, m.minBid, mirror);
+        send({ t: 'resp', reqId: m.reqId, value: bid });
+        break;
+      }
       case 'jail': {
         const choice = await ui.promptJail(me(), { canPay: m.canPay, hasCard: m.hasCard });
         send({ t: 'resp', reqId: m.reqId, value: choice });
         break;
       }
       case 'itemUse': {
-        const yes = await ui.promptItemUse(me(), m.item, m.ctx);
+        const yes = await ui.promptItemUse(me(), m.item, m.ctx || { rent: m.rent });
         send({ t: 'resp', reqId: m.reqId, value: yes });
         break;
       }

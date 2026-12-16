@@ -909,6 +909,8 @@ export default {
   'online.rollingDice': 'rolling dice',
   'online.endingTurn': 'ending turn',
   'online.reviewingTrade': 'reviewing trade',
+  'online.biddingAuction': 'bidding in auction',
+  'online.rollingFirstTurn': 'rolling for first turn',
   'online.acting': 'acting',
   'online.onlineConnectionFailed': 'Online connection failed',
   'online.cards': 'Cards',

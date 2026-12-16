@@ -5,7 +5,8 @@ import { GameState, JAIL_INDEX, JAIL_FINE, HAND_CAP, PAID_DRAW_COST } from '../s
 import { cryptoRandomFloat, cryptoRandomInt, cryptoShuffle } from '../src/core/rng.js';
 import { Engine } from '../src/core/engine.js';
 import { playCard } from '../server/ops.mjs';
-import { Room } from '../server/room.mjs';
+import { Room, makeNetAdapter } from '../server/room.mjs';
+import { AIBrain } from '../src/llm/ai.js';
 import { onMessage } from '../server/protocol.mjs';
 import { rooms } from '../server/rooms.mjs';
 import { AiTurnEndMixin } from '../src/adapter/aiTurnEnd.js';
@@ -256,18 +257,47 @@ await test('online custody uses a Bail Order card before paying the fine', async
   const room = new Room('TEST');
   const g = new GameState(twoPlayers(), { mode: 'party' });
   room.game = g;
+  room.brain = new AIBrain({ enabled: false, chat: async () => null }, g);
   room.broadcast = () => {};
   room.log = () => {};
+  const e = new Engine(g, makeNetAdapter(room));
   const p = g.players[0];
   g.sendToJail(p);
   p.jailCards = 0;
   p.items.bail = 1;
   const money = p.money;
-  const res = await room._handleJailEscape(p);
-  assert.equal(res, true);
+  const turnOver = await e._handleJail(p);
+  assert.equal(turnOver, false);
   assert.equal(p.inJail, false);
   assert.equal(p.items.bail, 0);
   assert.equal(p.money, money, 'fine not charged');
+});
+
+await test('online server rejects out-of-turn roll, endTurn, op, and trade', () => {
+  const mkWs = (seat, room) => {
+    const sent = [];
+    return { readyState: 1, _room: room, _seat: seat, sent, send(s) { sent.push(JSON.parse(s)); } };
+  };
+  const room = new Room('TURN');
+  const g = new GameState(twoPlayers(), { mode: 'party' });
+  room.game = g;
+  room.started = true;
+  room.activeSeat = 0;
+  room.turnPhase = 'waitRoll';
+  const ws0 = mkWs(0, room);
+  const ws1 = mkWs(1, room);
+  room.conns.set(0, ws0);
+  room.conns.set(1, ws1);
+
+  // Seat 1 is NOT activeSeat -> roll, endTurn, op, trade must all be rejected
+  onMessage(ws1, { t: 'roll' });
+  onMessage(ws1, { t: 'endTurn' });
+  onMessage(ws1, { t: 'op', op: 'borrow', amount: 100 });
+  onMessage(ws1, { t: 'trade', buyerId: 1, sellerId: 0, tileIdx: 1, price: 100 });
+
+  const errs = ws1.sent.filter((m) => m.t === 'error');
+  assert.equal(errs.length, 4, `expected 4 out-of-turn rejections, got ${errs.length}`);
+  assert.equal(g.players[1].debt, 0, 'out-of-turn borrow must not mutate state');
 });
 
 await test('board owner details carry colour, name and mortgage state', () => {

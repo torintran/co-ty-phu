@@ -35,6 +35,8 @@ class Sim {
     this.errors = [];
     this.logs = 0;
     this.lastLogs = [];
+    this.firstTurnOrder = null;
+    this.turnsSeen = [];
   }
   open() {
     return new Promise((res, rej) => {
@@ -55,10 +57,10 @@ class Sim {
       case 'room': this.seat = m.seat; this.code = m.code; this.host = m.host; break;
       case 'lobby': this.lobby = m.players; break;
       case 'begin': this.seat = m.yourSeat; this.state = m.state; checkState(m.state); break;
-      case 'roundStart':
+      case 'firstTurnDone': this.firstTurnOrder = m.order; break;
+      case 'turnStart':
+        this.turnsSeen.push(m.seat);
         if (m.state) { this.state = m.state; this.states++; checkState(m.state); }
-        this.send({ t: 'roll' });
-        setTimeout(() => this.send({ t: 'endRound' }), 60);
         break;
       case 'state': this.state = m.state; this.states++; checkState(m.state); break;
       case 'log':
@@ -76,6 +78,7 @@ class Sim {
     const me = this.state?.players?.[this.seat];
     const resp = (value) => this.send({ t: 'resp', reqId: m.reqId, value });
     switch (m.kind) {
+      case 'firstTurnRoll': resp(true); break;
       case 'buy': {
         const t = TILES[m.tileIdx];
         resp(!!me && !!t && me.money >= t.price);   // 钱够就买
@@ -83,6 +86,8 @@ class Sim {
       }
       case 'jail': resp('pay'); break;
       case 'itemUse': resp(true); break;
+      case 'bankPledge': resp(false); break;
+      case 'auction': resp(0); break;
       case 'roll': resp({ type: 'roll' }); break;
       case 'endTurn': resp(null); break;
       case 'trade': this.send({ t: 'tradeResp', reqId: m.reqId, accept: true }); break;
@@ -142,6 +147,9 @@ try {
   await waitFor(() => A.state && B.state, 8000, 'begin');
   console.log(`[sim] 开局！A=座位${A.seat} B=座位${B.seat}，玩家数 ${A.state.players.length}`);
 
+  await waitFor(() => Array.isArray(A.firstTurnOrder) && A.firstTurnOrder.length === 4, 15000, 'firstTurnDone');
+  console.log(`[sim] 先手顺序已确定：${A.firstTurnOrder.join(' -> ')}`);
+
   // 主循环：跑满目标 state 数或某方收到 gameOver
   const t0 = Date.now();
   await waitFor(
@@ -151,13 +159,24 @@ try {
   );
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
 
+  if (!A.turnsSeen.length) throw new Error('未收到任何 turnStart 事件');
+  if (A.errors.length || B.errors.length) {
+    throw new Error(`意外错误消息: A=${JSON.stringify(A.errors)} B=${JSON.stringify(B.errors)}`);
+  }
+
+  // Verify out-of-turn rejection: send an out-of-turn op from whichever human is not active
+  const inactive = A.state?.activeSeat === A.seat ? B : A;
+  const errBefore = inactive.errors.length;
+  inactive.send({ t: 'op', op: 'borrow', amount: 100 });
+  await waitFor(() => inactive.errors.length > errBefore, 3000, 'out-of-turn rejection');
+
   const winner = A.over != null ? A.state.players[A.over] : (B.over != null ? B.state.players[B.over] : null);
   passed = true;
   console.log('\n========== PASS ==========');
   console.log(`state 同步次数：A=${A.states} B=${B.states}（校验通过 ${stateChecks} 次）`);
-  console.log(`当前回合数 turn=${A.state.turn}，日志条数 A=${A.logs}，耗时 ${secs}s`);
+  console.log(`当前回合数 turn=${A.state.turn}，turnStart=${A.turnsSeen.length}，日志条数 A=${A.logs}，耗时 ${secs}s`);
   if (winner) console.log(`本局已结束，胜者：${winner.name}`);
-  console.log(`错误消息：A=${A.errors.length} B=${B.errors.length}`);
+  console.log(`越权拦截验证通过（越权 op 被拒：${inactive.errors[inactive.errors.length - 1]}）`);
   console.log('最近日志：');
   for (const l of A.lastLogs) console.log(`  · ${l}`);
 } catch (err) {

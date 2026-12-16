@@ -23,8 +23,10 @@
 |---|---|
 | 🇻🇳 **Thuần Việt & Song ngữ VI / EN** | Mặc định Tiếng Việt với font **Be Vietnam Pro**, nút **`🇻🇳 VI \| EN`** chuyển ngôn ngữ tức thì giữa ván (cập nhật toàn bộ UI, bàn cờ 3D, tiền tệ và hội thoại AI). |
 | 🗺️ **Modular Map Packs** | Kiến trúc bản đồ dạng plugin theo quốc gia, tự đổi tiền tệ, bảng màu, bộ thẻ Cơ Hội / Khí Vận và kỳ quan 3D. Dễ dàng thêm bản đồ nước mới chỉ với 1 file dữ liệu. |
-| 🎉 **2 Chế độ: Party & Tycoon** | **Party Mode** (chơi nhanh cùng bạn bè: mua đất, xây nhà, đấu giá, thẻ chiến thuật, giới hạn 45s/lượt) và **Tycoon Mode** (kinh tế chuyên sâu: Chứng khoán, IPO công ty, Chu kỳ ngành, Ngân hàng, Chợ đen). |
-| 🌐 **Multiplayer 2–8 người** | Kiến trúc **1-port HTTP + WebSocket**, tạo phòng 4 ký tự, **Copy Link Mời (`?room=XXXX`)**, nút Sẵn sàng, tự động kết nối lại (`sessionToken`) và animation di chuyển song song cho 8 người. |
+| 🎉 **2 Chế độ: Party & Tycoon** | **Party Mode** (chơi nhanh cùng bạn bè: đổ xúc xắc giành lượt đi trước, mua đất, xây nhà, đấu giá, 23 thẻ chiến thuật WebP) và **Tycoon Mode** (kinh tế chuyên sâu: Chứng khoán K-line & bán khống, IPO công ty, Chu kỳ ngành, Ngân hàng, Chợ đen). |
+| 🌐 **Multiplayer 2–8 người (Turn-Based chuẩn)** | Kiến trúc **1-port HTTP + WebSocket**, dùng chung lõi `Engine.run()` với Offline: đổ xúc xắc giành lượt đi trước, chơi tuần tự từng lượt khóa cứng theo `activeSeat`, đếm ngược chống AFK, tạo phòng 4 ký tự, **Copy Link Mời (`?room=XXXX`)**, tự động kết nối lại (`sessionToken`) giữa lượt. |
+| 🔐 **CSPRNG & Bảo mật Production** | Xúc xắc & xáo bài dùng **CSPRNG cấp hệ điều hành** (`crypto.getRandomValues` + Rejection Sampling chống lệch xác suất & chống ghi đè), HTTP security headers, giới hạn payload/rate-limit WebSocket và Kubernetes hardening. |
+| 📖 **Hướng dẫn chơi tích hợp** | Tab **📖 Hướng dẫn** chi tiết ngay trong **⚙️ Cài đặt** (6 chuyên mục: Cơ bản, Đất & Bán/Thế chấp, Chứng khoán, Ngân hàng & Công ty, Thẻ & Đời sống, Phím tắt & Mẹo). |
 | 🎨 **Đồ họa 3D PBR mượt mà** | Three.js với `ACESFilmicToneMapping` + `RoomEnvironment`, 8 màu tương phản cao + 8 quân cờ 3D riêng biệt (hỗ trợ nạp model `.glb`), nhãn ô in phẳng 512×512 trực tiếp lên mặt bàn không che khuất, kỳ quan 3D cho công trình cấp 5. |
 | 📈 **Biểu đồ Chứng khoán 0-dependency** | Biểu đồ nến Nhật (Candlestick) tự viết 100% bằng HTML5 Canvas 2D HiDPI (crosshair, OHLC, watermark riêng), không phụ thuộc thư viện biểu đồ bên thứ 3. |
 | 🤖 **DeepSeek AI (tùy chọn)** | Hỗ trợ nối DeepSeek API để AI tự ra quyết định mua đất, thương lượng, bình luận theo ngôn ngữ đang chọn; tự động dùng chiến thuật nội bộ khi không nhập API Key. |
@@ -52,18 +54,18 @@ flowchart LR
     UI["UI / Lobby / HUD (VI-EN)"]
     Stock["Canvas 2D Candlestick Chart"]
     World["3D World (PBR + GLTFLoader + Flat-baked Tiles)"]
-    Net["Online Client (Auto-reconnect + Parallel Queues)"]
+    Net["Online Client (Auto-reconnect + Turn Sync)"]
   end
 
   subgraph Core["Shared Core (Headless ESM)"]
     Maps["Map Pack Registry (VN / JP / EU / Biz)"]
-    State["GameState & Rules Engine"]
+    State["GameState, CSPRNG & Engine.run()"]
     AI["AI Brain (Local + DeepSeek)"]
   end
 
   subgraph Server["Single-Port Server (:8081)"]
-    HTTP["Static dist/ + GET /health"]
-    WS["WebSocket Rooms (/ws) + 45s Anti-AFK"]
+    HTTP["Static dist/ + Security Headers + /health"]
+    WS["WebSocket Rooms (/ws) + Turn-Based Engine + Anti-AFK"]
   end
 
   Client --> Core
@@ -77,7 +79,7 @@ co-ty-phu/
 ├─ src/
 │  ├─ i18n/        # Bộ chuyển ngôn ngữ + locales/vi.js, en.js (thêm ngôn ngữ = thêm 1 file, xem docs/I18N.md)
 │  ├─ maps/        # Hệ thống Map Pack (vietnam, classic-biz, world/japan, world/europe)
-│  ├─ core/        # GameState (+ rules/ theo mảng luật), Engine, GameClock — chạy cả Browser & Node.js
+│  ├─ core/        # GameState (+ rules/ theo mảng luật), Engine, CSPRNG (rng.js), GameClock — chạy cả Browser & Node.js
 │  ├─ three/       # world.js (lõi 3D) + world/ (bàn cờ, quân cờ, xúc xắc, camera, …) & assetLoader.js
 │  ├─ ui/          # ui.js (lõi) + HUD, prompts, pickers, modal, panels/ (ngân hàng, công ty, …)
 │  ├─ adapter/     # Luồng AI cuối lượt, dùng thẻ & giao dịch cho chế độ chơi offline

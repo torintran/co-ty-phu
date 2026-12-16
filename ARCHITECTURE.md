@@ -50,22 +50,24 @@ Adapter contract used by `src/core/engine.js` (all methods may be async):
 | `showCard`, `showHoloNotice`, `onItemCast` | card and item effects |
 | `onRoundEnd`, `gameOver` | end of round / game |
 
-**Online (2–8+ browsers).** The server is authoritative. `server/room.mjs` owns the `GameState` and runs
-its own *simultaneous-round* loop (`runRoundLoop`, `_executePlayerRoll`, `_resolveLanding`, `_applyCard`):
-every player rolls in parallel within a round timer. It does **not** drive `Engine`; it reuses the
-`GameState` rules directly. So a change to landing, card or jail behaviour usually needs to be made in
-**both** `src/core/engine.js` (offline) and `server/room.mjs` (online). `test/net-sim.mjs` covers the online path.
+**Online (2–8+ browsers).** The server is authoritative. `server/room.mjs` owns the `GameState` and drives
+the exact same **`Engine.run()`** turn-by-turn loop via `makeNetAdapter(room)` — including roll-for-first-turn
+(`_determineTurnOrder`), strict `activeSeat` turn locking, per-turn AFK countdown timers, auctions, custody,
+and industry news. Because both Offline and Online share `Engine`, rule changes in `src/core/` automatically
+apply identically to both modes. `test/net-sim.mjs` covers the full online turn-based path.
 
 Message flow (all JSON, field `t` is the type):
 
-- Client → server: lobby (`listRooms`, `create`, `join`, `setConfig`, `ready`, `setToken`, `kick`, `addAI`,
-  `removeAI`, `start`), in game (`roll`, `op`, `resp`, `endRound`, `trade`, `tradeResp`, `chat`).
-  Handled in `server/protocol.mjs`; in-turn `op`s in `server/ops.mjs`; trades in `server/trade.mjs`.
-- Server → client: `begin`, `state` (full snapshot from `server/serialize.mjs`), `log`, `say`, `chat`,
-  `dice`, `move`, `tele`, `card`, `itemCast`, `holo`, `ask` (a prompt for one seat), `wait`, `roundStart`,
-  `roundTimer`, `newRound`, `playerEnded`, `phase`, `tradeResult`, `marketRefresh`, `over`, `error`.
+- Client → server: lobby (`listRooms`, `create`, `join`, `setConfig`, `ready`, `setToken`, `setName`, `kick`,
+  `addAI`, `removeAI`, `start`), in game (`firstTurnRoll`, `roll`, `op`, `resp`, `endTurn`, `trade`,
+  `tradeResp`, `chat`, `ping`). Handled in `server/protocol.mjs` (enforcing `activeSeat === seat` for in-turn
+  actions); in-turn `op`s in `server/ops.mjs`; trades in `server/trade.mjs`.
+- Server → client: `begin`, `state` (full snapshot from `server/serialize.mjs` with `turnOrder`, `activeSeat`,
+  `turnPhase`, `turnTimer`), `firstTurnStart`, `firstTurnRoll`, `firstTurnTie`, `firstTurnDone`, `turnStart`,
+  `turnTimer`, `newRound`, `log`, `say`, `chat`, `dice`, `move`, `tele`, `card`, `itemCast`, `holoNotice`,
+  `ask` (a prompt for the active seat), `wait`, `phase`, `tradeResult`, `marketRefresh`, `over`, `error`.
   Handled in the `switch` inside `startOnline()` in `src/net/online.js`, which rebuilds a read-only mirror
-  `GameState` from each `state` snapshot (`revive`) and plays animations from a per-player queue.
+  `GameState` from each `state` snapshot (`revive`) and replays animations in order.
 
 ## Layer rules
 

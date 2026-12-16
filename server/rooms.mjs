@@ -3,6 +3,13 @@ import { CODE_CHARS, DEFAULT_MAX_SEATS, LOBBY_IDLE_TTL_MS } from './config.mjs';
 import { cryptoRandomInt } from '../src/core/rng.js';
 export const rooms = new Map();
 
+export class RoomDestroyedError extends Error {
+  constructor() {
+    super('Room destroyed');
+    this.name = 'RoomDestroyedError';
+  }
+}
+
 export function makeCode() {
   for (let tries = 0; tries < 50; tries++) {
     const c = Array.from({ length: 4 }, () => CODE_CHARS[cryptoRandomInt(0, CODE_CHARS.length - 1)]).join('');
@@ -15,20 +22,20 @@ export function destroyRoom(code) {
   const room = rooms.get(code);
   if (!room) return;
   room.destroyed = true;
-  if (room._roundTimerHandle) {
-    clearTimeout(room._roundTimerHandle);
-    room._roundTimerHandle = null;
-  }
   if (room._destroyTimer) {
     clearTimeout(room._destroyTimer);
     room._destroyTimer = null;
   }
-  for (const e of room.pending.values()) clearTimeout(e.timer);
+  const err = new RoomDestroyedError();
+  for (const e of room.pending.values()) {
+    clearTimeout(e.timer);
+    if (e.reject) e.reject(err);
+    else if (e.resolve) e.resolve(e.def);
+  }
   room.pending.clear();
-  if (room._roundResolver) {
-    const resolve = room._roundResolver;
-    room._roundResolver = null;
-    resolve();
+  if (room._sleeps) {
+    for (const cancel of room._sleeps) cancel(err);
+    room._sleeps.clear();
   }
   for (const ws of room.conns.values()) {
     ws._room = null;

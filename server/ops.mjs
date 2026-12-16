@@ -6,12 +6,16 @@ import { STAMINA_BANK, STAMINA_BLACKMARKET, STAMINA_CARD, STAMINA_COMPANY, STAMI
 // ---------- 回合内操作（op） ----------
 export function handleOp(room, seat, msg) {
   const g = room.game;
-  const p = g.players[seat];
+  const p = g?.players?.[seat];
   const err = (m) => room.sendSeat(seat, { t: 'error', msg: m });
-  if (!g || !p || p.bankrupt || room.roundEnded.has(seat)) return;
+  if (!g || !p || p.bankrupt) return;
+  if (!room.canSeatAct(seat)) {
+    err('Not your turn.');
+    return;
+  }
 
   room._enqueueOp(seat, async () => {
-    if (p.bankrupt || room.roundEnded.has(seat)) return;
+    if (p.bankrupt || !room.canSeatAct(seat)) return;
 
     const done = executeOp(room, seat, msg, err);
     if (done) {
@@ -23,15 +27,6 @@ export function handleOp(room, seat, msg) {
         room.broadcast({ t: 'itemCast', playerId: p.id, item: 'intel', name: p.name });
       }
       room.update();
-      if (g.mode?.enableStamina !== false && (p.stamina || 0) <= 0 && !room.roundEnded.has(seat)) {
-        room.log(tr('server.ops.ranOutOfStaminaAnd', { pName: p.name }), 'muted');
-        room.roundEnded.add(seat);
-        room._checkRoundEnd();
-      }
-      if (p.bankrupt && !room.roundEnded.has(seat)) {
-        room.roundEnded.add(seat);
-        room._checkRoundEnd();
-      }
     }
   });
 }
@@ -123,7 +118,8 @@ export function executeOp(room, seat, msg, err) {
       g.upgradeCompany(p);
       return tr('common.usedACompanyCharterTo2', { pName: p.name, companyLevel: p.company.level });
     }
-    case 'buyStock': {
+    case 'buyStock':
+    case 'stockBuy': {
       const ind = msg.industry;
       const n = Math.max(1, Math.min(20, Math.round(Number(msg.n) || 1)));
       if (needStamina(STAMINA_STOCK)) return lowStamina(STAMINA_STOCK);
@@ -134,7 +130,8 @@ export function executeOp(room, seat, msg, err) {
       const r = g.buyStock(p, ind, n);
       return tr('server.ops.boughtStockSRent', { pName: p.name, n, groupsIcon: groups[ind].icon, groupsName: groups[ind].name, money: formatMoney(r.cost), rBoost: r.boost.toFixed(2) });
     }
-    case 'sellStock': {
+    case 'sellStock':
+    case 'stockSell': {
       const ind = msg.industry;
       const n = Math.max(1, Math.min(20, Math.round(Number(msg.n) || 1)));
       if (needStamina(STAMINA_STOCK)) return lowStamina(STAMINA_STOCK);
@@ -143,7 +140,8 @@ export function executeOp(room, seat, msg, err) {
       const r = g.sellStock(p, ind, n);
       return tr('server.ops.soldStockSRent', { pName: p.name, n, groupsIcon: groups[ind].icon, groupsName: groups[ind].name, money: formatMoney(r.gain), rBoost: r.boost.toFixed(2) });
     }
-    case 'openShort': {
+    case 'openShort':
+    case 'stockShort': {
       const ind = msg.industry;
       const n = Math.max(1, Math.min(20, Math.round(Number(msg.n) || 1)));
       if (needStamina(STAMINA_STOCK)) return lowStamina(STAMINA_STOCK);
@@ -155,7 +153,8 @@ export function executeOp(room, seat, msg, err) {
       if (!r) return err(tr('server.ops.cannotOpenShort'));
       return tr('server.ops.shortedOpen', { pName: p.name, n, groupsIcon: groups[ind].icon, groupsName: groups[ind].name, money: formatMoney(r.gain) });
     }
-    case 'coverShort': {
+    case 'coverShort':
+    case 'stockCover': {
       const ind = msg.industry;
       const n = Math.max(1, Math.min(20, Math.round(Number(msg.n) || 1)));
       if (needStamina(STAMINA_STOCK)) return lowStamina(STAMINA_STOCK);
@@ -182,7 +181,9 @@ export function executeOp(room, seat, msg, err) {
       const r = g.investCompany(p, founder, n, fromFloat);
       return tr('server.ops.boughtShareSInS', { pName: p.name, n, founderName: founder.name, money: formatMoney(r.cost) });
     }
-    case 'drawPack': {
+    case 'drawPack':
+    case 'draw':
+    case 'paidDraw': {
       const mode = msg.mode === 'free' ? 'free' : 'paid';
       if (needStamina(STAMINA_DRAW)) return lowStamina(STAMINA_DRAW);
       const r = g.takeDraw(p, mode);
