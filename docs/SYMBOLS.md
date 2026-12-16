@@ -281,7 +281,7 @@ Online multiplayer client: connect -> lobby -> match (event replay / input forwa
 
 - fn startOnline
 
-### src/three/assetLoader.js (120 lines)
+### src/three/assetLoader.js (127 lines)
 Lightweight GLB asset loader with caching, auto-normalization, and silent fallback
 
 - fn loadNormalizedGLB
@@ -400,10 +400,18 @@ Canvas-baked texture for each tile top (header, icon, name, price).
 - fn wrapCanvasText
 - fn makeTileTopTexture
 
-### src/three/world/tokens.js (226 lines)
+### src/three/world/tokenModels.js (429 lines)
+Player token models: collectible-style pedestal + realistic procedural pieces (PBR), and the GLB table.
+
+- const TOKEN_GLB
+- const PEDESTAL_TOP
+- fn buildPedestal
+- fn buildTokenPiece
+
+### src/three/world/tokens.js (185 lines)
 World mixin: player tokens (procedural pieces + optional GLB), placement and movement animation.
 
-- class **TokensMixin**: createToken, placeToken, removeToken, moveToken, teleportToken
+- class **TokensMixin**: createToken, _attachTokenAnimation, _setTokenMoving, _tokenHeading, placeToken, removeToken, moveToken, teleportToken
 
 ### src/ui/chatLog.js (143 lines)
 UI mixin: game log and chat panel.

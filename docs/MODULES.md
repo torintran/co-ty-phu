@@ -44,7 +44,7 @@ How the parts talk: [../ARCHITECTURE.md](../ARCHITECTURE.md).
 | Renderer, scene, resize, loading a map, language refresh | `src/three/world.js` |
 | Board tiles, tile textures, owner plates, houses | `src/three/world/board.js`, `tileArt.js` (tile-top canvas), `layout.js` (positions) |
 | Building meshes per level | `src/three/world/buildings.js` |
-| Player tokens and movement | `src/three/world/tokens.js`, models via `src/three/assetLoader.js` |
+| Player tokens and movement | `src/three/world/tokens.js` (placement, moves, animation), `src/three/world/tokenModels.js` (pedestal, procedural pieces, `TOKEN_GLB` table), `src/three/assetLoader.js` |
 | Dice | `src/three/world/dice.js`, `diceFaces.js` |
 | Camera modes, walk/look | `src/three/world/camera.js` |
 | Company HQ and logos | `src/three/world/company.js` |
@@ -90,5 +90,7 @@ How the parts talk: [../ARCHITECTURE.md](../ARCHITECTURE.md).
   the online one in `server/ops.mjs` (`playCard`), and AI use in `src/adapter/aiTurnEnd.js`.
 - **Change a landing or card rule:** change it in `src/core/engine.js` **and** `server/room.mjs`
   (see ARCHITECTURE.md, "Two ways to play"), then run `npm run test:rules && npm run sim && npm run net-sim`.
-- **Add a 3D token model:** put a `.glb` at `public/models/tokens/token_<kind>.glb` (kinds are listed in
-  `src/three/world/tokens.js`), record its source and licence in `public/CREDITS.md` and `NOTICE`.
+- **Add or swap a 3D token model:** put a `.glb` in `public/models/tokens/`, add a row for its kind
+  (0..7, order in `BUILDERS`) to `TOKEN_GLB` in `src/three/world/tokenModels.js` (fit, size, idle/move
+  clip names), and record its source and licence in `public/CREDITS.md` and `NOTICE`. Without a GLB the
+  procedural piece is used.

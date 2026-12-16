@@ -57,5 +57,5 @@ Before you push: `npm run build && npm run test:rules && npm run test:i18n && np
   Presentation goes through the adapter (see ARCHITECTURE.md), never directly from the rules.
 - Map content is data: a new country is one file in `src/maps/world/` plus one `registerMap` line.
 - 3D assets in `public/` must have a licence that allows redistribution; record each one in
-  `public/CREDITS.md` (when present) and `NOTICE`.
+  `public/CREDITS.md` and `NOTICE`.
 - Commits use conventional-commit style (`feat:`, `fix:`, `refactor:`, `docs:`).

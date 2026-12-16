@@ -6,3 +6,10 @@ This product is licensed under the Apache License, Version 2.0.
 This project is forked from and includes derivative work based on:
 - monopoly-3d-ai (https://github.com/hencter/monopoly-3d-ai)
   Copyright (c) 2026 hencter — Licensed under the MIT License.
+
+Third-party 3D models in public/models/ (details in public/CREDITS.md):
+- ToyCar by Guido Odendahl and Eric Chadwick (KhronosGroup glTF-Sample-Assets), CC0 1.0.
+- RobotExpressive by Tomás Laulhé (Quaternius), modified by Don McCurdy (three.js examples), CC0 1.0.
+- Fox model by PixelMannen, CC0 1.0; rigging and animation by tomkranis, CC BY 4.0;
+  glTF conversion by @AsoboStudio and @scurest, CC BY 4.0
+  (KhronosGroup glTF-Sample-Assets). https://creativecommons.org/licenses/by/4.0/
