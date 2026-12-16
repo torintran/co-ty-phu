@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 const _cache = new Map();
 let _loader = null;
@@ -50,7 +51,7 @@ function markShared(root) {
  * Normalize a loaded GLTF scene: center X/Z at 0, place bottom at y=0,
  * and uniformly scale to targetHeight.
  */
-function normalizeScene(rawScene, targetHeight) {
+function normalizeScene(rawScene, targetHeight, fit = 'height') {
   const wrapper = new THREE.Group();
   rawScene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(rawScene);
@@ -59,7 +60,9 @@ function normalizeScene(rawScene, targetHeight) {
   box.getSize(size);
   box.getCenter(center);
 
-  const h = size.y > 1e-4 ? size.y : Math.max(size.x, size.z, 1);
+  const h = fit === 'max'
+    ? Math.max(size.x, size.y, size.z, 1e-4)
+    : (size.y > 1e-4 ? size.y : Math.max(size.x, size.z, 1));
   const scale = targetHeight / h;
 
   rawScene.scale.multiplyScalar(scale);
@@ -75,19 +78,21 @@ function normalizeScene(rawScene, targetHeight) {
 
 /**
  * Load a GLB model, auto-normalize its height & pivot, and return a cloned Group.
+ * Skinned models are cloned with their skeleton; the clips are on `group.animations`.
  * Returns null silently on 404 or network/parse error so callers can keep procedural fallbacks.
  *
  * @param {string} url
- * @param {{ targetHeight?: number, cache?: boolean }} [opts]
+ * @param {{ targetHeight?: number, cache?: boolean, fit?: 'height'|'max' }} [opts]
+ *   fit 'max' scales the longest side (not the height) to targetHeight.
  * @returns {Promise<THREE.Group|null>}
  */
-export async function loadNormalizedGLB(url, { targetHeight = 1, cache = true } = {}) {
+export async function loadNormalizedGLB(url, { targetHeight = 1, cache = true, fit = 'height' } = {}) {
   if (!url || typeof window === 'undefined') return null;
-  const cacheKey = `${url}::${targetHeight}`;
+  const cacheKey = `${url}::${targetHeight}::${fit}`;
 
   if (cache && _cache.has(cacheKey)) {
     const template = await _cache.get(cacheKey);
-    return template ? template.clone(true) : null;
+    return template ? cloneSkinned(template) : null;
   }
 
   const promise = new Promise((resolve) => {
@@ -99,7 +104,9 @@ export async function loadNormalizedGLB(url, { targetHeight = 1, cache = true } 
             resolve(null);
             return;
           }
-          resolve(normalizeScene(gltf.scene, targetHeight));
+          const wrapper = normalizeScene(gltf.scene, targetHeight, fit);
+          wrapper.animations = gltf.animations || [];
+          resolve(wrapper);
         },
         undefined,
         () => resolve(null),
@@ -111,7 +118,7 @@ export async function loadNormalizedGLB(url, { targetHeight = 1, cache = true } 
 
   if (cache) _cache.set(cacheKey, promise);
   const template = await promise;
-  return template ? template.clone(true) : null;
+  return template ? cloneSkinned(template) : null;
 }
 
 export function clearAssetCache() {
