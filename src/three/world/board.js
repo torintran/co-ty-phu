@@ -1,6 +1,7 @@
 // World mixin: builds the 40 board tiles, tile textures, ownership plates and houses.
 import * as THREE from 'three';
-import { makeTileTopTexture } from './tileArt.js';
+import { makeTileTopTexture, TILE_LAYOUT, TILE_TYPE_HEX } from './tileArt.js';
+import { buildTileProp } from './tileProps.js';
 import { CANVAS_FONT, makeCanvas } from './canvas.js';
 import { tr } from '../../i18n/index.js';
 import { TEX, disposeGroup, resolveGroup, stdMat } from './materials.js';
@@ -50,11 +51,29 @@ export class BoardMixin {
       const top = this.tileTopMeshes[i];
       if (!top?.material) return;
       const oldTex = top.material.map;
-      const newTex = makeTileTopTexture(t, i, this._groups);
+      const newTex = makeTileTopTexture(t, i, this._groups, { hasProp: !!this.tileProps?.[i] });
       top.material.map = newTex;
       top.material.needsUpdate = true;
       if (oldTex && !oldTex.userData?.shared) oldTex.dispose();
     });
+  }
+
+  /** Puts a tile prop in the card's icon area (centre measured from the board-centre edge, local -Z). */
+  _placeTileProp(i, prop, tileGroup) {
+    if (prop) {
+      prop.scale.setScalar(1.35);
+      prop.position.z = -(0.5 - TILE_LAYOUT.iconY / TILE_LAYOUT.size) * 1.9;
+      tileGroup.add(prop);
+    }
+    this.tileProps[i] = prop;
+  }
+
+  /** Rebuilds a tile's prop after a map switch (tile types can differ between maps). */
+  _replaceTileProp(i, t, tileGroup) {
+    if (!this.tileProps || !tileGroup) return;
+    const old = this.tileProps[i];
+    if (old) { tileGroup.remove(old); disposeGroup(old); }
+    this._placeTileProp(i, buildTileProp(t, i, this._groups), tileGroup);
   }
 
   _tileSideTint(t, groups = this._groups) {
@@ -62,17 +81,7 @@ export class BoardMixin {
       const grp = resolveGroup(t.color, groups);
       if (grp?.hex != null) return grp.hex;
     }
-    if (t.type === 'railroad') return 0x4a4a52;
-    if (t.type === 'utility') return 0x6a7480;
-    if (t.type === 'go' || t.type === 'gotojail') return 0xa03030;
-    if (t.type === 'jail') return 0x2a3a68;
-    if (t.type === 'chance') return 0xc06020;
-    if (t.type === 'chest') return 0x2a6a98;
-    if (t.type === 'tax') return 0x7a2838;
-    if (t.type === 'parking') return 0x2a7a78;
-    if (t.type === 'lottery') return 0xb8860b;
-    if (t.type === 'hospital') return 0x2d8a68;
-    return 0xf3ecd9;
+    return TILE_TYPE_HEX[t.type] ?? 0xf3ecd9;
   }
 
   // ---------- 棋盘 ----------
@@ -114,6 +123,7 @@ export class BoardMixin {
 
     this.tileMeshes = [];
     this.tileTopMeshes = [];
+    this.tileProps = [];
     this._tiles.forEach((t, i) => {
       const pos = tilePosition(i);
       const sideTint = this._tileSideTint(t, this._groups);
@@ -128,13 +138,16 @@ export class BoardMixin {
       this.scene.add(box);
       this.tileMeshes.push(box);
 
+      // Special tiles get a small 3D prop in the card's icon area (see tileProps.js)
+      const prop = buildTileProp(t, i, this._groups);
       const top = new THREE.Mesh(
         new THREE.PlaneGeometry(1.9, 1.9),
-        new THREE.MeshBasicMaterial({ map: makeTileTopTexture(t, i, this._groups) })
+        new THREE.MeshBasicMaterial({ map: makeTileTopTexture(t, i, this._groups, { hasProp: !!prop }) })
       );
       const g = new THREE.Group();
       top.rotation.x = -Math.PI / 2;
       g.add(top);
+      this._placeTileProp(i, prop, g);
       g.position.set(pos.x, TILE_H + 0.005, pos.z);
       if (i > 10 && i <= 20) g.rotation.y = -Math.PI / 2;
       else if (i > 20 && i <= 30) g.rotation.y = Math.PI;

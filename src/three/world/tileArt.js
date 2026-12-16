@@ -1,10 +1,8 @@
-// Canvas-baked texture for each tile top (header, icon, name, price).
+// Canvas-baked card for each tile top (colour band, icon area, name, price).
 import { makeCanvas, CANVAS_FONT } from './canvas.js';
 import * as THREE from 'three';
 import { INDUSTRIES, formatMoney } from '../../data/tiles.js';
-import { TILE_ART, resolveGroup, tileArtKey } from './materials.js';
-
-
+import { resolveGroup } from './materials.js';
 
 export function resolveTileIcon(t, idx = -1, groups = INDUSTRIES) {
   const name = t?.name || '';
@@ -47,125 +45,136 @@ export function wrapCanvasText(ctx, text, maxWidth, maxLines = 2) {
   return lines.slice(0, maxLines);
 }
 
+/** Band colour for non-property tiles (properties use their group colour). */
+export const TILE_TYPE_HEX = {
+  railroad: 0x4a4a52, utility: 0x6a7480, go: 0xa03030, gotojail: 0xa03030, jail: 0x2a3a68,
+  chance: 0xc06020, chest: 0x2a6a98, tax: 0x7a2838, parking: 0x2a7a78, lottery: 0xb8860b, hospital: 0x2d8a68,
+};
+
+const hexCss = (hex) => `#${(hex >>> 0).toString(16).padStart(6, '0').slice(-6)}`;
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/** Fits `text` into at most `maxLines` lines, shrinking the font from `size` down to `min`. */
+function fitText(ctx, text, maxW, size, min, maxLines, weight = 800) {
+  for (let fs = size; fs >= min; fs -= 2) {
+    ctx.font = `${weight} ${fs}px ${CANVAS_FONT}`;
+    const lines = wrapCanvasText(ctx, text, maxW, maxLines);
+    if (lines.every((ln) => ctx.measureText(ln).width <= maxW)) return { fs, lines };
+  }
+  ctx.font = `${weight} ${min}px ${CANVAS_FONT}`;
+  return { fs: min, lines: wrapCanvasText(ctx, text, maxW, maxLines) };
+}
+
+/** Vertical layout of the tile card, in texture pixels from the board-centre edge (top). */
+export const TILE_LAYOUT = { size: 512, band: 128, iconY: 214, nameY: 352, priceY: 452 };
+
 /**
- * 地砖顶面贴图（512×512 高清烘焙：艺术底图 + 区域色顶栏 + 底部渐变遮罩 + 清晰越南语/英语名称与价格）
+ * Tile top card (512×512, flat and high-contrast so it stays sharp when small):
+ * coloured band at the board-centre edge, icon area (a 3D prop stands there on special tiles),
+ * the tile name and a price or tax pill near the outer edge.
  * @param {object} t
  * @param {number} [idx=-1]
  * @param {object} [groups=INDUSTRIES]
+ * @param {{ hasProp?: boolean }} [opts]
  */
-export function makeTileTopTexture(t, idx = -1, groups = INDUSTRIES) {
-  const S = 512;
-  const [c, ctx] = makeCanvas(S);
-  const key = tileArtKey(t, groups);
-  const art = key ? TILE_ART[key] : null;
-  const img = art?.image;
+export function makeTileTopTexture(t, idx = -1, groups = INDUSTRIES, opts = {}) {
+  const { size: S, band, iconY, nameY, priceY } = TILE_LAYOUT;
+  const [c, ctx] = makeCanvas(S, S);
   const grp = t?.type === 'property' ? resolveGroup(t.color, groups) : null;
-  const icon = resolveTileIcon(t, idx, groups);
+  const bandCss = grp?.css || hexCss(TILE_TYPE_HEX[t?.type] ?? 0x556677);
   const name = t?.name || '';
+  let price = '';
+  if (t?.type === 'property' || t?.type === 'railroad' || t?.type === 'utility') price = formatMoney(t.price);
+  else if (t?.type === 'tax') price = `− ${formatMoney(t.amount)}`;
 
-  let sub = '';
-  if (t?.type === 'property' || t?.type === 'railroad' || t?.type === 'utility') {
-    sub = formatMoney(t.price);
-  } else if (t?.type === 'tax') {
-    sub = formatMoney(t.amount);
-  }
+  // paper card
+  const paper = ctx.createLinearGradient(0, 0, 0, S);
+  paper.addColorStop(0, '#fbf8ef');
+  paper.addColorStop(1, '#efe8d6');
+  ctx.fillStyle = paper;
+  ctx.fillRect(0, 0, S, S);
+  ctx.fillStyle = bandCss; // faint wash of the band colour so groups read at a glance
+  ctx.globalAlpha = 0.09;
+  ctx.fillRect(0, band, S, S - band);
+  ctx.globalAlpha = 1;
 
-  // 1. Base art or clean fallback
-  if (img && img.width) {
-    ctx.drawImage(img, 0, 0, S, S);
-  } else {
-    ctx.fillStyle = '#1b2c42';
-    ctx.fillRect(0, 0, S, S);
-  }
+  // colour band toward the board centre
+  ctx.fillStyle = bandCss;
+  ctx.fillRect(0, 0, S, band);
+  const sheen = ctx.createLinearGradient(0, 0, 0, band);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.18)');
+  sheen.addColorStop(1, 'rgba(0,0,0,0.12)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, S, band);
+  ctx.fillStyle = 'rgba(20, 30, 48, 0.85)';
+  ctx.fillRect(0, band, S, 4);
 
-  // 2. Top color header bar (properties) or subtle icon medallion (special tiles)
-  if (grp) {
-    ctx.fillStyle = grp.css || '#556677';
-    ctx.fillRect(10, 10, S - 20, 88);
-    // Subtle top sheen
-    const sheen = ctx.createLinearGradient(0, 10, 0, 98);
-    sheen.addColorStop(0, 'rgba(255,255,255,0.22)');
-    sheen.addColorStop(1, 'rgba(0,0,0,0.18)');
-    ctx.fillStyle = sheen;
-    ctx.fillRect(10, 10, S - 20, 88);
-    // Divider line
-    ctx.fillStyle = 'rgba(248, 212, 108, 0.75)';
-    ctx.fillRect(10, 96, S - 20, 4);
-    // Group icon in header
-    ctx.font = '52px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(icon, S / 2, 56);
-  } else {
-    // Dark translucent medallion for special tile icon
-    ctx.save();
-    ctx.fillStyle = 'rgba(10, 18, 32, 0.72)';
-    ctx.strokeStyle = 'rgba(248, 212, 108, 0.7)';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(S / 2, 118, 56, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.font = '60px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(icon, S / 2, 122);
-    ctx.restore();
-  }
-
-  // 3. Bottom dark gradient scrim for crisp Vietnamese/English readability
-  const scrimTop = sub ? 215 : 250;
-  const grad = ctx.createLinearGradient(0, scrimTop, 0, S - 8);
-  grad.addColorStop(0, 'rgba(8, 16, 28, 0)');
-  grad.addColorStop(0.32, 'rgba(8, 16, 28, 0.78)');
-  grad.addColorStop(1, 'rgba(8, 16, 28, 0.94)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(10, scrimTop, S - 20, S - 10 - scrimTop);
-
-  // 4. Tile name (auto-wrapped up to 2 lines, dynamically sized for long names)
-  const maxTextW = S - 52;
-  let fontSize = name.length > 18 ? 36 : 42;
-  ctx.font = `800 ${fontSize}px ${CANVAS_FONT}`;
-  let lines = wrapCanvasText(ctx, name, maxTextW, 2);
-  if (lines.some((ln) => ctx.measureText(ln).width > maxTextW)) {
-    fontSize = 32;
-    ctx.font = `800 ${fontSize}px ${CANVAS_FONT}`;
-    lines = wrapCanvasText(ctx, name, maxTextW, 2);
-  }
-
+  // icon area
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(4, 10, 20, 0.85)';
-  ctx.lineWidth = 8;
-  ctx.fillStyle = '#ffffff';
-
-  const lineH = Math.round(fontSize * 1.18);
-  const blockCenterY = sub
-    ? (lines.length === 1 ? 378 : 356)
-    : (lines.length === 1 ? 416 : 394);
-  const startY = blockCenterY - ((lines.length - 1) * lineH) / 2;
-
-  lines.forEach((ln, li) => {
-    const y = startY + li * lineH;
-    ctx.strokeText(ln, S / 2, y, maxTextW);
-    ctx.fillText(ln, S / 2, y, maxTextW);
-  });
-
-  // 5. Price / Tax badge at bottom
-  if (sub) {
-    ctx.font = `800 40px ${CANVAS_FONT}`;
-    ctx.strokeStyle = 'rgba(4, 10, 20, 0.9)';
-    ctx.lineWidth = 7;
-    ctx.fillStyle = '#f8d46c';
-    ctx.strokeText(sub, S / 2, 456, maxTextW);
-    ctx.fillText(sub, S / 2, 456, maxTextW);
+  if (opts.hasProp) {
+    const sh = ctx.createRadialGradient(S / 2, iconY + 10, 8, S / 2, iconY + 10, 92);
+    sh.addColorStop(0, 'rgba(30, 36, 48, 0.32)');
+    sh.addColorStop(1, 'rgba(30, 36, 48, 0)');
+    ctx.fillStyle = sh;
+    ctx.beginPath();
+    ctx.ellipse(S / 2, iconY + 10, 96, 60, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = bandCss;
+    ctx.globalAlpha = 0.16;
+    ctx.beginPath();
+    ctx.arc(S / 2, iconY, 66, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = bandCss;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.font = '78px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+    ctx.fillStyle = '#1b2638';
+    ctx.fillText(resolveTileIcon(t, idx, groups), S / 2, iconY + 4);
   }
 
-  // 6. Crisp gold outer border
-  ctx.strokeStyle = 'rgba(240, 199, 94, 0.55)';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(8, 8, S - 16, S - 16);
+  // name
+  const maxW = S - 56;
+  // one big line when it fits, otherwise two smaller lines kept clear of the price pill
+  let fs = 0;
+  let lines = [name];
+  for (let f = 66; f >= 50 && !fs; f -= 2) {
+    ctx.font = `800 ${f}px ${CANVAS_FONT}`;
+    if (ctx.measureText(name).width <= maxW) fs = f;
+  }
+  if (!fs) ({ fs, lines } = fitText(ctx, name, maxW, 52, 34, 2));
+  ctx.font = `800 ${fs}px ${CANVAS_FONT}`;
+  const lineH = Math.round(fs * 1.1);
+  const y0 = (lines.length > 1 ? nameY - 14 : nameY) - ((lines.length - 1) * lineH) / 2;
+  ctx.fillStyle = '#13233a';
+  lines.forEach((ln, i) => ctx.fillText(ln, S / 2, y0 + i * lineH, maxW));
+
+  // price / tax pill
+  if (price) {
+    ctx.font = `800 48px ${CANVAS_FONT}`;
+    const w = Math.min(S - 60, ctx.measureText(price).width + 70);
+    roundRect(ctx, (S - w) / 2, priceY - 37, w, 74, 37);
+    ctx.fillStyle = t.type === 'tax' ? '#8a1f2c' : '#13233a';
+    ctx.fill();
+    ctx.fillStyle = t.type === 'tax' ? '#ffffff' : '#f8d46c';
+    ctx.fillText(price, S / 2, priceY + 2, w - 24);
+  }
+
+  // thin frame
+  ctx.strokeStyle = 'rgba(19, 35, 58, 0.55)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, S - 6, S - 6);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;

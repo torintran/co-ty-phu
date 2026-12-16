@@ -54,6 +54,9 @@ await page.screenshot({ path: 'test/shot-3-mid.png' });
 
 // 打开各面板验证（利用调试句柄；每步前后确保无弹窗遮挡）
 async function clearModal() {
+  // The investment market is its own overlay (not #modal) and can cover the chat box.
+  const market = await page.$('#invest-market:not(.hidden) #invest-close');
+  if (market) { await market.click().catch(() => {}); await page.waitForTimeout(300); }
   for (let k = 0; k < 10; k++) {
     const open = await page.evaluate(() => !document.getElementById('modal').classList.contains('hidden'));
     if (!open) return;
@@ -74,7 +77,8 @@ await clearModal();
 await page.evaluate(() => window.__df.adapter.openPanel('company'));
 await page.waitForTimeout(300);
 const indBtn = await page.$('#modal-box [data-ind]');
-if (indBtn) await indBtn.click();
+// The found buttons are disabled when player 1 cannot afford a company at this point of a random game.
+if (indBtn && !(await indBtn.isDisabled())) await indBtn.click();
 await clearModal();
 // 交易
 await page.evaluate(() => window.__df.adapter.openPanel('trade'));
@@ -88,6 +92,7 @@ await page.screenshot({ path: 'test/shot-6-settings.png' });
 await clearModal();
 
 // 聊天
+await clearModal();
 await page.fill('#chat-input', '你好，手下留情啊');
 await page.click('#chat-send');
 await page.waitForTimeout(800);
