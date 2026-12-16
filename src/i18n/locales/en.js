@@ -1015,6 +1015,19 @@ export default {
 
   // ---- rules.items ----
   'rules.items.empty': '(Empty)',
+  'rules.items.blocked.none': 'You do not hold this card',
+  'rules.items.blocked.passive': 'Inventory card, used automatically when needed',
+  'rules.items.blocked.noCashTarget': 'No rival has cash to steal',
+  'rules.items.blocked.noCardTarget': 'No rival is holding a card',
+  'rules.items.blocked.noOpponent': 'No rival left to target',
+  'rules.items.blocked.noOwnSwappable': 'You have no property you can swap (unbuilt and unmortgaged)',
+  'rules.items.blocked.noRivalSwappable': 'No rival has a property you can swap for',
+  'rules.items.blocked.noBuilding': 'No rival building to demolish',
+  'rules.items.blocked.noProperty': 'You own no property to warp to',
+  'rules.items.blocked.notInJail': 'You are not in Custody',
+  'rules.items.blocked.noDebt': 'You have no debt',
+  'rules.items.blocked.alreadyActive': 'This effect is already on; another card would be wasted',
+  'rules.items.blocked.noEffect': 'This card would change nothing right now',
 
   // ---- rules.property ----
   'rules.property.bought': 'Bought {tName}',
@@ -1307,6 +1320,9 @@ export default {
   'ui.handUI.inventoryCardUsedInBuild': 'Inventory card · Used in Build / Company panels',
   'ui.handUI.unavailableInCurrentPhase': 'Unavailable in current phase',
   'ui.handUI.noDescription': 'No description',
+  'ui.handUI.activeClickToCancel': 'On for your next roll · Click to turn off',
+  'ui.handUI.onlyBeforeRolling': 'Only before you roll the dice',
+  'ui.handUI.onlyAfterMoving': 'Use after you have moved (before ending your turn)',
 
   // ---- ui.hud ----
   'ui.hud.thinkingSOwnsPropertyRent': 'Thinking {sec}s · Owns Property · Rent Waived',
@@ -1318,6 +1334,8 @@ export default {
   'ui.hud.lowStamina': 'Low stamina ({v}/{STAMINA_MAX})',
   'ui.hud.lowCash': 'Low cash ({money})',
   'ui.hud.noCards': 'No cards',
+  'ui.hud.propertiesOwned': 'Properties owned',
+  'ui.hud.noPropertiesYet': 'No properties yet',
   'ui.hud.rank': 'Rank {rank}',
   'ui.hud.ledger': 'Ledger',
   'ui.hud.cash': 'Cash',

@@ -2,6 +2,7 @@
 import { gameGroups, gameTiles } from '../helpers.js';
 import { tr } from '../../i18n/index.js';
 import { INDUSTRY_STATES, formatMoney } from '../../data/tiles.js';
+import { PLAYER_COLORS_CSS } from '../../three/world.js';
 
 export class BuildPanelMixin {
   // ---------- Build ----------
@@ -61,31 +62,30 @@ export class BuildPanelMixin {
     render();
   }
 
-  openDemolish(game, player, onPick) {
+  /**
+   * Demolish card: pick one rival building (all of them, biggest first). Resolves to a tile index or null.
+   * @returns {Promise<number|null>}
+   */
+  async openDemolish(game, player) {
     const tiles = gameTiles(game);
-    const targets = [];
-    for (const other of game.players) {
-      if (other.id === player.id || other.bankrupt) continue;
-      for (const i of game.playerProperties(other.id)) {
-        if (game.houses[i] > 0) targets.push({ i, owner: other });
-      }
-    }
-    if (!targets.length) { this.toast(tr('common.noBuildingsToDemolish')); return; }
-    targets.sort((a, b) => game.houses[b.i] - game.houses[a.i]);
-    this._openModal(`
-      <h2>💥 ${tr('ui.build.demolishChooseTarget')}</h2>
-      <div class="modal-body">
-        ${targets.slice(0, 8).map(({ i, owner }) => `
-          <div class="panel-row">
-            <span class="grow">${tiles[i].name} (${owner.name}, ${game.houses[i] >= 5 ? tr('common.landmark') : tr('ui.build.lv', { gameHouses: game.houses[i] })})</span>
-            <button class="danger" data-target="${i}">${tr('ui.build.demolish')}</button>
-          </div>`).join('')}
-      </div>
-      <div class="btn-row"><button data-close>${tr('common.cancel')}</button></div>`);
-    this.el.modalBox.querySelectorAll('[data-target]').forEach(b => b.onclick = () => {
-      this.closeModal();
-      onPick(+b.dataset.target);
+    const targets = game.cardTargetTiles(player, 'demolish');
+    if (!targets.length) { this.toast(tr('common.noBuildingsToDemolish')); return null; }
+    targets.sort((a, b) => game.houses[b] - game.houses[a]);
+    const pick = await this.openPickOverlay({
+      title: `💥 ${tr('ui.build.demolishChooseTarget')}`,
+      cols: Math.min(3, targets.length),
+      options: targets.map((i) => {
+        const owner = game.players[game.owner[i]];
+        const lv = game.houses[i] >= 5 ? tr('common.landmark') : tr('ui.build.lv', { gameHouses: game.houses[i] });
+        return {
+          id: i,
+          html: `
+            <span class="pick-player-dot" style="background:${PLAYER_COLORS_CSS[owner.id]}"></span>
+            <span class="dice-face-label pick-option-label">${tiles[i].name}</span>
+            <span class="pick-option-meta">${owner.name} · ${lv}</span>`,
+        };
+      }),
     });
-    this.el.modalBox.querySelector('[data-close]').onclick = () => this.closeModal();
+    return pick == null ? null : Number(pick);
   }
 }

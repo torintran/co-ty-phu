@@ -127,7 +127,14 @@ export class AiTurnEndMixin {
     const groups = g.groups || INDUSTRIES;
     const item = a.item;
     if (!item || (p.items[item] || 0) <= 0) return;
-    const opponents = g.players.filter((o) => o.id !== p.id && !o.bankrupt);
+    // Same rules as the human hand: skip a card that would do nothing (no target, effect already on...).
+    if (g.itemBlockReason(p, item)) return;
+    /** The planned target if it is legal for this card, otherwise the best legal one by `score`. */
+    const pickTarget = (score) => {
+      const legal = g.cardTargetPlayers(p, item);
+      const wanted = legal.find(o => o.id === Number(a.targetId));
+      return wanted || legal.sort((x, y) => score(y) - score(x))[0] || null;
+    };
 
     if (item === 'equalize') {
       if (!g.useItem(p, 'equalize')) return;
@@ -137,7 +144,7 @@ export class AiTurnEndMixin {
       return;
     }
     if (item === 'rob') {
-      const t = g.players[Number(a.targetId)] || opponents.sort((x, y) => y.money - x.money)[0];
+      const t = pickTarget(o => o.money);
       if (!t || !g.useItem(p, 'rob')) return;
       const amt = g.playRob(p, t);
       this.ui.showItemCast?.(p, 'rob');
@@ -145,7 +152,7 @@ export class AiTurnEndMixin {
       return;
     }
     if (item === 'hibernate') {
-      const t = g.players[Number(a.targetId)] || opponents.sort((x, y) => g.netWorth(y) - g.netWorth(x))[0];
+      const t = pickTarget(o => g.netWorth(o));
       if (!t || !g.useItem(p, 'hibernate')) return;
       g.playHibernate(t);
       this.ui.showItemCast?.(p, 'hibernate');
@@ -153,18 +160,14 @@ export class AiTurnEndMixin {
       return;
     }
     if (item === 'demolish') {
+      // Only rivals' buildings are legal (never the AI's own or a bankrupt player's).
+      const legal = g.cardTargetTiles(p, 'demolish');
       let tile = Number(a.tileIdx);
-      if (!(tile >= 0) || g.houses[tile] <= 0) {
-        tile = -1;
-        let best = 0;
-        for (const o of opponents) {
-          for (const i of g.playerProperties(o.id)) {
-            if (g.houses[i] > 0 && g.calcRent(i) > best) { best = g.calcRent(i); tile = i; }
-          }
-        }
+      if (!legal.includes(tile)) {
+        tile = legal.sort((x, y) => g.calcRent(y) - g.calcRent(x))[0] ?? -1;
       }
       if (tile < 0 || !g.useItem(p, 'demolish')) return;
-      g.houses[tile]--;
+      g.playDemolish(p, tile);
       this.ui.showItemCast?.(p, 'demolish');
       const owner = g.players[g.owner[tile]];
       this.log(tr('adapter.aiTurnEnd.usedDemolishOnS', { pName: p.name, tilesName: tiles[tile].name, ownerName: owner?.name }), 'bad');
@@ -178,10 +181,10 @@ export class AiTurnEndMixin {
       return;
     }
     if (item === 'swap') {
-      const o = g.players[Number(a.targetId)];
       const my = Number(a.myTile);
       const their = Number(a.theirTile);
-      if (!o || !g.useItem(p, 'swap')) return;
+      const o = g.players[g.owner[their]];
+      if (!o || !g.isValidCardTarget(p, 'swap', { myTile: my, tileIdx: their }) || !g.useItem(p, 'swap')) return;
       if (g.playSwap(p, o, my, their)) {
         this.ui.showItemCast?.(p, 'swap');
         this.log(tr('adapter.aiTurnEnd.swappedForS', { pName: p.name, tilesName: tiles[my].name, tilesName2: tiles[their].name, oName: o.name }), 'good');
@@ -202,7 +205,7 @@ export class AiTurnEndMixin {
       return;
     }
     if (item === 'bail') {
-      if (!p.inJail || !g.useItem(p, 'bail')) return;
+      if (!g.useItem(p, 'bail')) return;
       g.playBail(p);
       this.ui.showItemCast?.(p, 'bail');
       this.log(tr('common.usedBailOrderToLeave', { pName: p.name }), 'good');
@@ -223,7 +226,7 @@ export class AiTurnEndMixin {
       return;
     }
     if (item === 'audit') {
-      const t = g.players[Number(a.targetId)] || opponents.sort((x, y) => y.money - x.money)[0];
+      const t = pickTarget(o => o.money);
       if (!t || !g.useItem(p, 'audit')) return;
       g.playAudit(p, t);
       this.ui.showItemCast?.(p, 'audit');
@@ -231,8 +234,7 @@ export class AiTurnEndMixin {
       return;
     }
     if (item === 'poach') {
-      const tWithItems = opponents.filter(o => Object.values(o.items || {}).some(v => v > 0));
-      const t = g.players[Number(a.targetId)] || tWithItems.sort((x, y) => g.netWorth(y) - g.netWorth(x))[0];
+      const t = pickTarget(o => g.netWorth(o));
       if (!t || !g.useItem(p, 'poach')) return;
       const stolen = g.playPoach(p, t);
       if (stolen) {
@@ -261,7 +263,9 @@ export class AiTurnEndMixin {
       const tile = Number(a.tileIdx);
       const target = ownProps.includes(tile) ? tile : ownProps[Math.floor(g.rng() * ownProps.length)];
       if (target == null || !g.useItem(p, 'warp')) return;
+      const from = p.position;
       g.playWarp(p, target);
+      await this.animateTeleport?.(p, from, target); // keep the 3D token in step
       this.ui.showItemCast?.(p, 'warp');
       this.log(tr('common.warpedTo', { pName: p.name, tilesName: tiles[target].name }), 'card');
       return;
@@ -274,7 +278,7 @@ export class AiTurnEndMixin {
       return;
     }
     if (item === 'freeze') {
-      const t = g.players[Number(a.targetId)] || opponents.sort((x, y) => g.netWorth(y) - g.netWorth(x))[0];
+      const t = pickTarget(o => g.netWorth(o));
       if (!t || !g.useItem(p, 'freeze')) return;
       g.playFreeze(p, t);
       this.ui.showItemCast?.(p, 'freeze');

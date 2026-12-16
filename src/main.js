@@ -1,5 +1,5 @@
 // Entry: assemble 3D world, UI, DeepSeek AI & game engine; browser presentation adapter
-import { World, PLAYER_COLORS, PLAYER_COLORS_CSS, preloadTextures, preloadCardTextures } from './three/world.js';
+import { World, PLAYER_COLORS, PLAYER_COLORS_CSS, ownerInfo, preloadTextures, preloadCardTextures } from './three/world.js';
 import { UI } from './ui/ui.js';
 import { handUI } from './ui/handUI.js';
 import { GameState, TILES, formatMoney, ttc } from './core/state.js';
@@ -25,6 +25,12 @@ function isTypingTarget(el) {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
+/** Space on a focused button (a hand card, a panel button) presses that button, not "roll". */
+function isOtherButton(el) {
+  const b = el?.closest?.('button, [role="button"]');
+  return !!b && b.id !== 'btn-roll';
+}
+
 class BrowserAdapter {
   constructor(world, ui, game, brain, clock = null) {
     this.world = world;
@@ -39,7 +45,7 @@ class BrowserAdapter {
     this._jailRoll = false;        // 监禁掷骰（不渲染道具栏）
     // 渲染签名缓存：仅变化时重建 3D 对象（防 GPU 泄漏与窗户闪烁）
     this._hsig = new Array(40).fill(-1);
-    this._osig = new Array(40).fill(-2);
+    this._osig = new Array(40).fill(null);
     this._csig = new Map();
     this._isig = '';
     this._turnInfoFn = null;
@@ -62,7 +68,9 @@ class BrowserAdapter {
     const tiles = this.g.tiles || TILES;
     for (let i = 0; i < tiles.length; i++) {
       const o = this.g.owner[i];
-      if (o !== this._osig[i]) { this.world.setOwner(i, o >= 0 ? PLAYER_COLORS[o] : null); this._osig[i] = o; }
+      const op = o >= 0 ? this.g.players[o] : null;
+      const os = op ? `${o}|${op.name}|${this.g.isMortgaged(i) ? 1 : 0}` : '';
+      if (os !== this._osig[i]) { this.world.setOwner(i, ownerInfo(this.g, i)); this._osig[i] = os; }
       const h = this.g.houses[i];
       if (h !== this._hsig[i]) {
         if (this._hsig[i] >= 0 && h > this._hsig[i]) soundManager.play('build');
@@ -234,17 +242,19 @@ class BrowserAdapter {
 
       const bindHand = () => {
         this.world.setHandCards(p.items, 'roll', async (item) => {
+          if (settled) return;
           if (item === 'remote') {
-            const n = await this.ui.askNumber(tr('common.loadedDicePickRoll'), 1, 6);
+            const n = await this.ui.askDiceFace(tr('common.loadedDicePickRoll'));
             if (n != null) finish({ type: 'remote', total: n });
           } else if (item === 'boost') {
+            // A toggle for the coming roll: the card is spent (and announced) only when the dice are rolled.
             this._rollBoost = !this._rollBoost;
             this.ui.toast(this._rollBoost
               ? tr('common.turboBoostActive3Steps')
               : tr('common.turboBoostCancelled'));
             bindHand();
           }
-        });
+        }, { active: this._rollBoost ? ['boost'] : [] });
       };
       bindHand();
 
@@ -310,7 +320,7 @@ class BrowserAdapter {
         await this.useCard(p, item);
         refreshHand();
         syncDrawBtn();
-      });
+      }, { blockReason: (item) => this.cardBlockText(p, item) });
     };
     refreshHand();
     syncDrawBtn();
@@ -460,7 +470,8 @@ if (setup.online) {
   const { startOnline } = await import('./net/online.js');
   addEventListener('keydown', (e) => {
     if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.code === 'Space' && !ui.modalOpen && !document.getElementById('btn-roll').disabled) {
+    if (ui.pickOpen) return; // a picker overlay handles its own keys (Esc cancels)
+    if (e.code === 'Space' && !isOtherButton(e.target) && !ui.modalOpen && !document.getElementById('btn-roll').disabled) {
       e.preventDefault();
       document.getElementById('btn-roll').click();
     }
@@ -558,12 +569,13 @@ function startLocalGame(game, resumeFrom, clockData = null) {
   addEventListener('keydown', (e) => {
     // Không bắt phím tắt khi đang gõ chat / tên người chơi
     if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (ui.pickOpen) return; // a picker overlay handles its own keys (Esc cancels)
     if (e.code === 'Escape' && ui.modalOpen) {
       // Đóng hộp thoại có nút đóng (không tự chọn thay người chơi ở hộp thoại bắt buộc)
       document.querySelector('#modal-box [data-close]')?.click();
       return;
     }
-    if (e.code === 'Space' && !document.getElementById('btn-roll').disabled && !ui.modalOpen) {
+    if (e.code === 'Space' && !isOtherButton(e.target) && !document.getElementById('btn-roll').disabled && !ui.modalOpen) {
       e.preventDefault();
       document.getElementById('btn-roll').click();
     }

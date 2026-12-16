@@ -247,6 +247,40 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   max-height: 120px;
   opacity: 1;
 }
+.player-card .pprops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: max-height 0.28s ease, opacity 0.2s ease, margin 0.2s ease;
+}
+.player-card.expanded .pprops,
+.player-card:focus-within .pprops {
+  max-height: 220px;
+  overflow-y: auto;
+  opacity: 1;
+  margin-top: 6px;
+}
+.player-card .pprops-title { flex-basis: 100%; font-size: 11px; font-weight: 700; }
+.player-card .pprop-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.2;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255,255,255,0.07);
+  border: 1px solid rgba(255,255,255,0.12);
+  color: #dfe7f4;
+}
+.player-card .pprop-chip i { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+.player-card .pprop-chip b { font-size: 10px; color: #f8d46c; }
+.player-card .pprop-chip.is-mortgaged { opacity: 0.6; text-decoration: line-through; }
+.player-card .pprop-chip .pprop-mort { color: #ff8a80; }
+.player-card .mort-count { color: #ff8a80; }
 .player-card .phand-empty {
   font-size: 11px;
   color: #6a7a94;
@@ -820,6 +854,32 @@ button.big { font-size: 20px; padding: 14px 42px; border-radius: 14px; }
   z-index: 50 !important;
 }
 .hand-card:disabled.is-playable { cursor: wait; opacity: 0.75; }
+/* Card switched on for the coming roll (e.g. turbo boost): green ring + lifted */
+.hand-card.is-active {
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.45),
+    0 0 18px rgba(109, 255, 154, 0.55),
+    0 0 0 3px #6dff9a;
+  transform:
+    translateX(calc(-50% + var(--x, 0px)))
+    translateY(calc(var(--arc-y, 0px) - 14px))
+    rotate(var(--rot, 0deg));
+}
+.hand-card.is-active::after {
+  content: '✓';
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #1f9d55;
+  color: #fff;
+  font: 800 13px/22px system-ui, sans-serif;
+  text-align: center;
+  border: 1.5px solid #fff;
+  pointer-events: none;
+}
 
 /* ---------- 手牌悬停信息卡（大号 UI） ---------- */
 #hand-card-pop {
@@ -3799,3 +3859,7 @@ select:focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+/* Online cards panel: a card that would do nothing right now */
+.panel-row.is-locked { opacity: 0.72; }
+.card-block-reason { color: #ffb38a; font-weight: 600; }

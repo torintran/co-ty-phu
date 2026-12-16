@@ -1,7 +1,7 @@
 // In-turn player operations sent by clients (buy, build, bank, stock, company, cards) and card play.
 import { tr } from '../src/i18n/index.js';
 import { ITEMS, STAMINA_BUILD, formatMoney, ttc } from '../src/core/state.js';
-import { STAMINA_BANK, STAMINA_BLACKMARKET, STAMINA_CARD, STAMINA_COMPANY, STAMINA_DRAW, STAMINA_INVEST, STAMINA_MORTGAGE, STAMINA_SELLHOUSE, STAMINA_STOCK, ownable } from './config.mjs';
+import { STAMINA_BANK, STAMINA_BLACKMARKET, STAMINA_CARD, STAMINA_COMPANY, STAMINA_DRAW, STAMINA_INVEST, STAMINA_MORTGAGE, STAMINA_SELLHOUSE, STAMINA_STOCK } from './config.mjs';
 
 // ---------- 回合内操作（op） ----------
 export function handleOp(room, seat, msg) {
@@ -264,52 +264,45 @@ export function playCard(room, p, msg, err) {
   const tiles = g.tiles;
   const item = msg.item;
   if ((p.items[item] || 0) <= 0) { err(tr('server.ops.youDoNotHaveThis')); return ''; }
-  const aliveTarget = (id) => {
-    const t = g.players[id];
-    return t && t.id !== p.id && !t.bankrupt ? t : null;
-  };
-  const tradable = (i, pid) => ownable(tiles[i]) && g.owner[i] === pid && g.houses[i] === 0 && !g.isMortgaged(i);
+  // Same availability rules as the offline hand: never spend a card that would do nothing.
+  const blocked = g.itemBlockReason(p, item);
+  if (blocked) { err(tr(blocked)); return ''; }
+  const aliveTarget = (id) => (g.isValidCardTarget(p, item, { targetId: id }) ? g.players[Number(id)] : null);
 
   switch (item) {
     case 'demolish': {
-      const i = msg.tileIdx;
+      const i = Number(msg.tileIdx);
+      if (!g.isValidCardTarget(p, 'demolish', { tileIdx: i })) { err(tr('server.ops.invalidDemolishTarget')); return ''; }
       const o = g.owner[i];
-      if (!(o >= 0 && o !== p.id && !g.players[o].bankrupt && g.houses[i] > 0)) { err(tr('server.ops.invalidDemolishTarget')); return ''; }
       g.useItem(p, 'demolish');
-      g.houses[i]--;
+      g.playDemolish(p, i);
       return tr('server.ops.playedDemolishOnS', { pName: p.name, tilesName: tiles[i].name, playersName: g.players[o].name });
     }
     case 'equalize': {
       g.useItem(p, 'equalize');
-      const alive = g.alivePlayers();
-      const avg = Math.floor(alive.reduce((s, x) => s + x.money, 0) / alive.length);
-      for (const x of alive) x.money = avg;
+      const avg = g.playEqualize();
       return tr('server.ops.playedWealthEqualizerEveryoneS', { pName: p.name, money: formatMoney(avg) });
     }
     case 'rob': {
       const t = aliveTarget(msg.targetId);
       if (!t) { err(tr('server.ops.invalidHeistTarget')); return ''; }
-      const steal = Math.min(Math.floor(t.money * 0.2), ttc(300));
-      if (steal <= 0) { err(tr('server.ops.targetHasNoCashTo')); return ''; }
       g.useItem(p, 'rob');
-      t.money -= steal;
-      p.money += steal;
+      const steal = g.playRob(p, t);
       return tr('server.ops.playedHeistCardAndStole', { pName: p.name, money: formatMoney(steal), tName: t.name });
     }
     case 'swap': {
-      const a = msg.myTile, b = msg.targetTile;
+      const a = Number(msg.myTile), b = Number(msg.targetTile);
+      if (!g.isValidCardTarget(p, 'swap', { myTile: a, tileIdx: b })) { err(tr('server.ops.invalidLandSwapTarget')); return ''; }
       const tb = g.players[g.owner[b]];
-      if (!(tradable(a, p.id) && tb && tb.id !== p.id && !tb.bankrupt && tradable(b, tb.id))) { err(tr('server.ops.invalidLandSwapTarget')); return ''; }
       g.useItem(p, 'swap');
-      g.owner[a] = tb.id;
-      g.owner[b] = p.id;
+      g.playSwap(p, tb, a, b);
       return tr('server.ops.playedLandSwapTradedFor', { pName: p.name, tilesName: tiles[a].name, tilesName2: tiles[b].name, tbName: tb.name });
     }
     case 'hibernate': {
       const t = aliveTarget(msg.targetId);
       if (!t) { err(tr('server.ops.invalidHibernateTarget')); return ''; }
       g.useItem(p, 'hibernate');
-      t.skipTurns = (t.skipTurns || 0) + 1;
+      g.playHibernate(t);
       return tr('server.ops.playedHibernateWillSkip1', { pName: p.name, tName: t.name });
     }
     case 'bail': {
@@ -340,8 +333,6 @@ export function playCard(room, p, msg, err) {
     case 'poach': {
       const t = aliveTarget(msg.targetId);
       if (!t) { err(tr('server.ops.invalidPoachTarget')); return ''; }
-      const hasItems = Object.values(t.items || {}).some(v => v > 0);
-      if (!hasItems) { err(tr('server.ops.targetHasNoItemCards')); return ''; }
       g.useItem(p, 'poach');
       const stolen = g.playPoach(p, t);
       return stolen
@@ -360,9 +351,12 @@ export function playCard(room, p, msg, err) {
     }
     case 'warp': {
       const tile = Number(msg.tileIdx);
-      if (!(tile >= 0 && g.owner[tile] === p.id)) { err(tr('server.ops.invalidWarpTarget')); return ''; }
+      if (!g.isValidCardTarget(p, 'warp', { tileIdx: tile })) { err(tr('server.ops.invalidWarpTarget')); return ''; }
+      const from = p.position;
       g.useItem(p, 'warp');
       g.playWarp(p, tile);
+      // Move the token on every client (the state snapshot alone does not animate it).
+      room.broadcast({ t: 'tele', player: p.id, from, to: tile, playerName: p.name });
       return tr('server.ops.warpedTo', { pName: p.name, tilesName: tiles[tile].name });
     }
     case 'doubleGo': {

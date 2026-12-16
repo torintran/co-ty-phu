@@ -84,10 +84,10 @@ class HandUI {
     const { pop } = ensureRoot();
     clearTimeout(this._popHideT);
     const status = info.canClick
-      ? { cls: 'ok', text: tr('ui.handUI.clickToPlay') }
+      ? { cls: 'ok', text: info.active ? tr('ui.handUI.activeClickToCancel') : tr('ui.handUI.clickToPlay') }
       : info.isPassive
         ? { cls: 'stock', text: tr('ui.handUI.inventoryCardUsedInBuild') }
-        : { cls: 'off', text: tr('ui.handUI.unavailableInCurrentPhase') };
+        : { cls: 'off', text: info.reason || tr('ui.handUI.unavailableInCurrentPhase') };
     pop.innerHTML = `
       <div class="hcp-inner">
         <div class="hcp-thumb-wrap">
@@ -146,13 +146,20 @@ class HandUI {
 
   /**
    * @param {object} items
-   * @param {{ mode?: string, interactive?: boolean, onUse?: (item:string)=>void|Promise<void> }} opts
+   * @param {{
+   *   mode?: string, interactive?: boolean, onUse?: (item:string)=>void|Promise<void>,
+   *   blockReason?: (item:string)=>string|null, active?: Iterable<string>,
+   * }} opts
+   *   blockReason: translated reason why a card can't be played now (null = playable);
+   *   active: cards switched on for the coming roll (e.g. boost), drawn highlighted.
    */
   setHand(items, opts = {}) {
-    const { mode = 'endTurn', interactive = true, onUse = null } = opts;
+    const { mode = 'endTurn', interactive = true, onUse = null, blockReason = null, active = null } = opts;
+    this._opts = { mode, interactive, onUse, blockReason, active };
     this._mode = mode;
     this._onUse = onUse;
     this._items = items;
+    const activeSet = new Set(active || []);
     const { root } = ensureRoot();
     root.innerHTML = '';
     root.classList.remove('hidden');
@@ -162,12 +169,16 @@ class HandUI {
       const n = items?.[item] || 0;
       if (n <= 0) continue;
       const isPassive = PASSIVE_ITEMS.includes(item);
-      const canClick = interactive && !isPassive && (
-        (mode === 'roll' && (item === 'remote' || item === 'boost'))
+      const rollItem = item === 'remote' || item === 'boost';
+      const phaseOk = (mode === 'roll' && rollItem)
         || (mode === 'endTurn' && PLAYABLE_ITEMS.includes(item))
-        || (mode === 'all' && (PLAYABLE_ITEMS.includes(item) || item === 'remote' || item === 'boost'))
-      );
-      list.push({ item, n, canClick, isPassive });
+        || (mode === 'all' && (PLAYABLE_ITEMS.includes(item) || rollItem));
+      let reason = null;
+      if (!isPassive && phaseOk && blockReason) reason = blockReason(item) || null;
+      else if (!isPassive && !phaseOk && rollItem) reason = tr('ui.handUI.onlyBeforeRolling');
+      else if (!isPassive && !phaseOk) reason = tr('ui.handUI.onlyAfterMoving');
+      const canClick = interactive && !isPassive && phaseOk && !reason;
+      list.push({ item, n, canClick, isPassive, reason, active: activeSet.has(item) });
     }
 
     if (!list.length) {
@@ -194,16 +205,18 @@ class HandUI {
       const meta = ITEMS[info.item] || { name: info.item, icon: '🃏', desc: '' };
       const el = document.createElement('button');
       el.type = 'button';
-      el.className = `hand-card${info.canClick ? ' is-playable' : ' is-locked'}${info.isPassive ? ' is-passive' : ''}`;
+      el.className = `hand-card${info.canClick ? ' is-playable' : ' is-locked'}${info.isPassive ? ' is-passive' : ''}${info.active ? ' is-active' : ''}`;
       el.style.setProperty('--x', `${x}px`);
       el.style.setProperty('--rot', `${rot}deg`);
       el.style.setProperty('--arc-y', `${arcY}px`);
       el.style.setProperty('--i', String(i));
       el.style.zIndex = String(20 + i);
       el.dataset.item = info.item;
-      // 可出的牌始终可点；锁定牌 pointer-events 由 CSS 处理，避免挡住邻居
-      el.disabled = !info.canClick || this._busy;
-      el.setAttribute('aria-disabled', info.canClick ? 'false' : 'true');
+      // Locked cards stay focusable/hoverable (aria-disabled, not disabled) so their reason can be read.
+      el.disabled = info.canClick && this._busy;
+      el.setAttribute('aria-disabled', info.canClick && !this._busy ? 'false' : 'true');
+      if (info.active) el.setAttribute('aria-pressed', 'true');
+      el.setAttribute('aria-label', `${meta.name}${info.n > 1 ? ` ×${info.n}` : ''}. ${info.canClick ? (info.active ? tr('ui.handUI.activeClickToCancel') : tr('ui.handUI.clickToPlay')) : (info.reason || tr('ui.handUI.inventoryCardUsedInBuild'))}`);
       // 不用原生 title（字太小），改用手牌信息卡
       el.removeAttribute('title');
       el.innerHTML = `
@@ -242,7 +255,7 @@ class HandUI {
           e.preventDefault();
           e.stopPropagation();
           this.hideCardPop(0);
-          this._click(info.item, el);
+          this._click(info.item);
         };
       }
       root.appendChild(el);
@@ -263,23 +276,25 @@ class HandUI {
 
   refresh() {
     this.hideCardPop(0);
-    if (this._items) {
-      this.setHand(this._items, { mode: this._mode, interactive: !!this._onUse, onUse: this._onUse });
-    }
+    if (this._items) this.setHand(this._items, this._opts || { mode: this._mode, interactive: !!this._onUse, onUse: this._onUse });
   }
 
-  async _click(item, el) {
+  /**
+   * A click only starts the card's flow (target pickers etc.). The "played" animation is shown by the
+   * caller once the card has really been used, so cancelling a picker shows nothing.
+   */
+  async _click(item) {
     if (this._busy || !this._onUse) return;
     this._busy = true;
-    // 锁定全部手牌，避免连点
+    // Lock the whole hand until the flow finishes, so a second card can't be started mid-pick.
     document.querySelectorAll('#hand-fan .hand-card').forEach(b => { b.disabled = true; });
+    const onUse = this._onUse;
     try {
-      await this.playCastFx(item, el);
-      await this._onUse(item);
+      await onUse(item);
     } finally {
       this._busy = false;
-      // 调用方会 refresh；若未刷新则恢复
-      if (this._items) this.setHand(this._items, { mode: this._mode, interactive: !!this._onUse, onUse: this._onUse });
+      // The caller usually re-renders the hand; if it didn't (and the hand wasn't cleared), unlock it.
+      if (this._items && this._onUse === onUse) this.refresh();
     }
   }
 

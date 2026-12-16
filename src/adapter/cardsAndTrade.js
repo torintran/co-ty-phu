@@ -6,177 +6,138 @@ import { ITEMS } from '../data/tiles.js';
 import { PLAYER_COLORS_CSS } from '../three/world.js';
 
 export class CardsTradeMixin {
-  /** 全场可见出牌（列表高亮；HUD 已在 handUI 播过时可 silent） */
-  async _announceCast(p, item, { silent = true, skipFx = true } = {}) {
-    // 人类手牌路径已播 cast，这里默认只刷新列表高亮；AI/联机观众 skipFx=false
+  /** Everyone sees the card: player-list highlight plus the centre-screen "played" animation. */
+  async _announceCast(p, item, { silent = true, skipFx = false } = {}) {
     try { await this.ui.showItemCast?.(p, item, { silent, skipFx }); } catch { /* */ }
   }
 
-  /** 人类玩家打出主动卡（含目标选择流程），返回 Promise（完成后刷新牌角标） */
+  /** Translated reason why `p` can't play `item` now, or null (shown on locked hand cards). */
+  cardBlockText(p, item) {
+    const key = this.g.itemBlockReason(p, item);
+    return key ? tr(key) : null;
+  }
+
+  /** Lets the human pick a target player for `item`; only players the card can affect are offered. */
+  _pickCardPlayer(p, item, titleKey) {
+    const targets = this.g.cardTargetPlayers(p, item);
+    return this.ui.askPlayer(tr(titleKey), targets);
+  }
+
+  /**
+   * Human plays an active card from the hand. Every target picker is awaited, the card is spent only
+   * after the choice is confirmed and still valid, and the "played" animation runs after the effect.
+   * @returns {Promise<boolean>} true when the card was played
+   */
   async useCard(p, item) {
-    if (this.ui.modalOpen || (p.items[item] || 0) <= 0) return;
-    const tiles = this.g.tiles || TILES;
-    const groups = this.g.groups || INDUSTRIES;
-    const opponents = this.g.players.filter(o => o.id !== p.id && !o.bankrupt);
+    if (this.ui.modalOpen || (p.items[item] || 0) <= 0) return false;
+    const g = this.g;
+    const tiles = g.tiles || TILES;
+    const groups = g.groups || INDUSTRIES;
+    const blocked = this.cardBlockText(p, item);
+    if (blocked) { this.ui.toast(blocked); return false; }
+
+    const played = async (logText, cls, sound) => {
+      await this._announceCast(p, item);
+      this.log(logText, cls);
+      if (sound) soundManager.play(sound);
+      this.update();
+      return true;
+    };
+
     switch (item) {
-      case 'demolish':
-        this.ui.openDemolish(this.g, p, async (tileIdx) => {
-          if (!this.g.useItem(p, 'demolish')) return;
-          this.g.houses[tileIdx]--;
-          const owner = this.g.players[this.g.owner[tileIdx]];
-          await this._announceCast(p, item);
-          this.log(tr('adapter.cardsAndTrade.playedDemolishOnS', { pName: p.name, tilesName: tiles[tileIdx].name, ownerName: owner?.name }), 'bad');
-          soundManager.play('pay');
-          this.update();
-        });
-        break;
-      case 'equalize':
-        if (!this.g.useItem(p, 'equalize')) return;
-        {
-          const avg = this.g.playEqualize();
-          await this._announceCast(p, item);
-          this.log(tr('adapter.cardsAndTrade.playedWealthEqualizerEveryoneS', { pName: p.name, money: formatMoney(avg) }), 'card');
-          soundManager.play('coin');
-          this.update();
-        }
-        break;
+      case 'demolish': {
+        const tileIdx = await this.ui.openDemolish(g, p);
+        if (tileIdx == null || !g.isValidCardTarget(p, 'demolish', { tileIdx })) return false;
+        const owner = g.players[g.owner[tileIdx]];
+        if (!g.useItem(p, 'demolish')) return false;
+        g.playDemolish(p, tileIdx);
+        return played(tr('adapter.cardsAndTrade.playedDemolishOnS', { pName: p.name, tilesName: tiles[tileIdx].name, ownerName: owner?.name }), 'bad', 'pay');
+      }
+      case 'equalize': {
+        if (!g.useItem(p, 'equalize')) return false;
+        const avg = g.playEqualize();
+        return played(tr('adapter.cardsAndTrade.playedWealthEqualizerEveryoneS', { pName: p.name, money: formatMoney(avg) }), 'card', 'coin');
+      }
       case 'rob': {
-        if (!opponents.length) { this.ui.toast(tr('adapter.cardsAndTrade.noOpponentsToRob')); return; }
-        const id = await this.ui.askPlayer(tr('adapter.cardsAndTrade.heistCardPickTarget'), opponents);
-        if (id == null) return;
-        if (!this.g.useItem(p, 'rob')) return;
-        const t = this.g.players[id];
-        const amt = this.g.playRob(p, t);
-        await this._announceCast(p, item);
-        this.log(tr('adapter.cardsAndTrade.stoleFrom', { pName: p.name, money: formatMoney(amt), tName: t.name }), 'bad');
-        soundManager.play('rob');
-        this.update();
-        break;
+        const id = await this._pickCardPlayer(p, 'rob', 'adapter.cardsAndTrade.heistCardPickTarget');
+        if (id == null || !g.isValidCardTarget(p, 'rob', { targetId: id })) return false;
+        if (!g.useItem(p, 'rob')) return false;
+        const t = g.players[id];
+        const amt = g.playRob(p, t);
+        return played(tr('adapter.cardsAndTrade.stoleFrom', { pName: p.name, money: formatMoney(amt), tName: t.name }), 'bad', 'rob');
       }
       case 'hibernate': {
-        if (!opponents.length) { this.ui.toast(tr('adapter.cardsAndTrade.noOpponentsToHibernate')); return; }
-        const id = await this.ui.askPlayer(tr('adapter.cardsAndTrade.hibernatePickTarget'), opponents);
-        if (id == null) return;
-        if (!this.g.useItem(p, 'hibernate')) return;
-        const t = this.g.players[id];
-        this.g.playHibernate(t);
-        await this._announceCast(p, item);
-        this.log(tr('adapter.cardsAndTrade.putToSleepSkippingTheir', { pName: p.name, tName: t.name }), 'card');
-        soundManager.play('jail');
-        this.update();
-        break;
+        const id = await this._pickCardPlayer(p, 'hibernate', 'adapter.cardsAndTrade.hibernatePickTarget');
+        if (id == null || !g.isValidCardTarget(p, 'hibernate', { targetId: id })) return false;
+        if (!g.useItem(p, 'hibernate')) return false;
+        const t = g.players[id];
+        g.playHibernate(t);
+        return played(tr('adapter.cardsAndTrade.putToSleepSkippingTheir', { pName: p.name, tName: t.name }), 'card', 'jail');
       }
-      case 'swap':
-        this.ui.openSwap(this.g, p, async ({ targetId, myTile, theirTile }) => {
-          if (!this.g.useItem(p, 'swap')) return;
-          const t = this.g.players[targetId];
-          if (this.g.playSwap(p, t, myTile, theirTile)) {
-            await this._announceCast(p, item);
-            this.log(tr('adapter.cardsAndTrade.swappedForS', { pName: p.name, tilesName: tiles[myTile].name, tilesName2: tiles[theirTile].name, tName: t.name }), 'good');
-            soundManager.play('trade');
-            this.update();
-          }
-        });
-        break;
+      case 'swap': {
+        const pick = await this.ui.openSwap(g, p);
+        if (!pick) return false;
+        const { targetId, myTile, theirTile } = pick;
+        if (!g.isValidCardTarget(p, 'swap', { myTile, tileIdx: theirTile })) return false;
+        const t = g.players[targetId];
+        if (!t || g.owner[theirTile] !== t.id || !g.useItem(p, 'swap')) return false;
+        g.playSwap(p, t, myTile, theirTile);
+        return played(tr('adapter.cardsAndTrade.swappedForS', { pName: p.name, tilesName: tiles[myTile].name, tilesName2: tiles[theirTile].name, tName: t.name }), 'good', 'trade');
+      }
       case 'intel': {
-        const keys = this.g.stockIndustries();
+        const keys = g.stockIndustries();
         const mode = await this.ui.askChoice(tr('common.newsDirection'), [
           { id: 'up', label: tr('adapter.cardsAndTrade.publishBullishNews') },
           { id: 'down', label: tr('adapter.cardsAndTrade.publishBearishNews') },
         ]);
-        if (!mode) return;
-        const ind = await this.ui.askIndustry(keys, this.g);
-        if (!ind) return;
-        if (!this.g.useItem(p, 'intel')) return;
-        const n = this.g.applyNews(ind, mode);
-        if (n) {
-          await this._announceCast(p, item);
-          const grp = groups[ind] || { icon: '📰', name: ind };
-          this.log(tr('adapter.cardsAndTrade.publishedNews', { pName: p.name, v: mode === 'up' ? tr('adapter.cardsAndTrade.publishedNews.bullish') : tr('adapter.cardsAndTrade.publishedNews.bearish'), grpIcon: grp.icon, grpName: grp.name, nFrom: n.from.toFixed(2), nTo: n.to.toFixed(2) }), 'card');
-          soundManager.play('news');
-          this.update();
-        }
-        break;
+        if (!mode) return false;
+        const ind = await this.ui.askIndustry(keys, g);
+        if (!ind) return false;
+        if (!keys.includes(ind) || !g.useItem(p, 'intel')) return false;
+        const n = g.applyNews(ind, mode);
+        const grp = groups[ind] || { icon: '📰', name: ind };
+        return played(tr('adapter.cardsAndTrade.publishedNews', { pName: p.name, v: mode === 'up' ? tr('adapter.cardsAndTrade.publishedNews.bullish') : tr('adapter.cardsAndTrade.publishedNews.bearish'), grpIcon: grp.icon, grpName: grp.name, nFrom: n.from.toFixed(2), nTo: n.to.toFixed(2) }), 'card', 'news');
       }
       case 'bail':
-        if (!p.inJail) { this.ui.toast(tr('adapter.cardsAndTrade.notInCustodyNoBail')); return; }
-        if (!this.g.useItem(p, 'bail')) return;
-        this.g.playBail(p);
-        await this._announceCast(p, item);
-        this.log(tr('common.usedBailOrderToLeave', { pName: p.name }), 'good');
-        soundManager.play('coin');
-        this.update();
-        break;
+        if (!g.useItem(p, 'bail')) return false;
+        g.playBail(p);
+        return played(tr('common.usedBailOrderToLeave', { pName: p.name }), 'good', 'coin');
       case 'subsidy':
-        if (!this.g.useItem(p, 'subsidy')) return;
-        this.g.playSubsidy(p);
-        await this._announceCast(p, item);
-        this.log(tr('common.claimedStateSubsidy', { pName: p.name, money: formatMoney(2000000) }), 'good');
-        soundManager.play('coin');
-        this.update();
-        break;
-      case 'debtCut':
-        if (!this.g.useItem(p, 'debtCut')) return;
-        const cut = this.g.playDebtCut(p);
-        await this._announceCast(p, item);
-        this.log(
-          cut > 0
-            ? tr('adapter.cardsAndTrade.usedDebtReliefCuttingDebt', { pName: p.name, money: formatMoney(cut) })
-            : tr('adapter.cardsAndTrade.hasNoDebtToCut', { pName: p.name }),
-          'card',
-        );
-        soundManager.play('coin');
-        this.update();
-        break;
+        if (!g.useItem(p, 'subsidy')) return false;
+        g.playSubsidy(p);
+        return played(tr('common.claimedStateSubsidy', { pName: p.name, money: formatMoney(ttc(200)) }), 'good', 'coin');
+      case 'debtCut': {
+        if (!g.useItem(p, 'debtCut')) return false;
+        const cut = g.playDebtCut(p);
+        return played(tr('adapter.cardsAndTrade.usedDebtReliefCuttingDebt', { pName: p.name, money: formatMoney(cut) }), 'card', 'coin');
+      }
       case 'audit': {
-        if (!opponents.length) { this.ui.toast(tr('adapter.cardsAndTrade.noOpponentsToAudit')); return; }
-        const aid = await this.ui.askPlayer(tr('adapter.cardsAndTrade.taxAuditPickTarget'), opponents);
-        if (aid == null) return;
-        if (!this.g.useItem(p, 'audit')) return;
-        const t = this.g.players[aid];
-        this.g.playAudit(p, t);
-        await this._announceCast(p, item);
-        this.log(tr('adapter.cardsAndTrade.launchedTaxAuditOnForcing', { pName: p.name, tName: t.name, money: formatMoney(ttc(150)) }), 'bad');
-        soundManager.play('pay');
-        this.update();
-        break;
+        const id = await this._pickCardPlayer(p, 'audit', 'adapter.cardsAndTrade.taxAuditPickTarget');
+        if (id == null || !g.isValidCardTarget(p, 'audit', { targetId: id })) return false;
+        if (!g.useItem(p, 'audit')) return false;
+        const t = g.players[id];
+        g.playAudit(p, t);
+        return played(tr('adapter.cardsAndTrade.launchedTaxAuditOnForcing', { pName: p.name, tName: t.name, money: formatMoney(ttc(150)) }), 'bad', 'pay');
       }
       case 'poach': {
-        const hasItems = opponents.filter(o => Object.values(o.items || {}).some(v => v > 0));
-        if (!hasItems.length) { this.ui.toast(tr('adapter.cardsAndTrade.noRivalHoldsAnyItem')); return; }
-        const pid = await this.ui.askPlayer(tr('adapter.cardsAndTrade.poachCardPickTarget'), hasItems);
-        if (pid == null) return;
-        if (!this.g.useItem(p, 'poach')) return;
-        const t = this.g.players[pid];
-        const stolen = this.g.playPoach(p, t);
-        await this._announceCast(p, item);
-        if (stolen) {
-          const meta = ITEMS[stolen] || { icon: '🃏', name: stolen };
-          this.log(tr('adapter.cardsAndTrade.poached1From', { pName: p.name, tName: t.name, metaIcon: meta.icon, metaName: meta.name }), 'card');
-        }
-        soundManager.play('rob');
-        this.update();
-        break;
+        const id = await this._pickCardPlayer(p, 'poach', 'adapter.cardsAndTrade.poachCardPickTarget');
+        if (id == null || !g.isValidCardTarget(p, 'poach', { targetId: id })) return false;
+        if (!g.useItem(p, 'poach')) return false;
+        const t = g.players[id];
+        const stolen = g.playPoach(p, t);
+        const meta = ITEMS[stolen] || { icon: '🃏', name: stolen };
+        return played(tr('adapter.cardsAndTrade.poached1From', { pName: p.name, tName: t.name, metaIcon: meta.icon, metaName: meta.name }), 'card', 'rob');
       }
       case 'hedge':
-        if (!this.g.useItem(p, 'hedge')) return;
-        this.g.playHedge(p);
-        await this._announceCast(p, item);
-        this.log(tr('adapter.cardsAndTrade.activatedRentHedgeNextRent', { pName: p.name }), 'card');
-        soundManager.play('click');
-        this.update();
-        break;
+        if (!g.useItem(p, 'hedge')) return false;
+        g.playHedge(p);
+        return played(tr('adapter.cardsAndTrade.activatedRentHedgeNextRent', { pName: p.name }), 'card', 'click');
       case 'rush':
-        if (!this.g.useItem(p, 'rush')) return;
-        this.g.playRush(p);
-        await this._announceCast(p, item);
-        this.log(tr('adapter.cardsAndTrade.activatedFastTrackBuildNext', { pName: p.name }), 'card');
-        soundManager.play('click');
-        this.update();
-        break;
+        if (!g.useItem(p, 'rush')) return false;
+        g.playRush(p);
+        return played(tr('adapter.cardsAndTrade.activatedFastTrackBuildNext', { pName: p.name }), 'card', 'click');
       case 'warp': {
-        const warps = this.g.playerProperties(p.id);
-        if (!warps.length) { this.ui.toast(tr('adapter.cardsAndTrade.youOwnNoPropertyTo')); return; }
+        const warps = g.cardTargetTiles(p, 'warp');
         const tileIdx = await this.ui.openPickOverlay({
           title: tr('adapter.cardsAndTrade.warpCardPickDestination'),
           sub: tr('adapter.cardsAndTrade.teleportToOneOfYour'),
@@ -184,52 +145,40 @@ export class CardsTradeMixin {
             id: i, label: tiles[i].name, icon: '🏢', meta: formatMoney(tiles[i].price),
           })),
         });
-        if (tileIdx == null) return;
-        if (!this.g.useItem(p, 'warp')) return;
-        this.g.playWarp(p, +tileIdx);
+        if (tileIdx == null || !g.isValidCardTarget(p, 'warp', { tileIdx })) return false;
+        if (!g.useItem(p, 'warp')) return false;
+        const from = p.position;
+        g.playWarp(p, +tileIdx);
         await this._announceCast(p, item);
+        await this.animateTeleport(p, from, p.position); // move the 3D token too
         this.log(tr('common.warpedTo', { pName: p.name, tilesName: tiles[+tileIdx].name }), 'card');
         soundManager.play('click');
         this.update();
-        break;
+        return true;
       }
       case 'doubleGo':
-        if (!this.g.useItem(p, 'doubleGo')) return;
-        this.g.playDoubleGo(p);
-        await this._announceCast(p, item);
-        this.log(tr('adapter.cardsAndTrade.activatedDoubleGoBonusNext', { pName: p.name }), 'card');
-        soundManager.play('coin');
-        this.update();
-        break;
+        if (!g.useItem(p, 'doubleGo')) return false;
+        g.playDoubleGo(p);
+        return played(tr('adapter.cardsAndTrade.activatedDoubleGoBonusNext', { pName: p.name }), 'card', 'coin');
       case 'freeze': {
-        if (!opponents.length) { this.ui.toast(tr('adapter.cardsAndTrade.noOpponentsToFreeze')); return; }
-        const fid = await this.ui.askPlayer(tr('adapter.cardsAndTrade.buildFreezePickTarget'), opponents);
-        if (fid == null) return;
-        if (!this.g.useItem(p, 'freeze')) return;
-        const ft = this.g.players[fid];
-        this.g.playFreeze(p, ft);
-        await this._announceCast(p, item);
-        this.log(tr('adapter.cardsAndTrade.issuedBuildFreezeOnFor', { pName: p.name, ftName: ft.name }), 'bad');
-        soundManager.play('jail');
-        this.update();
-        break;
+        const id = await this._pickCardPlayer(p, 'freeze', 'adapter.cardsAndTrade.buildFreezePickTarget');
+        if (id == null || !g.isValidCardTarget(p, 'freeze', { targetId: id })) return false;
+        if (!g.useItem(p, 'freeze')) return false;
+        const ft = g.players[id];
+        g.playFreeze(p, ft);
+        return played(tr('adapter.cardsAndTrade.issuedBuildFreezeOnFor', { pName: p.name, ftName: ft.name }), 'bad', 'jail');
       }
-      case 'equalizeDebt':
-        if (!this.g.useItem(p, 'equalizeDebt')) return;
-        const avgDebt = this.g.playEqualizeDebt();
-        await this._announceCast(p, item);
-        this.log(tr('common.playedDebtEqualizerAllDebt', { pName: p.name, money: formatMoney(avgDebt) }), 'card');
-        soundManager.play('coin');
-        this.update();
-        break;
+      case 'equalizeDebt': {
+        if (!g.useItem(p, 'equalizeDebt')) return false;
+        const avgDebt = g.playEqualizeDebt();
+        return played(tr('common.playedDebtEqualizerAllDebt', { pName: p.name, money: formatMoney(avgDebt) }), 'card', 'coin');
+      }
       case 'reverse':
-        if (!this.g.useItem(p, 'reverse')) return;
-        this.g.playReverse(p);
-        await this._announceCast(p, item);
-        this.log(tr('adapter.cardsAndTrade.activatedReverseCardNextRoll', { pName: p.name }), 'card');
-        soundManager.play('click');
-        this.update();
-        break;
+        if (!g.useItem(p, 'reverse')) return false;
+        g.playReverse(p);
+        return played(tr('adapter.cardsAndTrade.activatedReverseCardNextRoll', { pName: p.name }), 'card', 'click');
+      default:
+        return false;
     }
   }
 

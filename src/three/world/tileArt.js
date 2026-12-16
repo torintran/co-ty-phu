@@ -53,6 +53,14 @@ export const TILE_TYPE_HEX = {
 
 const hexCss = (hex) => `#${(hex >>> 0).toString(16).padStart(6, '0').slice(-6)}`;
 
+/** Dark or white text, whichever reads better on a CSS colour (hex or hsl). */
+export function readableInk(css) {
+  const c = new THREE.Color();
+  try { c.setStyle(css); } catch { return '#ffffff'; }
+  const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; // linear
+  return lum > 0.32 ? '#13233a' : '#ffffff';
+}
+
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -84,7 +92,9 @@ export const TILE_LAYOUT = { size: 512, band: 128, iconY: 214, nameY: 352, price
  * @param {object} t
  * @param {number} [idx=-1]
  * @param {object} [groups=INDUSTRIES]
- * @param {{ hasProp?: boolean }} [opts]
+ * When the tile is owned, the card gets a thick frame in the owner's colour and the price pill
+ * becomes a name ribbon in that colour; a mortgaged tile is greyed and stamped.
+ * @param {{ hasProp?: boolean, owner?: { name: string, css: string } | null, mortgaged?: boolean }} [opts]
  */
 export function makeTileTopTexture(t, idx = -1, groups = INDUSTRIES, opts = {}) {
   const { size: S, band, iconY, nameY, priceY } = TILE_LAYOUT;
@@ -160,8 +170,23 @@ export function makeTileTopTexture(t, idx = -1, groups = INDUSTRIES, opts = {}) 
   ctx.fillStyle = '#13233a';
   lines.forEach((ln, i) => ctx.fillText(ln, S / 2, y0 + i * lineH, maxW));
 
-  // price / tax pill
-  if (price) {
+  const owner = opts.owner && opts.owner.css ? opts.owner : null;
+  if (owner) {
+    // owner ribbon in the player's colour, replacing the price
+    const label = `🚩 ${owner.name || ''}`.trim();
+    const { fs: ofs } = fitText(ctx, label, S - 110, 46, 28, 1);
+    ctx.font = `800 ${ofs}px ${CANVAS_FONT}`;
+    const w = Math.min(S - 40, ctx.measureText(label).width + 70);
+    roundRect(ctx, (S - w) / 2, priceY - 40, w, 80, 40);
+    ctx.fillStyle = owner.css;
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.stroke();
+    ctx.fillStyle = readableInk(owner.css);
+    ctx.fillText(label, S / 2, priceY + 2, w - 30);
+  } else if (price) {
+    // price / tax pill
     ctx.font = `800 48px ${CANVAS_FONT}`;
     const w = Math.min(S - 60, ctx.measureText(price).width + 70);
     roundRect(ctx, (S - w) / 2, priceY - 37, w, 74, 37);
@@ -171,10 +196,50 @@ export function makeTileTopTexture(t, idx = -1, groups = INDUSTRIES, opts = {}) 
     ctx.fillText(price, S / 2, priceY + 2, w - 24);
   }
 
-  // thin frame
-  ctx.strokeStyle = 'rgba(19, 35, 58, 0.55)';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(3, 3, S - 6, S - 6);
+  if (owner && opts.mortgaged) {
+    // grey wash + hatch + stamp: the owner keeps it, but it collects no rent
+    ctx.fillStyle = 'rgba(70, 76, 88, 0.42)';
+    ctx.fillRect(0, 0, S, S);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 10;
+    for (let x = -S; x < S; x += 44) {
+      ctx.beginPath();
+      ctx.moveTo(x, S);
+      ctx.lineTo(x + S, 0);
+      ctx.stroke();
+    }
+    ctx.translate(S / 2, nameY - 70);
+    ctx.rotate(-0.22);
+    const stamp = String(opts.mortgagedLabel || 'MORTGAGED').toUpperCase();
+    const { fs: sfs } = fitText(ctx, stamp, S - 120, 56, 30, 1, 900);
+    ctx.font = `900 ${sfs}px ${CANVAS_FONT}`;
+    const sw = Math.min(S - 70, ctx.measureText(stamp).width + 56);
+    roundRect(ctx, -sw / 2, -sfs * 0.85, sw, sfs * 1.7, 14);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.fill();
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#b3261e';
+    ctx.stroke();
+    ctx.fillStyle = '#b3261e';
+    ctx.fillText(stamp, 0, 3, sw - 30);
+    ctx.restore();
+  }
+
+  if (owner) {
+    // thick frame in the owner's colour so ownership reads from across the board
+    ctx.strokeStyle = owner.css;
+    ctx.lineWidth = 28;
+    ctx.strokeRect(14, 14, S - 28, S - 28);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(30, 30, S - 60, S - 60);
+  } else {
+    // thin frame
+    ctx.strokeStyle = 'rgba(19, 35, 58, 0.55)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, S - 6, S - 6);
+  }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;

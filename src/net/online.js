@@ -6,7 +6,7 @@ import {
   formatMoney, ttc, GO_SALARY, STAMINA_MAX, STAMINA_DICE,
 } from '../core/state.js';
 import { ITEMS, PLAYABLE_ITEMS, MAX_SHARES_PER_IND, HAND_CAP } from '../data/tiles.js';
-import { PLAYER_COLORS, PLAYER_COLORS_CSS, TOKEN_NAMES } from '../three/world.js';
+import { PLAYER_COLORS, PLAYER_COLORS_CSS, TOKEN_NAMES, ownerInfo } from '../three/world.js';
 import { getMap, listMaps, getGameMode, DEFAULT_MAP_ID } from '../maps/registry.js';
 import { setActiveCurrency } from '../data/currency.js';
 import { tr, onLangChange } from '../i18n/index.js';
@@ -329,8 +329,7 @@ export async function startOnline(world, ui) {
   function renderMirror() {
     const tiles = mirror.tiles || TILES;
     for (let i = 0; i < tiles.length; i++) {
-      const o = mirror.owner[i];
-      world.setOwner(i, o >= 0 ? PLAYER_COLORS[o] : null);
+      world.setOwner(i, ownerInfo(mirror, i));
       world.setHouses(i, mirror.houses[i]);
     }
     for (const p of mirror.players) {
@@ -956,9 +955,11 @@ export async function startOnline(world, ui) {
       .filter((k) => (p.items[k] || 0) > 0)
       .map((k) => {
         const c = ITEMS[k] || { icon: '🃏', name: k, desc: '' };
-        return `<div class="panel-row">
-          <span class="grow">${c.icon} ${c.name} ×${p.items[k]} <small class="muted">${c.desc}</small></span>
-          <button data-card="${k}">${tr('online.use')}</button>
+        // Same availability rules as the server: a card that would do nothing is shown greyed with the reason.
+        const why = mirror.itemBlockReason?.(p, k);
+        return `<div class="panel-row${why ? ' is-locked' : ''}">
+          <span class="grow">${c.icon} ${c.name} ×${p.items[k]} <small class="muted">${c.desc}</small>${why ? `<br><small class="card-block-reason">⛔ ${tr(why)}</small>` : ''}</span>
+          <button data-card="${k}" ${why ? 'disabled' : ''}>${tr('online.use')}</button>
         </div>`;
       }).join('');
     openModal(`
@@ -1061,12 +1062,14 @@ export async function startOnline(world, ui) {
     const tiles = mirror.tiles || TILES;
     const groups = mirror.groups || INDUSTRIES;
     const back = () => renderCards();
+    const why = mirror.itemBlockReason?.(p, item);
+    if (why) { ui.toast(tr(why)); return; }
     if (item === 'equalize') {
       send({ t: 'op', op: 'playCard', item: 'equalize' });
       return;
     }
     if (item === 'rob' || item === 'hibernate') {
-      const targets = mirror.players.filter(q => q.id !== mySeat && !q.bankrupt);
+      const targets = mirror.cardTargetPlayers(p, item);
       pickRow(tr('online.chooseTargetPlayer'), targets.map(q => ({
         label: `${q.name} (${tr('common.cash')} ${formatMoney(q.money)})`,
         cb: () => send({ t: 'op', op: 'playCard', item, targetId: q.id }),
@@ -1074,16 +1077,10 @@ export async function startOnline(world, ui) {
       return;
     }
     if (item === 'demolish') {
-      const targets = [];
-      for (const q of mirror.players) {
-        if (q.id === mySeat || q.bankrupt) continue;
-        for (const i of mirror.playerProperties(q.id)) {
-          if (mirror.houses[i] > 0) targets.push({ i, owner: q });
-        }
-      }
+      const targets = mirror.cardTargetTiles(p, 'demolish').map(i => ({ i, owner: mirror.players[mirror.owner[i]] }));
       if (!targets.length) { ui.toast(tr('common.noBuildingsToDemolish')); return; }
       targets.sort((a, b) => mirror.houses[b.i] - mirror.houses[a.i]);
-      pickRow(tr('online.chooseTargetBuilding'), targets.slice(0, 8).map(({ i, owner }) => ({
+      pickRow(tr('online.chooseTargetBuilding'), targets.map(({ i, owner }) => ({
         label: `${tiles[i].name} (${owner.name}, ${mirror.houses[i] >= 5 ? tr('common.landmark') : tr('online.lv', { mirrorHouses: mirror.houses[i] })})`,
         cb: () => send({ t: 'op', op: 'playCard', item: 'demolish', tileIdx: i }),
       })), back);
@@ -1126,7 +1123,7 @@ export async function startOnline(world, ui) {
       return;
     }
     if (item === 'audit' || item === 'freeze') {
-      const targets = mirror.players.filter(q => q.id !== mySeat && !q.bankrupt);
+      const targets = mirror.cardTargetPlayers(p, item);
       pickRow(tr('online.chooseTargetPlayer'), targets.map(q => ({
         label: `${q.name} (${tr('common.cash')} ${formatMoney(q.money)})`,
         cb: () => send({ t: 'op', op: 'playCard', item, targetId: q.id }),
@@ -1134,7 +1131,7 @@ export async function startOnline(world, ui) {
       return;
     }
     if (item === 'poach') {
-      const targets = mirror.players.filter(q => q.id !== mySeat && !q.bankrupt && Object.values(q.items || {}).some(v => v > 0));
+      const targets = mirror.cardTargetPlayers(p, 'poach');
       if (!targets.length) { ui.toast(tr('online.noRivalHoldsAnyItem')); return; }
       pickRow(tr('online.chooseTargetPlayer'), targets.map(q => ({
         label: `${q.name}`,

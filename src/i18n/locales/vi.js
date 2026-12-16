@@ -1015,6 +1015,19 @@ export default {
 
   // ---- rules.items ----
   'rules.items.empty': '(Trống)',
+  'rules.items.blocked.none': 'Bạn không có thẻ này',
+  'rules.items.blocked.passive': 'Thẻ lưu kho, được dùng tự động khi cần',
+  'rules.items.blocked.noCashTarget': 'Không đối thủ nào còn tiền mặt để cướp',
+  'rules.items.blocked.noCardTarget': 'Không đối thủ nào đang giữ thẻ',
+  'rules.items.blocked.noOpponent': 'Không còn đối thủ nào để chọn',
+  'rules.items.blocked.noOwnSwappable': 'Bạn chưa có ô nào đổi được (chưa xây và chưa thế chấp)',
+  'rules.items.blocked.noRivalSwappable': 'Đối thủ không có ô nào đổi được',
+  'rules.items.blocked.noBuilding': 'Đối thủ chưa xây công trình nào để phá',
+  'rules.items.blocked.noProperty': 'Bạn chưa sở hữu ô nào để dịch chuyển tới',
+  'rules.items.blocked.notInJail': 'Bạn không bị giữ ở Cục Giám sát',
+  'rules.items.blocked.noDebt': 'Bạn không có khoản nợ nào',
+  'rules.items.blocked.alreadyActive': 'Hiệu ứng của thẻ này đang bật, dùng thêm sẽ mất thẻ vô ích',
+  'rules.items.blocked.noEffect': 'Lúc này thẻ không tạo ra thay đổi nào',
 
   // ---- rules.property ----
   'rules.property.bought': 'Mua {tName}',
@@ -1307,6 +1320,9 @@ export default {
   'ui.handUI.inventoryCardUsedInBuild': 'Thẻ lưu kho · Tiêu hao khi xây dựng / lập công ty',
   'ui.handUI.unavailableInCurrentPhase': 'Không thể dùng ở giai đoạn này',
   'ui.handUI.noDescription': 'Chưa có mô tả',
+  'ui.handUI.activeClickToCancel': 'Đang bật cho lượt đổ tới · Nhấn để tắt',
+  'ui.handUI.onlyBeforeRolling': 'Chỉ dùng trước khi đổ xúc xắc',
+  'ui.handUI.onlyAfterMoving': 'Dùng sau khi đã đi xong (trước khi kết thúc lượt)',
 
   // ---- ui.hud ----
   'ui.hud.thinkingSOwnsPropertyRent': 'Suy nghĩ {sec}s · Có BĐS · Miễn tiền thuê',
@@ -1318,6 +1334,8 @@ export default {
   'ui.hud.lowStamina': 'Thiếu thể lực ({v}/{STAMINA_MAX})',
   'ui.hud.lowCash': 'Thiếu tiền mặt ({money})',
   'ui.hud.noCards': 'Không có bài',
+  'ui.hud.propertiesOwned': 'Tài sản đang sở hữu',
+  'ui.hud.noPropertiesYet': 'Chưa sở hữu ô nào',
   'ui.hud.rank': 'Hạng {rank}',
   'ui.hud.ledger': 'Sổ thu chi',
   'ui.hud.cash': 'Tiền',

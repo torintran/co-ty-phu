@@ -174,6 +174,118 @@ export class ItemsMixin {
     return listed;
   }
 
+  // ---------- Card targets and availability (shared by offline UI, online server and AI) ----------
+  /** Opponents a card can be aimed at: alive, not the caster, and the card would actually do something. */
+  cardTargetPlayers(caster, item) {
+    const opp = this.players.filter(o => o.id !== caster.id && !o.bankrupt);
+    switch (item) {
+      case 'rob': return opp.filter(o => this.robAmount(o) > 0);
+      case 'poach': return opp.filter(o => this.countItems(o) > 0);
+      case 'swap': return opp.filter(o => this.playerProperties(o.id).some(i => this.canSwapTile(o, i)));
+      case 'hibernate': case 'audit': case 'freeze': return opp;
+      default: return [];
+    }
+  }
+
+  /** Tiles a card can be aimed at (demolish: rivals' buildings; warp and swap: the caster's own tiles). */
+  cardTargetTiles(caster, item, ownerId = null) {
+    const tiles = this.tiles || [];
+    if (item === 'demolish') {
+      const out = [];
+      for (let i = 0; i < tiles.length; i++) {
+        const o = this.owner[i];
+        if (o >= 0 && o !== caster.id && !this.players[o]?.bankrupt && this.houses[i] > 0) out.push(i);
+      }
+      return out;
+    }
+    if (item === 'warp') return this.playerProperties(caster.id);
+    if (item === 'swap') {
+      const who = ownerId == null ? caster : this.players[ownerId];
+      if (!who || who.bankrupt) return [];
+      return this.playerProperties(who.id).filter(i => this.canSwapTile(who, i));
+    }
+    return [];
+  }
+
+  /**
+   * Why `player` cannot play `item` right now, as a locale key (rules.items.blocked.*), or null when it can.
+   * Phase limits (remote/boost only before rolling) are the caller's job; this checks cards owned,
+   * targets and cards whose effect is already active, so a card is never spent for nothing.
+   */
+  itemBlockReason(player, item) {
+    if (!player || player.bankrupt) return 'rules.items.blocked.none';
+    if ((player.items?.[item] || 0) <= 0) return 'rules.items.blocked.none';
+    if (['rentFree', 'permit', 'charter'].includes(item)) return 'rules.items.blocked.passive';
+    const alive = this.alivePlayers();
+    switch (item) {
+      case 'rob':
+        return this.cardTargetPlayers(player, 'rob').length ? null : 'rules.items.blocked.noCashTarget';
+      case 'poach':
+        return this.cardTargetPlayers(player, 'poach').length ? null : 'rules.items.blocked.noCardTarget';
+      case 'hibernate': case 'audit': case 'freeze':
+        return this.cardTargetPlayers(player, item).length ? null : 'rules.items.blocked.noOpponent';
+      case 'swap':
+        if (!this.cardTargetTiles(player, 'swap').length) return 'rules.items.blocked.noOwnSwappable';
+        return this.cardTargetPlayers(player, 'swap').length ? null : 'rules.items.blocked.noRivalSwappable';
+      case 'demolish':
+        return this.cardTargetTiles(player, 'demolish').length ? null : 'rules.items.blocked.noBuilding';
+      case 'warp':
+        return this.cardTargetTiles(player, 'warp').length ? null : 'rules.items.blocked.noProperty';
+      case 'bail':
+        return player.inJail ? null : 'rules.items.blocked.notInJail';
+      case 'debtCut':
+        return (player.debt || 0) > 0 ? null : 'rules.items.blocked.noDebt';
+      case 'hedge':
+        return player.hedgeRent ? 'rules.items.blocked.alreadyActive' : null;
+      case 'rush':
+        return player.rushBuild ? 'rules.items.blocked.alreadyActive' : null;
+      case 'doubleGo':
+        return player.doubleGo ? 'rules.items.blocked.alreadyActive' : null;
+      case 'reverse':
+        return player.reverseWalk ? 'rules.items.blocked.alreadyActive' : null;
+      case 'intel':
+        return (this.stockIndustries?.() || []).length ? null : 'rules.items.blocked.noEffect';
+      case 'equalize':
+        return alive.length > 1 && alive.some(o => o.money !== alive[0].money) ? null : 'rules.items.blocked.noEffect';
+      case 'equalizeDebt':
+        return alive.length > 1 && alive.some(o => (o.debt || 0) !== (alive[0].debt || 0)) ? null : 'rules.items.blocked.noEffect';
+      default:
+        return ITEMS[item] ? null : 'rules.items.blocked.none';
+    }
+  }
+
+  canPlayItem(player, item) { return !this.itemBlockReason(player, item); }
+
+  /** True when `target` (a player id or a tile index, depending on the card) is a legal target for `item`. */
+  isValidCardTarget(caster, item, { targetId = null, tileIdx = null, myTile = null } = {}) {
+    if (['rob', 'poach', 'hibernate', 'audit', 'freeze'].includes(item)) {
+      return this.cardTargetPlayers(caster, item).some(o => o.id === Number(targetId));
+    }
+    if (item === 'demolish' || item === 'warp') {
+      return this.cardTargetTiles(caster, item).includes(Number(tileIdx));
+    }
+    if (item === 'swap') {
+      const t = Number(tileIdx);
+      const theirOwner = this.owner[t];
+      if (!(theirOwner >= 0) || theirOwner === caster.id) return false;
+      return this.cardTargetTiles(caster, 'swap').includes(Number(myTile))
+        && this.cardTargetTiles(caster, 'swap', theirOwner).includes(t);
+    }
+    return true;
+  }
+
+  /** Cash a heist card would take from `target`. */
+  robAmount(target) {
+    return Math.max(0, Math.min(Math.floor((target?.money || 0) * 0.2), ttc(300)));
+  }
+
+  /** 拆迁卡：对手地块降一级（目标须合法） */
+  playDemolish(caster, tileIdx) {
+    if (!this.cardTargetTiles(caster, 'demolish').includes(Number(tileIdx))) return false;
+    this.houses[tileIdx]--;
+    return true;
+  }
+
   // ---------- 卡牌效果（主动卡，仅自己回合可用；联机与单机共用此语义） ----------
   /** 均富卡：所有存活玩家现金平均，返回平均值 */
   playEqualize() {
@@ -185,7 +297,7 @@ export class ItemsMixin {
 
   /** 抢夺卡：偷取目标 min(其现金20%, Ŧ300万) */
   playRob(caster, target) {
-    const amt = Math.min(Math.floor(target.money * 0.2), ttc(300));
+    const amt = this.robAmount(target);
     target.money -= amt;
     caster.money += amt;
     return amt;
@@ -272,7 +384,8 @@ export class ItemsMixin {
 
   /** 跃迁卡：传送到名下任意一块地产 */
   playWarp(player, tileIdx) {
-    if (tileIdx < 0 || tileIdx >= this.tiles.length) return false;
+    tileIdx = Number(tileIdx);
+    if (!(tileIdx >= 0) || tileIdx >= this.tiles.length) return false;
     if (this.owner[tileIdx] !== player.id) return false;
     player.position = tileIdx;
     return true;
