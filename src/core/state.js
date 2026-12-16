@@ -7,6 +7,7 @@ import { TILES, INDUSTRIES, INDUSTRY_STATES, GO_SALARY, JAIL_INDEX, JAIL_FINE, S
 import { tr } from '../i18n/index.js';
 import { getMap, getGameMode, GAME_MODES } from '../maps/registry.js';
 import { applyMixins } from '../util/mixin.js';
+import { cryptoRandomFloat, cryptoRandomInt, cryptoShuffle } from './rng.js';
 import { emptyMap, PROPERTY_TYPES, normalizeCompany } from './rules/shared.js';
 import { IndustryMixin } from './rules/industry.js';
 import { PropertyMixin } from './rules/property.js';
@@ -37,11 +38,27 @@ export {
 
 
 export class GameState {
-  constructor(playerConfigs, rngOrOpts = Math.random) {
+  constructor(playerConfigs, rngOrOpts = null) {
     const opts = typeof rngOrOpts === 'function'
       ? { rng: rngOrOpts }
       : (rngOrOpts && typeof rngOrOpts === 'object' ? rngOrOpts : {});
-    this.rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
+    const hasCustomRng = typeof opts.rng === 'function';
+    Object.defineProperty(this, '_useCryptoRng', {
+      value: !hasCustomRng,
+      writable: false,
+      configurable: false,
+      enumerable: false,
+    });
+    if (hasCustomRng) {
+      this.rng = opts.rng;
+    } else {
+      Object.defineProperty(this, 'rng', {
+        value: cryptoRandomFloat,
+        writable: false,
+        configurable: false,
+        enumerable: true,
+      });
+    }
     this.map = getMap(opts.mapId || 'classic-biz');
     this.mapId = this.map.id;
     this.mode = getGameMode(opts.mode || opts.modeId || 'tycoon');
@@ -106,6 +123,7 @@ export class GameState {
     this._blackMarketSeq = 0;
     this.chanceDeck = this._shuffle(this.chanceCards.map((c, i) => i));
     this.chestDeck = this._shuffle(this.chestCards.map((c, i) => i));
+    this.turnOrder = this.players.map(p => p.id);
     this.turn = 0;
     // 预热各行业 K 线
     if (this.mode.enableStocks) {
@@ -124,22 +142,40 @@ export class GameState {
   _emptyHeat() { return emptyMap(this._stockGroups, 0); }
   _emptyNews() { return emptyMap(this._stockGroups, 1); }
 
+  randomInt(min, max) {
+    if (this._useCryptoRng) return cryptoRandomInt(min, max);
+    const lo = Math.ceil(min);
+    const hi = Math.floor(max);
+    if (hi <= lo) return lo;
+    return lo + Math.floor(this.rng() * (hi - lo + 1));
+  }
+
   _shuffle(arr) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(this.rng() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
+    return cryptoShuffle(arr, (lo, hi) => this.randomInt(lo, hi));
   }
 
   alivePlayers() { return this.players.filter(p => !p.bankrupt); }
 
+  setTurnOrder(order) {
+    if (!Array.isArray(order) || order.length !== this.players.length) return;
+    const seen = new Set();
+    for (const id of order) {
+      if (!Number.isInteger(id) || id < 0 || id >= this.players.length || seen.has(id)) return;
+      seen.add(id);
+    }
+    this.turnOrder = order.slice();
+  }
+
   nextPlayerIndex(from) {
-    const n = this.players.length;
+    const order = Array.isArray(this.turnOrder) && this.turnOrder.length === this.players.length
+      ? this.turnOrder
+      : this.players.map(p => p.id);
+    const n = order.length;
+    if (!n) return -1;
+    const startPos = from < 0 ? -1 : order.indexOf(from);
     for (let k = 1; k <= n; k++) {
-      const idx = (from + k) % n;
-      if (!this.players[idx].bankrupt) return idx;
+      const id = order[(startPos + k) % n];
+      if (!this.players[id]?.bankrupt) return id;
     }
     return -1;
   }
@@ -149,7 +185,7 @@ export class GameState {
     return alive.length === 1 ? alive[0] : null;
   }
 
-  rollDie() { return 1 + Math.floor(this.rng() * 6); }
+  rollDie() { return this.randomInt(1, 6); }
 
   // ---------- 移动 ----------
   recordTransaction(player, amount, reason) {
@@ -202,7 +238,7 @@ export class GameState {
   /** 回合开始结算：公司营收 + 入股股息 + 行业股分红 + 贷款利息 */
   applyTurnStart(player) {
     this.refreshDrawCharges(player);
-    player.stamina = Math.min(STAMINA_MAX, (player.stamina || STAMINA_MAX) + STAMINA_REGEN);
+    player.stamina = Math.min(STAMINA_MAX, (player.stamina ?? STAMINA_MAX) + STAMINA_REGEN);
     const revenue = this.companyRevenue(player);
     if (revenue > 0) player.money += revenue;
 
@@ -325,6 +361,10 @@ export class GameState {
     }
     // 自己的公司解散：股权清零
     player.company = null;
+    if (Array.isArray(this.blackMarket)) {
+      this.blackMarket = this.blackMarket.filter(e => e.sellerId !== player.id);
+    }
+    if (player.pendingListings) player.pendingListings = [];
     this.tiles.forEach((t, i) => {
       if (this.owner[i] === player.id) {
         if (t.type === 'property' && this.stockGroups.includes(t.color)) this.onPropertyReleased(t.color);
@@ -359,19 +399,26 @@ export class GameState {
   // ---------- 交易 ----------
   /** 交易合法性：无建筑、未抵押、双方未破产、买家付得起 */
   canTrade(buyer, seller, tileIdx, price) {
+    if (!buyer || !seller || buyer.id === seller.id) return false;
     if (buyer.bankrupt || seller.bankrupt) return false;
-    if (!PROPERTY_TYPES.includes(this.tiles[tileIdx].type)) return false;
+    if (!PROPERTY_TYPES.includes(this.tiles[tileIdx]?.type)) return false;
     if (this.owner[tileIdx] !== seller.id) return false;
     if (this.houses[tileIdx] > 0 || this.isMortgaged(tileIdx)) return false;
-    if (price <= 0 || buyer.money < price) return false;
+    if (!Number.isFinite(price) || price <= 0 || buyer.money < price) return false;
     return true;
   }
 
   executeTrade(buyer, seller, tileIdx, price) {
-    buyer.money -= price;
-    seller.money += price;
+    if (!this.canTrade(buyer, seller, tileIdx, price)) return false;
+    const p = Math.round(price);
+    buyer.money -= p;
+    seller.money += p;
     // 产权转移不改变全场「已售地产」数量，热度不变
     this.owner[tileIdx] = buyer.id;
+    const tName = this.tiles[tileIdx]?.name || '';
+    this.recordTransaction(buyer, -p, tr('rules.property.bought', { tName }));
+    this.recordTransaction(seller, p, tr('rules.property.soldBuildingOn', { tName }));
+    return true;
   }
 
   // ---------- 卡牌（AI 加权随机 + 牌堆） ----------
@@ -384,16 +431,16 @@ export class GameState {
     const d = deck === 'chance' ? this.chanceDeck : this.chestDeck;
     // 按抽卡玩家的现金加权（未传入时退回首个存活玩家）
     const p = player || this.alivePlayers()[0];
-    const money = p?.money ?? 1000;
+    const money = p?.money ?? ttc(1000);
     const weights = pool.map((card) => {
       let w = 1;
       const k = card.action?.kind;
-      if (money < 400) {
+      if (money < ttc(400)) {
         if (k === 'money' && card.action.amount > 0) w += 2;
         if (k === 'item') w += 1.5;
         if (k === 'money' && card.action.amount < 0) w *= 0.5;
         if (k === 'jail') w *= 0.4;
-      } else if (money > 2000) {
+      } else if (money > ttc(2000)) {
         if (k === 'industry' || k === 'news') w += 1.5;
         if (k === 'money' && card.action.amount < 0) w += 0.8;
       }
@@ -446,9 +493,11 @@ export class GameState {
       marketOpen: this.marketOpen !== false,
       calendarMeta: this.calendarMeta || null,
       kline: this.kline,
+      _candleTime: this._candleTime,
       newsBoard: this.newsBoard,
       chanceDeck: this.chanceDeck,
       chestDeck: this.chestDeck,
+      turnOrder: this.turnOrder,
       turn: this.turn,
       blackMarket: this.blackMarket,
       _blackMarketSeq: this._blackMarketSeq,
@@ -481,6 +530,18 @@ export class GameState {
     g.marketOpen = data.marketOpen !== false;
     g.calendarMeta = data.calendarMeta || { weekday: tr('common.mon'), tPlus: 0, dayNumber: 0, marketOpen: g.marketOpen };
     g.kline = data.kline || {};
+    if (Number.isFinite(data._candleTime)) {
+      g._candleTime = data._candleTime;
+    } else {
+      let maxT = g._candleTime;
+      for (const bars of Object.values(g.kline)) {
+        if (Array.isArray(bars) && bars.length) {
+          const t = bars[bars.length - 1]?.time;
+          if (Number.isFinite(t) && t > maxT) maxT = t;
+        }
+      }
+      g._candleTime = maxT;
+    }
     if (g.mode.enableStocks) {
       for (const k of g.stockGroups) {
         if (!g.kline[k]?.length) g._seedKline(k, 40);
@@ -489,6 +550,9 @@ export class GameState {
     g.newsBoard = data.newsBoard || [];
     g.chanceDeck = data.chanceDeck;
     g.chestDeck = data.chestDeck;
+    g.turnOrder = Array.isArray(data.turnOrder) && data.turnOrder.length === g.players.length
+      ? data.turnOrder.slice()
+      : g.players.map(p => p.id);
     g.turn = data.turn || 0;
     g.blackMarket = data.blackMarket || [];
     g._blackMarketSeq = data._blackMarketSeq || 0;

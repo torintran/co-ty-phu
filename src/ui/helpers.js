@@ -8,3 +8,9 @@ export const ownable = (t) => ['property', 'railroad', 'utility'].includes(t.typ
 export const gameTiles = (game) => game?.tiles || TILES;
 
 export const gameGroups = (game) => game?.groups || INDUSTRIES;
+
+export function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}

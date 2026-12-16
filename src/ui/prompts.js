@@ -1,5 +1,5 @@
 // UI mixin: in-turn prompts (buy, auction, jail, item use, card shown).
-import { gameGroups, gameTiles, ownable } from './helpers.js';
+import { gameGroups, gameTiles, ownable, escHtml } from './helpers.js';
 import { tr } from '../i18n/index.js';
 import { GO_SALARY, INDUSTRY_STATES, ITEMS, JAIL_FINE, RAILROAD_RENTS, formatMoney, ttc } from '../data/tiles.js';
 import { PLAYER_COLORS_CSS } from '../three/world.js';
@@ -169,9 +169,13 @@ export class PromptsMixin {
 
     return new Promise((resolve) => {
       let done = false;
+      const onBg = (e) => {
+        if (e.target === hud) finish();
+      };
       const finish = () => {
         if (done) return;
         done = true;
+        hud.removeEventListener('click', onBg);
         hud.classList.add('hidden');
         hud.classList.remove('interactive', 'auto', 'chance', 'chest', 'notice');
         if (okBtn) okBtn.onclick = null;
@@ -184,12 +188,6 @@ export class PromptsMixin {
       }
       // 点击背景也可关（非 auto）
       if (!auto) {
-        const onBg = (e) => {
-          if (e.target === hud) {
-            hud.removeEventListener('click', onBg);
-            finish();
-          }
-        };
         hud.addEventListener('click', onBg);
       }
     });
@@ -222,7 +220,7 @@ export class PromptsMixin {
     this._openModal(`
       <h2>${heads[decision]}</h2>
       <div class="modal-body">
-        <p><b>${sellerName}</b>: "${say}"</p>
+        <p><b>${escHtml(sellerName)}</b>: "${escHtml(say)}"</p>
         ${body}
       </div>
       <div class="btn-row">

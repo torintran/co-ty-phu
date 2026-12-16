@@ -131,6 +131,18 @@ export class LivingZonesMixin {
    */
   syncLivingZones(players, colors = []) {
     if (!this.livingZoneRoots) return;
+
+    const byZone = { suburb: [], urban: [], core: [] };
+    const sigParts = [this._livingZonesVisible ? '1' : '0'];
+    for (const p of players || []) {
+      if (p.bankrupt || !p.homeZone || !byZone[p.homeZone]) continue;
+      byZone[p.homeZone].push(p);
+      sigParts.push(`${p.id}:${p.homeZone}:${p.name || ''}`);
+    }
+    const sig = sigParts.join('|');
+    if (this._livingZoneSig === sig) return;
+    this._livingZoneSig = sig;
+
     // 清旧标记
     for (const id of Object.keys(this.livingPlayerMarkers)) {
       const m = this.livingPlayerMarkers[id];
@@ -138,12 +150,6 @@ export class LivingZonesMixin {
       if (m.element?.parentNode) m.element.remove();
     }
     this.livingPlayerMarkers = Object.create(null);
-
-    const byZone = { suburb: [], urban: [], core: [] };
-    for (const p of players || []) {
-      if (p.bankrupt || !p.homeZone || !byZone[p.homeZone]) continue;
-      byZone[p.homeZone].push(p);
-    }
 
     for (const [zid, zone] of Object.entries(this.livingZoneRoots)) {
       const list = byZone[zid] || [];

@@ -92,6 +92,13 @@ function createCustomCandleChart(container, initialData = [], opts = {}) {
     const span = Math.max(1e-6, hi - lo);
     const yOf = (price) => pad.top + (1 - (price - lo) / span) * plotH;
 
+    // Compute highlighted current-price pill position first so Y-axis ticks avoid overlapping it
+    const last = candles[candles.length - 1];
+    const lastY = yOf(last.close);
+    const pillH = 15;
+    const pillY = Math.max(pad.top, Math.min(pad.top + plotH - pillH, lastY - pillH / 2));
+    const pillCenterY = pillY + pillH / 2;
+
     // Horizontal dashed grid + right-side price axis
     const gridSteps = 4;
     ctx.font = `500 9.5px ${CHART_FONT}`;
@@ -111,8 +118,10 @@ function createCustomCandleChart(container, initialData = [], opts = {}) {
       ctx.stroke();
 
       ctx.setLineDash([]);
-      ctx.fillStyle = '#7e93b3';
-      ctx.fillText(formatMoney(Math.round(val)), pad.left + plotW + 5, y);
+      if (Math.abs(y - pillCenterY) >= 13) {
+        ctx.fillStyle = '#7e93b3';
+        ctx.fillText(formatMoney(Math.round(val)), pad.left + plotW + 5, y);
+      }
     }
 
     // Axis divider line
@@ -155,10 +164,8 @@ function createCustomCandleChart(container, initialData = [], opts = {}) {
     }
 
     // Current price dashed line + highlighted tag on right axis
-    const last = candles[n - 1];
     const lastUp = last.close >= last.open;
     const lastCol = lastUp ? '#22c55e' : '#ef4444';
-    const lastY = yOf(last.close);
 
     ctx.strokeStyle = lastCol;
     ctx.globalAlpha = 0.65;
@@ -172,8 +179,6 @@ function createCustomCandleChart(container, initialData = [], opts = {}) {
     ctx.globalAlpha = 1;
 
     // Highlighted right-axis price pill
-    const pillH = 15;
-    const pillY = Math.max(pad.top, Math.min(pad.top + plotH - pillH, lastY - pillH / 2));
     ctx.fillStyle = lastCol;
     ctx.beginPath();
     ctx.roundRect(pad.left + plotW + 2, pillY, pad.right - 4, pillH, 3);

@@ -5,9 +5,10 @@ import { serializeState } from './serialize.mjs';
 import { AIBrain, PERSONAS } from '../src/llm/ai.js';
 import { BUY_LAND_DRAW_CHANCE, GO_SALARY, GameState, HOSPITAL_FEE, INDUSTRY_STATES, JAIL_FINE, JAIL_INDEX, LOTTERY_COST, LOTTERY_JACKPOT, LOTTERY_WIN_CHANCE, PARKING_DRAW_N, STAMINA_BUY_LAND, STAMINA_DICE, formatMoney } from '../src/core/state.js';
 import { Engine } from '../src/core/engine.js';
+import { cryptoShuffle } from '../src/core/rng.js';
 import { tr } from '../src/i18n/index.js';
 import { aiEndTurnOps } from './aiOps.mjs';
-import { destroyRoom } from './rooms.mjs';
+import { destroyRoom, rooms } from './rooms.mjs';
 
 // ---------- 房间 ----------
 export class Room {
@@ -32,6 +33,9 @@ export class Room {
     this._roundResolver = null;
     this._roundTimerHandle = null;
     this._roundTimer = null;
+    this.destroyed = false;
+    this._destroyTimer = null;
+    this.lastActivity = Date.now();
   }
 
   // ---------- 发送 ----------
@@ -46,8 +50,11 @@ export class Room {
   say(seat, text) { if (text) this.broadcast({ t: 'say', seat, text }); }
 
   _enqueueOp(seat, fn) {
+    if (this.destroyed) return Promise.resolve();
     const prev = this._opQueue.get(seat) || Promise.resolve();
-    const next = prev.then(fn).catch(err => console.error(`[op queue seat ${seat}]`, err));
+    const next = prev
+      .then(() => { if (!this.destroyed) return fn(); })
+      .catch(err => console.error(`[op queue seat ${seat}]`, err));
     this._opQueue.set(seat, next);
     return next;
   }
@@ -106,9 +113,9 @@ export class Room {
     });
   }
 
-  resolvePrompt(reqId, value) {
+  resolvePrompt(seat, reqId, value) {
     const e = this.pending.get(reqId);
-    if (!e || e.cat !== 'prompt') return;
+    if (!e || e.cat !== 'prompt' || e.seat !== seat) return;
     clearTimeout(e.timer);
     this.pending.delete(reqId);
     e.resolve(value);
@@ -137,7 +144,7 @@ export class Room {
     this.slots = sorted;
     this.conns = newConns;
 
-    const personas = [...PERSONAS].sort(() => Math.random() - 0.5);
+    const personas = cryptoShuffle(PERSONAS);
     let pi = 0;
     const configs = this.slots.map(s => ({
       name: s.name,
@@ -175,7 +182,11 @@ export class Room {
       console.error(`[room ${this.code}] engine error:`, err);
       this.log(tr('server.room.internalServerErrorMatchTerminated'), 'bad');
     }
-    setTimeout(() => destroyRoom(this.code), 30_000);
+    if (!this.destroyed) {
+      this._destroyTimer = setTimeout(() => {
+        if (rooms.get(this.code) === this) destroyRoom(this.code);
+      }, 30_000);
+    }
   }
 
   // ---------- 同步回合循环 ----------
@@ -185,7 +196,7 @@ export class Room {
     const brain = this.brain;
     const adapter = makeNetAdapter(this);
 
-    while (!g.winner()) {
+    while (!this.destroyed && !g.winner()) {
       this.roundEnded = new Set();
       this.rolledThisRound = new Set();
       this._doublesCount?.clear();
@@ -231,11 +242,13 @@ export class Room {
         this._checkRoundEnd();
       });
 
+      if (this.destroyed) return;
       if (!g.winner()) {
         await this.advanceRound(g);
       }
     }
 
+    if (this.destroyed) return;
     let w = g.winner();
     if (!w) w = g.alivePlayers().sort((x, y) => g.netWorth(y) - g.netWorth(x))[0];
     this.broadcast({ t: 'over', winnerId: w.id });
@@ -270,12 +283,15 @@ export class Room {
   }
 
   async _runAIPlayerRound(p, engine, brain, adapter) {
+    if (this.destroyed) return;
     const useStamina = this.game.mode?.enableStamina !== false;
     await delay(300 / SPEED);
+    if (this.destroyed) return;
     if (!useStamina || (p.stamina || 0) >= STAMINA_DICE) {
       await this._executePlayerRoll(p, engine, brain);
     }
     await delay(200 / SPEED);
+    if (this.destroyed) return;
     if (!p.bankrupt) {
       aiEndTurnOps(this, p);
       await this._autoFreeDraw(p);
@@ -283,6 +299,7 @@ export class Room {
   }
 
   async _executePlayerRoll(p, engine, brain) {
+    if (this.destroyed) return;
     const g = this.game;
     const useStamina = g.mode?.enableStamina !== false;
     if (useStamina && (p.stamina || 0) < STAMINA_DICE) return;

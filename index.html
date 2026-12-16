@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#101c2e" />
   <meta name="description" content="Cờ Tỷ Phú 3D trên trình duyệt: mua đất, xây cao ốc, chứng khoán, đấu với AI hoặc bạn bè." />
+  <meta property="og:title" content="Cờ Tỷ Phú 3D · Đế Chế Kinh Doanh AI" />
+  <meta property="og:description" content="Cờ Tỷ Phú 3D trên trình duyệt: mua đất, xây cao ốc, chứng khoán, đấu với AI hoặc bạn bè." />
+  <meta property="og:type" content="website" />
   <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <title>Cờ Tỷ Phú 3D · Đế Chế Kinh Doanh AI</title>
@@ -43,6 +46,9 @@
     </div>
     <button id="btn-settings" class="top-settings-btn" type="button" data-i18n="hud.settings" data-i18n-title="ui.settings.title" title="Cài đặt">⚙️ Cài đặt</button>
   </div>
+
+  <!-- Bảng đổ xúc xắc giành lượt đi trước -->
+  <div id="first-turn-overlay" class="first-turn-overlay hidden" aria-live="polite"></div>
 
   <!-- Bài trên tay dạng quạt CSS -->
   <div id="hand-fan" class="hidden" data-i18n-aria="hand.aria" aria-label="Bài trên tay"></div>
@@ -178,7 +184,7 @@
   <div id="holo-hud" class="hidden" aria-live="polite">
     <div class="holo-beam"></div>
     <div class="holo-stage">
-      <img class="holo-projector" src="/textures/hud/holo_projector.png" alt="" />
+      <img class="holo-projector" src="/textures/hud/holo_projector.png" alt="" loading="lazy" />
       <div class="holo-card-wrap">
         <div class="holo-card-frame"></div>
         <div class="holo-card-body">

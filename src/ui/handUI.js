@@ -1,6 +1,7 @@
 // CSS fan hand cards + HUD 3D hologram cast effects
 import { ITEMS, PLAYABLE_ITEMS, PASSIVE_ITEMS } from '../data/tiles.js';
 import { tr } from '../i18n/index.js';
+import { escHtml } from './helpers.js';
 
 export const HAND_ITEMS = [
   'remote', 'boost',
@@ -9,24 +10,29 @@ export const HAND_ITEMS = [
 ];
 
 const CARD_IMG = {
-  remote: '/textures/cards/remote.png',
-  boost: '/textures/cards/boost.png',
-  rentFree: '/textures/cards/rentFree.png',
-  permit: '/textures/cards/permit.png',
-  charter: '/textures/cards/charter.png',
-  demolish: '/textures/cards/demolish.png',
-  equalize: '/textures/cards/equalize.png',
-  rob: '/textures/cards/rob.png',
-  swap: '/textures/cards/swap.png',
-  hibernate: '/textures/cards/hibernate.png',
-  intel: '/textures/cards/intel.png',
-  bail: '/textures/cards/bail.png',
-  subsidy: '/textures/cards/subsidy.png',
-  debtCut: '/textures/cards/debtCut.png',
-  audit: '/textures/cards/audit.png',
-  hedge: '/textures/cards/hedge.png',
-  rush: '/textures/cards/rush.png',
-  freeze: '/textures/cards/freeze.png',
+  remote: '/textures/cards/remote.webp',
+  boost: '/textures/cards/boost.webp',
+  rentFree: '/textures/cards/rentFree.webp',
+  permit: '/textures/cards/permit.webp',
+  charter: '/textures/cards/charter.webp',
+  demolish: '/textures/cards/demolish.webp',
+  equalize: '/textures/cards/equalize.webp',
+  rob: '/textures/cards/rob.webp',
+  swap: '/textures/cards/swap.webp',
+  hibernate: '/textures/cards/hibernate.webp',
+  intel: '/textures/cards/intel.webp',
+  bail: '/textures/cards/bail.webp',
+  subsidy: '/textures/cards/subsidy.webp',
+  debtCut: '/textures/cards/debtCut.webp',
+  audit: '/textures/cards/audit.webp',
+  hedge: '/textures/cards/hedge.webp',
+  rush: '/textures/cards/rush.webp',
+  freeze: '/textures/cards/freeze.webp',
+  poach: '/textures/cards/poach.webp',
+  warp: '/textures/cards/warp.webp',
+  doubleGo: '/textures/cards/doubleGo.webp',
+  equalizeDebt: '/textures/cards/equalizeDebt.webp',
+  reverse: '/textures/cards/reverse.webp',
 };
 
 function ensureRoot() {
@@ -220,11 +226,12 @@ class HandUI {
       // 不用原生 title（字太小），改用手牌信息卡
       el.removeAttribute('title');
       el.innerHTML = `
-        <img class="hand-card-face" src="${CARD_IMG[info.item] || ''}" alt="${meta.name}" draggable="false" />
+        <img class="hand-card-face" src="${CARD_IMG[info.item] || ''}" alt="${meta.name}" loading="eager" decoding="sync" draggable="false" />
         <div class="hand-card-fallback" aria-hidden="true">
           <span class="hf-icon">${meta.icon || '🃏'}</span>
           <span class="hf-name">${meta.name || info.item}</span>
         </div>
+        <span class="hand-card-label" aria-hidden="true">${meta.name || info.item}</span>
         ${info.n > 1 ? `<span class="hand-card-cnt">${info.n}</span>` : ''}
       `;
       const img = el.querySelector('.hand-card-face');
@@ -321,7 +328,7 @@ class HandUI {
       }
       if (title) {
         const who = opts.playerName
-          ? `<span class="cast-who" style="color:${opts.playerColor || '#f0c75e'}">${opts.playerName}</span> ${tr('common.played')} `
+          ? `<span class="cast-who" style="color:${opts.playerColor || '#f0c75e'}">${escHtml(opts.playerName)}</span> ${tr('common.played')} `
           : '';
         title.innerHTML = `${who}${meta.icon || ''} ${meta.name}`;
       }

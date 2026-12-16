@@ -78,13 +78,17 @@ export class ItemsMixin {
   }
 
   canFreeDraw(player) {
-    return !player.bankrupt && (player.freeDrawsLeft || 0) > 0 && !!this._rollItemKey(player);
+    return !player.bankrupt
+      && (player.freeDrawsLeft || 0) > 0
+      && this.countItems(player) < HAND_CAP
+      && !!this._rollItemKey(player);
   }
 
   canPaidDraw(player) {
     return !player.bankrupt
       && (player.paidDrawsUsed || 0) < PAID_DRAWS_PER_TURN
       && player.money >= PAID_DRAW_COST
+      && this.countItems(player) < HAND_CAP
       && !!this._rollItemKey(player);
   }
 
@@ -96,14 +100,16 @@ export class ItemsMixin {
   takeDraw(player, mode = 'free') {
     if (mode === 'paid') {
       if (!this.canPaidDraw(player)) return null;
+      const got = this.drawItemPack(player, 1);
+      if (!got.length) return null;
       player.money -= PAID_DRAW_COST;
       player.paidDrawsUsed = (player.paidDrawsUsed || 0) + 1;
-      const got = this.drawItemPack(player, 1);
       return { got, cost: PAID_DRAW_COST, mode: 'paid' };
     }
     if (!this.canFreeDraw(player)) return null;
-    player.freeDrawsLeft = (player.freeDrawsLeft || 0) - 1;
     const got = this.drawItemPack(player, 1);
+    if (!got.length) return null;
+    player.freeDrawsLeft = (player.freeDrawsLeft || 0) - 1;
     return { got, cost: 0, mode: 'free' };
   }
 

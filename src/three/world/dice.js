@@ -6,6 +6,8 @@ import { soundManager } from '../../audio.js';
 
 const DIE_SIZE = 0.76;
 const DIE_HALF = DIE_SIZE / 2;
+const _spinQuat = new THREE.Quaternion();
+const _spinEuler = new THREE.Euler();
 
 // 2D pip coordinates in [-1, 1] per face value (1..6)
 const PIP_LAYOUT = {
@@ -175,9 +177,12 @@ export class DiceMixin {
     }
 
     const start = performance.now();
+    let lastNow = start;
     return new Promise(resolve => {
       const anim = {
         update: (now) => {
+          const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+          lastNow = now;
           const t = (now - start) / 1000;
           // 骰子动画进度（仅前 duration 秒）
           const diceK = Math.min(t / duration, 1);
@@ -198,9 +203,10 @@ export class DiceMixin {
           if (diceK < 1) {
             active.forEach((d, i) => {
               if (diceK < 0.55) {
-                const dt = 1 / 60;
-                d.quaternion.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(vels[i].x * dt, vels[i].y * dt, vels[i].z * dt)));
-                vels[i].multiplyScalar(0.985);
+                _spinEuler.set(vels[i].x * dt, vels[i].y * dt, vels[i].z * dt);
+                _spinQuat.setFromEuler(_spinEuler);
+                d.quaternion.premultiply(_spinQuat);
+                vels[i].multiplyScalar(Math.pow(0.985, dt * 60));
                 d.position.y = 1.6 + Math.abs(Math.sin(t * 9 + i)) * 0.9 * (1 - diceK);
               } else {
                 if (!settleFrom[i]) settleFrom[i] = d.quaternion.clone();

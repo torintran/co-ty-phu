@@ -3,6 +3,7 @@ import {
   INDUSTRIES, INDUSTRY_STATES, formatMoney, COMPANY_MAX_LEVEL,
 } from '../data/tiles.js';
 import { tr } from '../i18n/index.js';
+import { escHtml } from './helpers.js';
 
 /**
  * @param {import('../core/state.js').GameState} game
@@ -86,9 +87,10 @@ export function openInvestMarket(game, me, onChange, ui = {}, hooks = {}, opts =
       return;
     }
 
+    const groups = game.groups || INDUSTRIES;
     for (const f of list) {
       const c = f.company;
-      const ind = INDUSTRIES[c.industry] || { icon: '🏢', name: tr('common.company'), css: '#888' };
+      const ind = groups[c.industry] || { icon: '🏢', name: tr('common.company'), css: '#888' };
       const st = INDUSTRY_STATES[game.industry?.[c.industry] ?? 1] || INDUSTRY_STATES[1];
       const unit = game.companySharePrice(f);
       const value = game.companyValue?.(f) || 0;
@@ -113,7 +115,7 @@ export function openInvestMarket(game, me, onChange, ui = {}, hooks = {}, opts =
         <div class="invest-card-hero">
           <div class="invest-card-icon" style="border-color:${ind.css}88">${ind.icon}</div>
           <div class="invest-card-title">
-            <h3>${f.name}<span class="co-badge lv">Lv${c.level}/${COMPANY_MAX_LEVEL}</span>
+            <h3>${escHtml(f.name)}<span class="co-badge lv">Lv${c.level}/${COMPANY_MAX_LEVEL}</span>
               ${c.ipo ? '<span class="co-badge ipo">IPO</span>' : `<span class="co-badge private">${tr('common.private')}</span>`}
             </h3>
             <div class="invest-card-sub">${ind.icon} ${ind.name} · ${tr('common.cycle')} ${st.icon}${st.name}</div>
@@ -226,10 +228,10 @@ export function openInvestMarket(game, me, onChange, ui = {}, hooks = {}, opts =
           ui.toast?.(fromFloat ? tr('ui.investMarket.insufficientFloatOrCash') : tr('common.cannotInvest'));
           return;
         }
-        if (!fromFloat && !f.isAI) {
+        if (!fromFloat && !f.isAI && !hooks.invest && typeof ui.confirmAction === 'function') {
           const unit = game.companySharePrice(f);
-          const ok = await ui.confirmAction?.(
-            tr('ui.investMarket.wantsToBuySharesOf', { meName: me.name, n, money: formatMoney(unit), money2: formatMoney(unit * n) }),
+          const ok = await ui.confirmAction(
+            tr('ui.investMarket.wantsToBuySharesOf', { meName: escHtml(me.name), n, money: formatMoney(unit), money2: formatMoney(unit * n) }),
             tr('common.accept'), tr('common.decline'),
           );
           if (!ok) return;

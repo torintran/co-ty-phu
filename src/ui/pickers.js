@@ -2,16 +2,20 @@
 import { tr } from '../i18n/index.js';
 import { formatMoney } from '../data/tiles.js';
 import { PLAYER_COLORS_CSS } from '../three/world.js';
-import { gameGroups, gameTiles } from './helpers.js';
+import { gameGroups, gameTiles, escHtml } from './helpers.js';
 
 /**
  * Wires the shared pick overlay: Esc cancels, the first option gets focus, and only one
  * picker is live at a time. Returns finish(value), which hides the overlay and resolves.
  */
-function armPickOverlay(root, res) {
+function armPickOverlay(root, res, { cancelable = true } = {}) {
   let done = false;
   const onKey = (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (cancelable) finish(null);
+    }
   };
   function finish(v, { hide = true } = {}) {
     if (done) return;
@@ -108,7 +112,7 @@ export class PickersMixin {
     root.classList.add('show');
 
     return new Promise((res) => {
-      const finish = armPickOverlay(root, res);
+      const finish = armPickOverlay(root, res, { cancelable: cancelLabel != null });
       root.querySelectorAll('[data-pick]').forEach((b) => {
         b.onclick = () => {
           if (b.dataset.pick === '') {
@@ -137,7 +141,7 @@ export class PickersMixin {
         meta: `${tr('common.cash')} ${formatMoney(p.money)}`,
         html: `
           <span class="pick-player-dot" style="background:${PLAYER_COLORS_CSS[p.id]}"></span>
-          <span class="dice-face-label pick-option-label">${p.name}</span>
+          <span class="dice-face-label pick-option-label">${escHtml(p.name)}</span>
           <span class="pick-option-meta">${tr('common.cash')} ${formatMoney(p.money)}</span>
           ${p.isAI ? '<span class="pick-option-tag">AI</span>' : ''}
         `,
@@ -284,7 +288,7 @@ export class PickersMixin {
     });
 
     return new Promise((res) => {
-      const finish = armPickOverlay(root, res);
+      const finish = armPickOverlay(root, res, { cancelable: cancelLabel != null });
       root.querySelectorAll('[data-n]').forEach((b) => {
         b.onclick = () => {
           if (b.dataset.n !== '') {

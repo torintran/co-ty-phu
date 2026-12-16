@@ -103,7 +103,7 @@ export class ChatLogMixin {
     if (this.el.chatLog) {
       const div = document.createElement('div');
       if (sys) { div.className = 'sys'; div.textContent = text; }
-      else div.innerHTML = `<span class="cname" style="color:${color}">${from}:</span>${this._escapeHtml(text)}`;
+      else div.innerHTML = `<span class="cname" style="color:${color}">${this._escapeHtml(from)}:</span>${this._escapeHtml(text)}`;
       this.el.chatLog.appendChild(div);
       this.el.chatLog.scrollTop = this.el.chatLog.scrollHeight;
       while (this.el.chatLog.children.length > 80) this.el.chatLog.firstChild.remove();

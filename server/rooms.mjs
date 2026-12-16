@@ -1,23 +1,51 @@
 // Room registry: room codes, creation/destruction, freeing seats.
-import { CODE_CHARS, DEFAULT_MAX_SEATS } from './config.mjs';
+import { CODE_CHARS, DEFAULT_MAX_SEATS, LOBBY_IDLE_TTL_MS } from './config.mjs';
+import { cryptoRandomInt } from '../src/core/rng.js';
 export const rooms = new Map();
 
 export function makeCode() {
   for (let tries = 0; tries < 50; tries++) {
-    const c = Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+    const c = Array.from({ length: 4 }, () => CODE_CHARS[cryptoRandomInt(0, CODE_CHARS.length - 1)]).join('');
     if (!rooms.has(c)) return c;
   }
-  return Math.random().toString(36).slice(2, 6).toUpperCase();
+  return Array.from({ length: 6 }, () => CODE_CHARS[cryptoRandomInt(0, CODE_CHARS.length - 1)]).join('');
 }
 
 export function destroyRoom(code) {
   const room = rooms.get(code);
   if (!room) return;
-  if (room._roundTimerHandle) clearTimeout(room._roundTimerHandle);
+  room.destroyed = true;
+  if (room._roundTimerHandle) {
+    clearTimeout(room._roundTimerHandle);
+    room._roundTimerHandle = null;
+  }
+  if (room._destroyTimer) {
+    clearTimeout(room._destroyTimer);
+    room._destroyTimer = null;
+  }
   for (const e of room.pending.values()) clearTimeout(e.timer);
-  for (const ws of room.conns.values()) { try { ws.close(); } catch { /* 忽略 */ } }
+  room.pending.clear();
+  if (room._roundResolver) {
+    const resolve = room._roundResolver;
+    room._roundResolver = null;
+    resolve();
+  }
+  for (const ws of room.conns.values()) {
+    ws._room = null;
+    try { ws.close(1001, 'Room closed'); } catch { /* ignore */ }
+  }
+  room.conns.clear();
   rooms.delete(code);
   console.log(`[room ${code}] destroyed`);
+}
+
+export function pruneIdleLobbies(now = Date.now()) {
+  for (const [code, room] of rooms) {
+    if (!room.started && now - (room.lastActivity || 0) > LOBBY_IDLE_TTL_MS) {
+      console.log(`[room ${code}] expired (idle lobby)`);
+      destroyRoom(code);
+    }
+  }
 }
 
 export function freeSeat(room) {

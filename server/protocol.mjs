@@ -6,12 +6,26 @@ import { tr } from '../src/i18n/index.js';
 import { PERSONAS } from '../src/llm/ai.js';
 import { STAMINA_DICE, formatMoney } from '../src/core/state.js';
 import { Room } from './room.mjs';
-import { DEFAULT_MAX_SEATS, HARD_MAX_SEATS } from './config.mjs';
+import { CHAT_COOLDOWN_MS, DEFAULT_MAX_SEATS, HARD_MAX_SEATS, MAX_ROOMS } from './config.mjs';
 import { serializeState } from './serialize.mjs';
 import { handleOp } from './ops.mjs';
 import { runTrade } from './trade.mjs';
 
 const TOKEN_COUNT = 8;
+
+/** Sanitize player-supplied display names: trim, strip HTML/control chars, cap at 12 chars. */
+function sanitizeName(raw, fallback = '') {
+  const cleaned = String(raw ?? '')
+    .replace(/[<>&"'`]/g, '')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, 12);
+  return cleaned || fallback;
+}
+
+function safeSend(ws, obj) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
 
 /** Pick a preferred token (0..7) if free, else the lowest unused token in the room. */
 function pickFreeToken(room, preferred = null) {
@@ -30,7 +44,7 @@ export function onMessage(ws, msg) {
   switch (t) {
     // ---------- Ping / Pong (RTT measurement) ----------
     case 'ping': {
-      ws.send(JSON.stringify({ t: 'pong', ts: Number(msg.ts) || 0 }));
+      safeSend(ws, { t: 'pong', ts: Number(msg.ts) || 0 });
       break;
     }
     // ---------- 房间列表 ----------
@@ -49,18 +63,22 @@ export function onMessage(ws, msg) {
           mode: room.modeId,
         });
       }
-      ws.send(JSON.stringify({ t: 'roomList', list }));
+      safeSend(ws, { t: 'roomList', list });
       break;
     }
     // ---------- 建房 / 加入 ----------
     case 'create': {
       if (ws._room) return;
+      if (rooms.size >= MAX_ROOMS) {
+        safeSend(ws, { t: 'error', msg: 'Server room capacity reached. Please try again later.' });
+        return;
+      }
       const code = makeCode();
       const room = new Room(code);
       if (msg.mapId) room.mapId = getMap(msg.mapId).id;
       if (msg.mode) room.modeId = getGameMode(msg.mode).id;
       if (msg.maxSeats) room.maxSeats = Math.max(2, Math.min(HARD_MAX_SEATS, Number(msg.maxSeats) || DEFAULT_MAX_SEATS));
-      const name = String(msg.name || tr('common.player')).trim().slice(0, 12) || tr('common.player');
+      const name = sanitizeName(msg.name, tr('common.player'));
       const sessionToken = crypto.randomUUID();
       const tokenIdx = pickFreeToken(room, msg.tokenIdx != null ? Number(msg.tokenIdx) : null);
       room.slots.push({ seat: 0, name, isAI: false, ready: true, tokenIdx, sessionToken });
@@ -86,26 +104,30 @@ export function onMessage(ws, msg) {
       if (ws._room) return;
       const code = String(msg.code || '').toUpperCase();
       const room = rooms.get(code);
-      const err = (m) => room ? room.send(ws, { t: 'error', msg: m }) : ws.send(JSON.stringify({ t: 'error', msg: m }));
+      const err = (m) => room ? room.send(ws, { t: 'error', msg: m }) : safeSend(ws, { t: 'error', msg: m });
       if (!room) return err(tr('server.protocol.roomNotFoundPleaseCheck'));
-      const name = String(msg.name || tr('common.player')).slice(0, 12);
+      room.lastActivity = Date.now();
+      const name = sanitizeName(msg.name, tr('common.player'));
       const reqToken = typeof msg.sessionToken === 'string' && msg.sessionToken ? msg.sessionToken : null;
 
-      // 对局中：优先 sessionToken 重连，回退断线同名座位（解除 AI 托管）
+      // 对局中：优先 sessionToken 重连；未携带有效 token 时仅允许接管已断线/AI 托管的同名座位，严禁踢掉在线玩家或泄露 sessionToken
       if (room.started) {
+        let matchedByToken = false;
         let slot = reqToken
           ? room.slots.find(s => !s.isAI && s.sessionToken === reqToken)
           : null;
-        if (!slot) {
+        if (slot) {
+          matchedByToken = true;
+        } else {
           slot = room.slots.find(s => !s.isAI && s.name === name && (!room.conns.has(s.seat) || room.aiManaged.has(s.seat)));
-        }
-        if (!slot) {
-          slot = room.slots.find(s => !s.isAI && s.name === name);
         }
         if (!slot) return err(tr('server.protocol.matchAlreadyStartedUseYour'));
         const seat = slot.seat;
         const old = room.conns.get(seat);
-        if (old && old !== ws) try { old.close(); } catch { /* */ }
+        if (old && old !== ws) {
+          old._room = null;
+          try { old.close(1000, 'Reconnected elsewhere'); } catch { /* */ }
+        }
         room.conns.set(seat, ws);
         room.aiManaged.delete(seat);
         if (room.game?.players?.[seat]) room.game.players[seat].isAI = false;
@@ -117,16 +139,17 @@ export function onMessage(ws, msg) {
           isAI: s.isAI,
           tokenIdx: s.tokenIdx ?? (s.seat % 8),
         }));
-        room.send(ws, {
+        const beginPayload = {
           t: 'begin',
           mapId: room.mapId,
           mode: room.modeId,
-          sessionToken: slot.sessionToken,
           state: serializeState(room.game, room.round),
           yourSeat: seat,
           roster,
           rejoin: true,
-        });
+        };
+        if (matchedByToken) beginPayload.sessionToken = slot.sessionToken;
+        room.send(ws, beginPayload);
         if (room._roundTimer) {
           room.send(ws, { t: 'roundTimer', ...room._roundTimer });
         }
@@ -146,7 +169,10 @@ export function onMessage(ws, msg) {
         const existing = room.slots.find(s => !s.isAI && s.sessionToken === reqToken);
         if (existing) {
           const old = room.conns.get(existing.seat);
-          if (old && old !== ws) try { old.close(); } catch { /* */ }
+          if (old && old !== ws) {
+            old._room = null;
+            try { old.close(1000, 'Reconnected elsewhere'); } catch { /* */ }
+          }
           room.conns.set(existing.seat, ws);
           ws._room = room;
           ws._seat = existing.seat;
@@ -229,9 +255,10 @@ export function onMessage(ws, msg) {
     case 'setName': {
       const room = ws._room;
       if (!room || room.started) return;
+      room.lastActivity = Date.now();
       const slot = room.slots.find(s => s.seat === ws._seat);
       if (!slot) return;
-      const nextName = String(msg.name || '').trim().slice(0, 12);
+      const nextName = sanitizeName(msg.name);
       if (!nextName) {
         room.send(ws, { t: 'error', msg: tr('server.protocol.nameRequired') });
         return;
@@ -293,7 +320,7 @@ export function onMessage(ws, msg) {
 
     // ---------- 局内 ----------
     case 'resp': {
-      ws._room?.resolvePrompt(msg.reqId, msg.value);
+      ws._room?.resolvePrompt(ws._seat, msg.reqId, msg.value);
       break;
     }
     case 'op': {
@@ -351,12 +378,15 @@ export function onMessage(ws, msg) {
       const err = (m) => room.send(ws, { t: 'error', msg: m });
       const { buyerId, sellerId } = msg;
       const tileIdx = msg.tileIdx | 0;
+      if (!Number.isInteger(buyerId) || !Number.isInteger(sellerId)) return err(tr('server.protocol.invalidTradeCounterparty'));
       if (seat !== buyerId && seat !== sellerId) return err(tr('server.protocol.youCanOnlyInitiateTrades'));
       const g = room.game;
       const buyer = g.players[buyerId], seller = g.players[sellerId];
       if (!buyer || !seller || buyerId === sellerId) return err(tr('server.protocol.invalidTradeCounterparty'));
       if (!g.tiles[tileIdx]) return err(tr('server.protocol.invalidProperty'));
-      const p = Math.max(1, Math.round(Number(msg.price) || 0));
+      const rawPrice = Number(msg.price);
+      if (!Number.isFinite(rawPrice)) return err(tr('server.protocol.invalidTradeInsufficientCashOr'));
+      const p = Math.max(1, Math.round(rawPrice));
       if (!g.canTrade(buyer, seller, tileIdx, p)) return err(tr('server.protocol.invalidTradeInsufficientCashOr'));
       runTrade(room, { buyerId, sellerId, tileIdx, price: p, initiator: seat });
       break;
@@ -364,7 +394,7 @@ export function onMessage(ws, msg) {
     case 'tradeResp': {
       const room = ws._room;
       const e = room?.pending.get(msg.reqId);
-      if (!e || e.cat !== 'trade') return;
+      if (!e || e.cat !== 'trade' || e.seat !== ws._seat) return;
       clearTimeout(e.timer);
       room.pending.delete(msg.reqId);
       e.resolve(!!msg.accept);
@@ -373,6 +403,10 @@ export function onMessage(ws, msg) {
     case 'chat': {
       const room = ws._room;
       if (!room) return;
+      const now = Date.now();
+      if (now - (ws._lastChatAt || 0) < CHAT_COOLDOWN_MS) return;
+      ws._lastChatAt = now;
+      room.lastActivity = now;
       const name = room.slots.find(s => s.seat === ws._seat)?.name || tr('common.player2', { v: ws._seat + 1 });
       room.broadcast({ t: 'chat', seat: ws._seat, name, text: String(msg.text || '').slice(0, 200) });
       break;
@@ -384,6 +418,7 @@ export function onClose(ws) {
   const room = ws._room;
   if (!room) return;
   const seat = ws._seat;
+  if (room.conns.get(seat) !== ws) return;
   room.conns.delete(seat);
   if (room.conns.size === 0) return destroyRoom(room.code);
 

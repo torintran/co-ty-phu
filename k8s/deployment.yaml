@@ -18,10 +18,13 @@ spec:
       labels:
         app.kubernetes.io/name: co-ty-phu
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: co-ty-phu
           image: co-ty-phu:local
@@ -37,6 +40,10 @@ spec:
               value: "8081"
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           readinessProbe:
             httpGet:
               path: /health

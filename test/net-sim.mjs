@@ -55,6 +55,11 @@ class Sim {
       case 'room': this.seat = m.seat; this.code = m.code; this.host = m.host; break;
       case 'lobby': this.lobby = m.players; break;
       case 'begin': this.seat = m.yourSeat; this.state = m.state; checkState(m.state); break;
+      case 'roundStart':
+        if (m.state) { this.state = m.state; this.states++; checkState(m.state); }
+        this.send({ t: 'roll' });
+        setTimeout(() => this.send({ t: 'endRound' }), 60);
+        break;
       case 'state': this.state = m.state; this.states++; checkState(m.state); break;
       case 'log':
         this.logs++;

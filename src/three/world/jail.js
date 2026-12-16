@@ -226,6 +226,21 @@ export class JailMixin {
         }
       });
     }
+    let matsRestored = false;
+    const restoreMats = () => {
+      if (matsRestored) return;
+      matsRestored = true;
+      for (const s of prevMats) {
+        s.m.transparent = s.t;
+        s.m.opacity = s.o;
+        if (s.m.emissive && s.e != null) {
+          s.m.emissive.setHex(s.e);
+          s.m.emissiveIntensity = s.ei ?? 0;
+        }
+      }
+      if (this._jailRestore === restoreMats) this._jailRestore = null;
+    };
+    this._jailRestore = restoreMats;
 
     // 镜头特写监管局（仅跟随模式）
     const camFx = this._allowCinematicCam();
@@ -299,14 +314,7 @@ export class JailMixin {
               token.position.copy(slot);
             }
             // 还原材质
-            for (const s of prevMats) {
-              s.m.transparent = s.t;
-              s.m.opacity = s.o;
-              if (s.m.emissive && s.e != null) {
-                s.m.emissive.setHex(s.e);
-                s.m.emissiveIntensity = s.ei ?? 0;
-              }
-            }
+            restoreMats();
             if (camFx) {
               this.camera.position.copy(camFrom);
               this.controls.target.copy(tgtFrom);
@@ -342,6 +350,7 @@ export class JailMixin {
   }
 
   clearJailFx() {
+    this._jailRestore?.();
     this._hideJailNotice?.();
     if (!this._jailFx) return;
     this._jailFx.traverse((o) => {

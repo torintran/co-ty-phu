@@ -3,9 +3,9 @@
 import {
   GameState, TILES, INDUSTRIES, INDUSTRY_STATES, STOCK_INDUSTRIES,
   COMPANY_FOUND_COST, COMPANY_MAX_LEVEL, companyUpgradeCost,
-  formatMoney, ttc, GO_SALARY, STAMINA_MAX, STAMINA_DICE,
+  formatMoney, ttc, GO_SALARY, STAMINA_MAX, STAMINA_DICE, SHARE_PLEDGE_LOAN,
 } from '../core/state.js';
-import { ITEMS, PLAYABLE_ITEMS, MAX_SHARES_PER_IND, HAND_CAP } from '../data/tiles.js';
+import { ITEMS, PLAYABLE_ITEMS, MAX_SHARES_PER_IND, HAND_CAP, ITEM_MARKET_BASE } from '../data/tiles.js';
 import { PLAYER_COLORS, PLAYER_COLORS_CSS, TOKEN_NAMES, ownerInfo } from '../three/world.js';
 import { getMap, listMaps, getGameMode, DEFAULT_MAP_ID } from '../maps/registry.js';
 import { setActiveCurrency } from '../data/currency.js';
@@ -306,6 +306,8 @@ export async function startOnline(world, ui, opts = {}) {
   ui.setCameraLabel('free');
   world.onPick((tileIdx, x, y) => ui.showTileInfo(tileIdx, mirror, x, y));
 
+  document.getElementById('btn-cards')?.remove();
+  document.getElementById('btn-market')?.remove();
   const cardsBtn = document.createElement('button');
   cardsBtn.id = 'btn-cards';
   cardsBtn.textContent = `🃏 ${tr('online.cards')}`;
@@ -330,10 +332,11 @@ export async function startOnline(world, ui, opts = {}) {
   $('#btn-build').onclick = () => tryOpen('build', openBuild);
   $('#btn-bank').onclick = () => tryOpen('bank', openBank);
   $('#btn-company').onclick = () => tryOpen('company', openCompanyOnline);
-  $('#btn-stock')?.addEventListener('click', () => openStock(!!acting && !myRoundEnded));
+  const onStockClick = () => openStock(!!acting && !myRoundEnded);
+  $('#btn-stock')?.addEventListener('click', onStockClick);
   if (ui.el.btnStock) ui.el.btnStock.disabled = false;
   cardsBtn.onclick = () => tryOpen('cards', openCards);
-  marketBtn.onclick = () => openBlackMarketOnline();
+  marketBtn.onclick = () => { if (!over) openBlackMarketOnline(); };
   $('#btn-trade').onclick = () => tryOpen('invest', openInvest);
 
   const syncOnlineBtnLabels = () => {
@@ -343,7 +346,8 @@ export async function startOnline(world, ui, opts = {}) {
     ui.el.btnEnd.textContent = `✅ ${tr('online.endTurn')}`;
   };
   syncOnlineBtnLabels();
-  onLangChange(() => {
+  const unsubMatchLang = onLangChange(() => {
+    if (over) return;
     syncOnlineBtnLabels();
     renderMirror();
   });
@@ -377,12 +381,37 @@ export async function startOnline(world, ui, opts = {}) {
     };
     ui.toast(tips[mode] || tips.follow, 1600);
   };
+  let blackMarketEscHandler = null;
+  const detachBlackMarketEsc = () => {
+    if (blackMarketEscHandler) {
+      window.removeEventListener('keydown', blackMarketEscHandler);
+      blackMarketEscHandler = null;
+    }
+  };
+  const dismissStalePrompt = () => {
+    const pickRoot = document.getElementById('dice-pick-overlay');
+    if (pickRoot?._release) pickRoot._release(null);
+    if (ui.modalOpen && !panelOpen) {
+      const cancelBtn = modalBox()?.querySelector('[data-choice="skip"], [data-choice="no"], [data-choice="0"], [data-choice="close"], [data-a="0"]');
+      if (cancelBtn) cancelBtn.click();
+      else closeModal();
+    }
+  };
+  const cleanupMatchResources = () => {
+    clearRoundTimer();
+    hideReconnectBanner();
+    detachBlackMarketEsc();
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    unsubMatchLang?.();
+    $('#btn-stock')?.removeEventListener('click', onStockClick);
+    cardsBtn.remove();
+    marketBtn.remove();
+    registerBackHandler?.(null);
+  };
   const leaveMatchToMenu = () => {
     over = true;
-    clearRoundTimer();
-    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    cleanupMatchResources();
     perfOverlay?.setContext({ inGame: false, online: false });
-    registerBackHandler?.(null);
     try { ws?.close(); } catch { /* ignore */ }
     if (onReturnToMenu) onReturnToMenu();
     else location.reload();
@@ -476,6 +505,7 @@ export async function startOnline(world, ui, opts = {}) {
 
   let reconnectBanner = null;
   let reconnecting = false;
+  let awaitingReconnectBegin = false;
   const showReconnectBanner = (text) => {
     if (!reconnectBanner) {
       reconnectBanner = document.createElement('div');
@@ -489,6 +519,51 @@ export async function startOnline(world, ui, opts = {}) {
     reconnectBanner = null;
   };
 
+  const syncTokensToMirror = () => {
+    for (const p of mirror.players || []) {
+      if (p.bankrupt) {
+        if (!deadTokens.has(p.id)) {
+          deadTokens.add(p.id);
+          world.removeToken(p.id);
+        }
+        continue;
+      }
+      const pos = p.position ?? 0;
+      if (typeof world.placeToken === 'function') {
+        world.placeToken(p.id, pos);
+      } else if (typeof world.createToken === 'function') {
+        const tk = Number.isInteger(p.tokenKind) ? p.tokenKind : (p.id % 8);
+        world.createToken(p.id, pos, tk);
+      }
+    }
+  };
+
+  const restoreButtonsFromMirror = () => {
+    const myP = mirror.players?.[mySeat];
+    if (!myP || myP.bankrupt) {
+      setActing(false);
+      ui.setButtons({ stock: true });
+      return;
+    }
+    const useStamina = activeMode.enableStamina !== false;
+    const staminaOk = !useStamina || (myP.stamina ?? STAMINA_MAX) >= STAMINA_DICE;
+    if (!myRoundEnded) {
+      setActing(true);
+      ui.setButtons({
+        roll: staminaOk,
+        end: true,
+        build: staminaOk,
+        bank: staminaOk,
+        trade: staminaOk,
+        company: staminaOk,
+        stock: true,
+      });
+    } else {
+      setActing(false);
+      ui.setButtons({ stock: true });
+    }
+  };
+
   const handleMessage = (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
@@ -497,11 +572,26 @@ export async function startOnline(world, ui, opts = {}) {
         if (m.ts) perfOverlay?.setPing(performance.now() - Number(m.ts));
         break;
       }
+      case 'joined':
+        if (awaitingReconnectBegin) {
+          hideReconnectBanner();
+          reconnecting = false;
+        }
+        break;
       case 'begin':
         hideReconnectBanner();
         reconnecting = false;
         if (m.yourSeat != null) mySeat = m.yourSeat;
-        if (m.state) { mirror = revive(m.state, activeMapId, activeModeId); renderMirror(); }
+        if (m.state) {
+          mirror = revive(m.state, activeMapId, activeModeId);
+          renderMirror();
+        }
+        if (awaitingReconnectBegin) {
+          awaitingReconnectBegin = false;
+          syncTokensToMirror();
+          restoreButtonsFromMirror();
+          ui.toast(tr('online.reconnectedToMatch'), 2200);
+        }
         break;
       case 'state': mirror = revive(m.state, activeMapId, activeModeId); renderMirror(); break;
       case 'log': ui.log(m.html, m.cls); break;
@@ -566,33 +656,47 @@ export async function startOnline(world, ui, opts = {}) {
     reconnecting = true;
     const delays = [1000, 2000, 4000, 8000, 8000];
     for (let attempt = 0; attempt < delays.length; attempt++) {
-      if (over) { hideReconnectBanner(); return; }
+      if (over) { hideReconnectBanner(); reconnecting = false; return; }
       showReconnectBanner(tr('online.disconnectedReconnectingAttempt', { v: attempt + 1, delaysLength: delays.length }));
       await new Promise(r => setTimeout(r, delays[attempt]));
-      if (over) { hideReconnectBanner(); return; }
+      if (over) { hideReconnectBanner(); reconnecting = false; return; }
       try {
         const sock = await new Promise((res, rej) => {
           const s = new WebSocket(serverUrl || defaultWsUrl());
-          s.onopen = () => res(s);
-          s.onerror = () => rej(new Error('reconnect failed'));
+          const timer = setTimeout(() => {
+            try { s.close(); } catch { /* ignore */ }
+            rej(new Error('reconnect timeout'));
+          }, 8000);
+          s.onopen = () => { clearTimeout(timer); res(s); };
+          s.onerror = () => { clearTimeout(timer); rej(new Error('reconnect failed')); };
         });
         ws = sock;
+        awaitingReconnectBegin = true;
         ws.onmessage = handleMessage;
         ws.onclose = handleClose;
         ws.send(JSON.stringify({ t: 'join', code, name: myName, sessionToken }));
-        hideReconnectBanner();
         reconnecting = false;
-        ui.toast(tr('online.reconnectedToMatch'), 2200);
         return;
       } catch { /* retry next backoff */ }
     }
     hideReconnectBanner();
     reconnecting = false;
+    awaitingReconnectBegin = false;
     ui.toast(tr('online.failedToReconnectToServer'), 5000);
+    if (!over && typeof ui.confirmAction === 'function') {
+      const retry = await ui.confirmAction(
+        tr('online.failedToReconnectToServer'),
+        tr('online.refreshRoomList'),
+        tr('ui.settings.returnToMenu'),
+      );
+      if (retry) tryReconnect();
+      else leaveMatchToMenu();
+    }
   };
 
   const handleClose = () => {
     if (over) return;
+    dismissStalePrompt();
     ui.setButtons({});
     setActing(false);
     tryReconnect();
@@ -602,6 +706,7 @@ export async function startOnline(world, ui, opts = {}) {
   ws.onclose = handleClose;
 
   function onRoundStart(m) {
+    dismissStalePrompt();
     currentRound = m.round;
     myRoundEnded = false;
     if (m.state) { mirror = revive(m.state, activeMapId, activeModeId); renderMirror(); }
@@ -627,6 +732,7 @@ export async function startOnline(world, ui, opts = {}) {
   }
 
   function onNewRound(m) {
+    dismissStalePrompt();
     if (m.state) { mirror = revive(m.state, activeMapId, activeModeId); renderMirror(); }
     if (m.roundTimer) startRoundTimer(m.roundTimer);
     currentRound = m.round;
@@ -698,7 +804,7 @@ export async function startOnline(world, ui, opts = {}) {
         break;
       }
       case 'bankPledge': {
-        const yes = await ui.promptBankPledge(me(), { shares: m.shares || 5, loan: m.loan || 40 });
+        const yes = await ui.promptBankPledge(me(), { shares: m.shares || 5, loan: m.loan || (5 * SHARE_PLEDGE_LOAN) });
         send({ t: 'resp', reqId: m.reqId, value: !!yes });
         break;
       }
@@ -716,7 +822,7 @@ export async function startOnline(world, ui, opts = {}) {
     openModal(`
       <h2>🤝 ${tr('online.buyoutOffer')}</h2>
       <div class="modal-body">
-        <p>${tr('online.offersToBuyYourMarket', { mFromName: m.fromName, tName: t.name, money: formatMoney(m.price), money2: formatMoney(t.price) })}</p>
+        <p>${tr('online.offersToBuyYourMarket', { mFromName: escHtml(m.fromName), tName: escHtml(t.name), money: formatMoney(m.price), money2: formatMoney(t.price) })}</p>
       </div>
       <div class="btn-row">
         <button class="primary" data-a="1">✅ ${tr('online.accept')}</button>
@@ -743,8 +849,7 @@ export async function startOnline(world, ui, opts = {}) {
 
   async function onOver(m) {
     over = true;
-    clearRoundTimer();
-    hideReconnectBanner();
+    cleanupMatchResources();
     try { sessionStorage.removeItem(SESSION_KEY); } catch { /* */ }
     activeId = -1;
     world.setFollow(null);
@@ -755,7 +860,8 @@ export async function startOnline(world, ui, opts = {}) {
     soundManager.play('win');
     const winner = mirror.players[m.winnerId];
     await ui.showGameOver(winner, mirror);
-    location.reload();
+    if (onReturnToMenu) onReturnToMenu();
+    else location.reload();
   }
 
   // ================= 第四步：联机操作面板（自建轻量版） =================
@@ -820,7 +926,7 @@ export async function startOnline(world, ui, opts = {}) {
           <div class="co-hero-top">
             <div class="co-hero-icon" style="border-color:${ind.css}88">${ind.icon}</div>
             <div class="co-hero-meta">
-              <h2>🏢 ${p.name} · ${ind.name}
+              <h2>🏢 ${escHtml(p.name)} · ${ind.name}
                 <span class="co-badge lv">Lv${c.level}/${COMPANY_MAX_LEVEL}</span>
                 ${c.ipo ? '<span class="co-badge ipo">IPO</span>' : `<span class="co-badge private">${tr('common.private')}</span>`}
               </h2>
@@ -845,10 +951,10 @@ export async function startOnline(world, ui, opts = {}) {
               <button type="button" class="co-act primary-act" data-up ${mirror.canUpgradeCompany(p) ? '' : 'disabled'}>
                 <div class="t">⬆️ ${tr('online.upgrade')}</div><div class="d">${tr('online.requiresCharter')}</div>
               </button>
-              <button type="button" class="co-act" data-ipo>
+              <button type="button" class="co-act" data-ipo ${mirror.canIPO(p) ? '' : 'disabled'}>
                 <div class="t">📢 IPO</div><div class="d">${c.ipo ? tr('online.ipoListed') : tr('common.launchIpo')}</div>
               </button>
-              <button type="button" class="co-act danger-act" data-pledge>
+              <button type="button" class="co-act danger-act" data-pledge ${mirror.canPledgeShares(p, 5) ? '' : 'disabled'}>
                 <div class="t">🏦 ${tr('online.pledge5Sh')}</div><div class="d">${tr('common.bankLoan')}</div>
               </button>
               <button type="button" class="co-act" data-close>
@@ -1077,11 +1183,13 @@ export async function startOnline(world, ui, opts = {}) {
       panel.classList.add('hidden');
       panelOpen = null;
       if (closeBtn) closeBtn.onclick = null;
+      detachBlackMarketEsc();
     };
     if (closeBtn) closeBtn.onclick = closePanel;
     // Esc 键关闭
-    const onEsc = (e) => { if (e.key === 'Escape') { closePanel(); window.removeEventListener('keydown', onEsc); } };
-    window.addEventListener('keydown', onEsc);
+    detachBlackMarketEsc();
+    blackMarketEscHandler = (e) => { if (e.key === 'Escape') closePanel(); };
+    window.addEventListener('keydown', blackMarketEscHandler);
 
     const p = me();
     const market = mirror.blackMarket || [];
@@ -1095,7 +1203,7 @@ export async function startOnline(world, ui, opts = {}) {
       const seller = mirror.players[e.sellerId] || { name: '???' };
       const meta = ITEMS[e.item] || { icon: '🃏', name: e.item };
       return `<div class="panel-row">
-        <span class="grow">${meta.icon} ${meta.name} · ${seller.name} · <b style="color:var(--gold)">${formatMoney(e.price)}</b></span>
+        <span class="grow">${meta.icon} ${meta.name} · ${escHtml(seller.name)} · <b style="color:var(--gold)">${formatMoney(e.price)}</b></span>
         ${isMine
           ? `<button data-bm="unlist" data-id="${e.id}" ${room <= 0 ? 'disabled' : ''}>${tr('common.unlist')}</button>`
           : `<button data-bm="buy" data-id="${e.id}" ${room <= 0 ? 'disabled' : ''}>${tr('common.buy')}</button>`}
@@ -1105,7 +1213,7 @@ export async function startOnline(world, ui, opts = {}) {
     const pendingRows = pending.length
       ? pending.map((item, idx) => {
         const meta = ITEMS[item] || { icon: '🃏', name: item };
-        const base = 100000;
+        const base = (ITEM_MARKET_BASE || {})[item] || ttc(10);
         return `<div class="panel-row">
           <span class="grow">📦 ${tr('common.price')}: ${meta.icon} ${meta.name} · ${tr('common.ref')} ${formatMoney(base)}</span>
           <button data-bm="price" data-idx="${idx}" data-item="${item}" data-val="${Math.round(base*0.5)}">½</button>
@@ -1117,7 +1225,7 @@ export async function startOnline(world, ui, opts = {}) {
 
     body.innerHTML = `
       <div class="bm-section">
-        <div class="bm-info">${tr('common.hand')} <b style="color:var(--gold)">${total}</b>/10 · ${tr('online.canBuy')} <b style="color:#6dff9a">${room}</b></div>
+        <div class="bm-info">${tr('common.hand')} <b style="color:var(--gold)">${total}</b>/${HAND_CAP} · ${tr('online.canBuy')} <b style="color:#6dff9a">${room}</b></div>
         ${room <= 0 ? `<div class="bm-warn">${tr('common.handIsFullCannotBuy')}</div>` : ''}
       </div>
       ${pending.length
@@ -1165,7 +1273,7 @@ export async function startOnline(world, ui, opts = {}) {
     if (item === 'rob' || item === 'hibernate') {
       const targets = mirror.cardTargetPlayers(p, item);
       pickRow(tr('online.chooseTargetPlayer'), targets.map(q => ({
-        label: `${q.name} (${tr('common.cash')} ${formatMoney(q.money)})`,
+        label: `${escHtml(q.name)} (${tr('common.cash')} ${formatMoney(q.money)})`,
         cb: () => send({ t: 'op', op: 'playCard', item, targetId: q.id }),
       })), back);
       return;
@@ -1175,7 +1283,7 @@ export async function startOnline(world, ui, opts = {}) {
       if (!targets.length) { ui.toast(tr('common.noBuildingsToDemolish')); return; }
       targets.sort((a, b) => mirror.houses[b.i] - mirror.houses[a.i]);
       pickRow(tr('online.chooseTargetBuilding'), targets.map(({ i, owner }) => ({
-        label: `${tiles[i].name} (${owner.name}, ${mirror.houses[i] >= 5 ? tr('common.landmark') : tr('online.lv', { mirrorHouses: mirror.houses[i] })})`,
+        label: `${escHtml(tiles[i].name)} (${escHtml(owner.name)}, ${mirror.houses[i] >= 5 ? tr('common.landmark') : tr('online.lv', { mirrorHouses: mirror.houses[i] })})`,
         cb: () => send({ t: 'op', op: 'playCard', item: 'demolish', tileIdx: i }),
       })), back);
       return;
@@ -1187,7 +1295,7 @@ export async function startOnline(world, ui, opts = {}) {
       const others = mirror.players.filter(q => q.id !== mySeat && !q.bankrupt && tradable(q.id).length);
       if (!others.length) { ui.toast(tr('online.noRivalHasSwappableProperty')); return; }
       pickRow(tr('online.step1PickRival'), others.map(q => ({
-        label: q.name,
+        label: escHtml(q.name),
         cb: () => pickRow(tr('online.step2PickRivalProperty'), tradable(q.id).map(j => ({
           label: `${tiles[j].name} (${tr('online.value')} ${formatMoney(tiles[j].price)})`,
           cb: () => pickRow(tr('online.step3PickYourProperty'), mine.map(i => ({
@@ -1219,7 +1327,7 @@ export async function startOnline(world, ui, opts = {}) {
     if (item === 'audit' || item === 'freeze') {
       const targets = mirror.cardTargetPlayers(p, item);
       pickRow(tr('online.chooseTargetPlayer'), targets.map(q => ({
-        label: `${q.name} (${tr('common.cash')} ${formatMoney(q.money)})`,
+        label: `${escHtml(q.name)} (${tr('common.cash')} ${formatMoney(q.money)})`,
         cb: () => send({ t: 'op', op: 'playCard', item, targetId: q.id }),
       })), back);
       return;
@@ -1228,7 +1336,7 @@ export async function startOnline(world, ui, opts = {}) {
       const targets = mirror.cardTargetPlayers(p, 'poach');
       if (!targets.length) { ui.toast(tr('online.noRivalHoldsAnyItem')); return; }
       pickRow(tr('online.chooseTargetPlayer'), targets.map(q => ({
-        label: `${q.name}`,
+        label: `${escHtml(q.name)}`,
         cb: () => send({ t: 'op', op: 'playCard', item, targetId: q.id }),
       })), back);
       return;
@@ -1269,6 +1377,8 @@ function connectAndLobby(ui, opts = {}) {
   return new Promise((resolve) => {
     let ws = null;
     let settled = false;
+    let connecting = false;
+    let listSock = null;
     let view = 'connect'; // 'connect' | 'lobby'
     let lastLobbyMsg = null;
     let editingName = false;
@@ -1306,6 +1416,8 @@ function connectAndLobby(ui, opts = {}) {
 
     const cleanup = () => {
       stopLobbyPing();
+      try { listSock?.close(); } catch { /* ignore */ }
+      listSock = null;
       unsubLang?.();
       registerBackHandler?.(null);
     };
@@ -1400,10 +1512,20 @@ function connectAndLobby(ui, opts = {}) {
 
       const doListRooms = () => {
         const url = ($('#ol-url')?.value || sess.savedUrl || defaultWsUrl()).trim();
+        try { listSock?.close(); } catch { /* ignore */ }
         let sock;
         try { sock = new WebSocket(url); } catch { return; }
+        listSock = sock;
+        const timer = setTimeout(() => {
+          try { sock.close(); } catch { /* ignore */ }
+        }, 6000);
+        const done = () => {
+          clearTimeout(timer);
+          if (listSock === sock) listSock = null;
+        };
         sock.onopen = () => sock.send(JSON.stringify({ t: 'listRooms' }));
         sock.onmessage = (ev) => {
+          done();
           try {
             const data = JSON.parse(ev.data);
             if (data.t === 'roomList') {
@@ -1432,15 +1554,19 @@ function connectAndLobby(ui, opts = {}) {
           sock.close();
         };
         sock.onerror = () => {
+          done();
+          try { sock.close(); } catch { /* ignore */ }
           const listEl = $('#ol-room-list');
           if (listEl) listEl.innerHTML = `<p class="ol-hint" style="color:#e67e22">${tr('online.cannotConnectToServerTo')}</p>`;
         };
+        sock.onclose = done;
       };
       el.querySelector('#ol-refresh').onclick = () => doListRooms();
       doListRooms();
     }
 
     async function doConnect(mode) {
+      if (connecting) return;
       const url = ($('#ol-url')?.value || sess.savedUrl || defaultWsUrl()).trim();
       const name = $('#ol-name').value.trim() || tr('common.player');
       const code = $('#ol-code')?.value.trim().toUpperCase() || '';
@@ -1450,16 +1576,27 @@ function connectAndLobby(ui, opts = {}) {
       if (mode === 'join' && code.length !== 4) { ui.toast(tr('online.pleaseEnterA4Character')); return; }
       sess.myName = name;
       setSetting('profileName', name.slice(0, 12));
+      connecting = true;
+      const createBtn = $('#ol-create');
+      const joinBtn = $('#ol-join');
+      if (createBtn) createBtn.disabled = true;
+      if (joinBtn) joinBtn.disabled = true;
       intentionalClose = false;
       try {
         ws = await new Promise((res, rej) => {
           const s = new WebSocket(url);
-          s.onopen = () => res(s);
-          s.onerror = () => rej(new Error(tr('online.cannotConnectToServer')));
+          const timer = setTimeout(() => {
+            try { s.close(); } catch { /* ignore */ }
+            rej(new Error(tr('online.cannotConnectToServer')));
+          }, 8000);
+          s.onopen = () => { clearTimeout(timer); res(s); };
+          s.onerror = () => { clearTimeout(timer); rej(new Error(tr('online.cannotConnectToServer'))); };
         });
       } catch {
+        connecting = false;
         return fail(tr('online.cannotConnectToServerCheck'));
       }
+      connecting = false;
       ws.onmessage = onLobbyMsg;
       ws.onclose = () => {
         if (!settled && !intentionalClose) fail(tr('online.connectionLost'));
@@ -1662,7 +1799,7 @@ function connectAndLobby(ui, opts = {}) {
         renameOpen.onclick = () => {
           editingName = true;
           renderLobby(m);
-          el.querySelector('#ol-rename-input')?.focus();
+          document.getElementById('ol-rename-input')?.focus();
         };
       }
       const renameInput = el.querySelector('#ol-rename-input');

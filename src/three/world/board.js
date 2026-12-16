@@ -350,11 +350,11 @@ export class BoardMixin {
     this.scene.add(g);
     this.houseGroups[tileIdx] = g;
 
-    // Optional GLB landmark override for map-specific tiles
-    if (level >= 5 || t.landmarkKind) {
-      const mapId = this._mapId || 'classic-biz';
+    // Optional GLB landmark override for map-specific tiles (only fetch when explicitly configured)
+    const glbUrl = t.landmarkGlb || this.activeMap?.landmarkGlbs?.[tileIdx] || null;
+    if (glbUrl && (level >= 5 || t.landmarkKind)) {
       const targetHeight = level >= 5 ? 2.2 : 1.15;
-      loadNormalizedGLB(`/models/maps/${mapId}/tile_${tileIdx}.glb`, { targetHeight }).then((glb) => {
+      loadNormalizedGLB(glbUrl, { targetHeight }).then((glb) => {
         if (!glb || this.houseGroups[tileIdx] !== g) return;
         const oldChildren = [...g.children];
         for (const ch of oldChildren) {

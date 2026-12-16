@@ -7,19 +7,10 @@ import { makeCanvas } from './canvas.js';
 export const TEX = Object.create(null);
 
 export const TEX_FILES = {
-  ground: 'ground.png',
   board_felt: 'board_felt.png',
-  board_rim: 'board_rim.png',
-  tile_base: 'tile_base.png',
   tower_glass: 'tower_glass.png',
   hq_cladding: 'hq_cladding.png',
-  mat_plastic: 'mat_plastic.png',
-  mat_metal: 'mat_metal.png',
-  mat_felt: 'mat_felt.png',
-  mat_wood: 'mat_wood.png',
   mat_panel: 'mat_panel.png',
-  mat_rubber: 'mat_rubber.png',
-  mat_tech: 'mat_tech.png',
   // 行业建筑立面（与地块行业对应）
   bld_agriculture: 'buildings/facade_agriculture.jpg',
   bld_ecommerce: 'buildings/facade_ecommerce.jpg',
@@ -45,10 +36,23 @@ export const BLD_TEX_KEY = {
   fintech: 'bld_fintech',
 };
 
+let _maxAniso = 8;
+
+/** Clamp anisotropy of all loaded shared textures to the GPU's supported maximum. */
+export function clampTextureAnisotropy(gpuMaxAniso) {
+  const cap = Math.max(1, Math.min(8, Number(gpuMaxAniso) || 1));
+  _maxAniso = cap;
+  for (const tex of Object.values(TEX)) {
+    if (tex && tex.anisotropy > cap) {
+      tex.anisotropy = cap;
+      tex.needsUpdate = true;
+    }
+  }
+}
+
 /** 预加载全部 PBR 贴图；失败时对应键保持 undefined，材质回退纯色 */
 export function preloadTextures() {
   const loader = new THREE.TextureLoader();
-  const maxAniso = 8;
   return Promise.all([
     ...Object.entries(TEX_FILES).map(([key, file]) =>
       new Promise((resolve) => {
@@ -57,7 +61,7 @@ export function preloadTextures() {
           (tex) => {
             tex.colorSpace = THREE.SRGBColorSpace;
             tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-            tex.anisotropy = maxAniso;
+            tex.anisotropy = _maxAniso;
             tex.userData.shared = true;
             TEX[key] = tex;
             resolve();
@@ -82,7 +86,7 @@ export function texClone(key, repeatX = 1, repeatY = 1, offsetX = 0, offsetY = 0
   const t = src.clone();
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = src.anisotropy;
+  t.anisotropy = Math.min(src.anisotropy, _maxAniso);
   t.repeat.set(repeatX, repeatY);
   t.offset.set(offsetX, offsetY);
   t.needsUpdate = true;
@@ -175,16 +179,24 @@ export function roofMat(industry = null, groups = INDUSTRIES) {
   });
 }
 
+const MAT_TEX_SLOTS = ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'alphaMap'];
+
 /** 释放 Group 内全部几何体/材质/贴图，防止 GPU 显存泄漏（共享资源不释放） */
 export function disposeGroup(g) {
   if (!g) return;
+  const disposedTex = new Set();
   g.traverse(o => {
     if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
     if (o.material) {
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
         if (m.userData?.shared) continue;
-        if (m.map && !m.map.userData?.shared) m.map.dispose();
-        if (m.emissiveMap && m.emissiveMap !== m.map && !m.emissiveMap.userData?.shared) m.emissiveMap.dispose();
+        for (const slot of MAT_TEX_SLOTS) {
+          const tex = m[slot];
+          if (tex && !tex.userData?.shared && !disposedTex.has(tex)) {
+            disposedTex.add(tex);
+            tex.dispose();
+          }
+        }
         m.dispose();
       }
     }

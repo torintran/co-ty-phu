@@ -11,7 +11,7 @@ export class BankMixin {
       if (this.isMortgaged(i)) continue; // 已抵押地产不再重复担保
       v += this.mortgageValue(i) + this.houses[i] * (this.tiles[i].houseCost || 0) * 0.4;
     }
-    if (player.company) v += 100 * player.company.level;
+    if (player.company) v += ttc(100) * player.company.level;
     return Math.round(v);
   }
 

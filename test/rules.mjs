@@ -1,7 +1,8 @@
 // Regression tests for specific rule bugs (headless, no browser).
 // Run: npm run test:rules
 import assert from 'node:assert/strict';
-import { GameState, JAIL_INDEX, JAIL_FINE } from '../src/core/state.js';
+import { GameState, JAIL_INDEX, JAIL_FINE, HAND_CAP, PAID_DRAW_COST } from '../src/core/state.js';
+import { cryptoRandomFloat, cryptoRandomInt, cryptoShuffle } from '../src/core/rng.js';
 import { Engine } from '../src/core/engine.js';
 import { playCard } from '../server/ops.mjs';
 import { Room } from '../server/room.mjs';
@@ -349,6 +350,80 @@ await test('online lobby enforces unique character tokens, rename validation, an
   assert.equal(room.slots[1].name, 'Bobby');
 
   rooms.delete(code);
+});
+
+await test('roll for first turn picks highest total and re-rolls ties', async () => {
+  const g = new GameState([{ name: 'A' }, { name: 'B' }, { name: 'C' }], { mode: 'party' });
+  // Round 1: A=4+4=8, B=5+3=8 (tie!), C=2+1=3
+  // Round 2 (tie-breaker A vs B): A=2+2=4, B=6+5=11 -> B wins!
+  const dice = [4, 4, 5, 3, 2, 1, 2, 2, 6, 5];
+  g.rollDie = () => dice.shift();
+  const ties = [];
+  const adapter = quietAdapter({
+    onTurnOrderTie: async (leaders, max) => { ties.push({ ids: leaders.map(p => p.id), max }); },
+  });
+  const e = new Engine(g, adapter);
+  await e._determineTurnOrder();
+  assert.deepEqual(ties, [{ ids: [0, 1], max: 8 }], 'tie-breaker triggered for A and B at 8');
+  assert.deepEqual(g.turnOrder, [1, 0, 2], 'B goes first, then A, then C');
+  assert.equal(g.nextPlayerIndex(-1), 1);
+  assert.equal(g.nextPlayerIndex(1), 0);
+  assert.equal(g.nextPlayerIndex(0), 2);
+  assert.equal(g.nextPlayerIndex(2), 1);
+
+  const restored = GameState.deserialize(g.serialize());
+  assert.deepEqual(restored.turnOrder, [1, 0, 2], 'turnOrder survives save/load');
+});
+
+await test('CSPRNG is tamper-resistant against Math.random hijack and unbiased on dice', () => {
+  const g = new GameState(twoPlayers(), { mode: 'party' });
+  // 1. Default rng property is locked against external overwrite
+  assert.throws(() => { g.rng = () => 0.99; }, TypeError, 'game.rng must be non-writable');
+
+  // 2. Hijacking Math.random must not affect rollDie or cryptoRandomFloat
+  const origMathRandom = Math.random;
+  try {
+    Math.random = () => 0.999999;
+    const counts = [0, 0, 0, 0, 0, 0];
+    const N = 12000;
+    for (let i = 0; i < N; i++) {
+      const d = g.rollDie();
+      assert.ok(Number.isInteger(d) && d >= 1 && d <= 6);
+      counts[d - 1]++;
+    }
+    const expected = N / 6;
+    const chi2 = counts.reduce((s, c) => s + ((c - expected) ** 2) / expected, 0);
+    assert.ok(chi2 < 30, `dice distribution should be uniform (chi2=${chi2.toFixed(2)}, counts=${counts})`);
+
+    const f = cryptoRandomFloat();
+    assert.ok(f >= 0 && f < 1, 'cryptoRandomFloat in [0, 1)');
+    const arr = [0, 1, 2, 3, 4, 5, 6, 7];
+    const shuf = cryptoShuffle(arr);
+    assert.deepEqual([...shuf].sort((a, b) => a - b), arr, 'cryptoShuffle preserves all elements');
+    assert.equal(cryptoRandomInt(5, 5), 5);
+  } finally {
+    Math.random = origMathRandom;
+  }
+});
+
+await test('paid draw is blocked when hand is full and never charges for an empty draw', () => {
+  const g = new GameState(twoPlayers(), { mode: 'tycoon' });
+  const p = g.players[0];
+  // Fill hand to HAND_CAP
+  p.items = { remote: 1, permit: 2, charter: 1, boost: Math.max(1, HAND_CAP - 4) };
+  assert.equal(g.countItems(p), HAND_CAP);
+  const cashBefore = p.money;
+  assert.equal(g.canPaidDraw(p), false, 'canPaidDraw must be false when hand is full');
+  assert.equal(g.canFreeDraw(p), false, 'canFreeDraw must be false when hand is full');
+  assert.equal(g.takeDraw(p, 'paid'), null, 'takeDraw returns null when hand is full');
+  assert.equal(p.money, cashBefore, 'money must not be deducted when hand is full');
+
+  // Use 1 card so there is room in hand
+  g.useItem(p, 'boost');
+  assert.equal(g.canPaidDraw(p), true, 'canPaidDraw becomes true once a hand slot is free');
+  const res = g.takeDraw(p, 'paid');
+  assert.ok(res && res.got.length === 1, 'paid draw returns an actual card');
+  assert.equal(p.money, cashBefore - PAID_DRAW_COST, 'money deducted only when card is granted');
 });
 
 let failed = 0;

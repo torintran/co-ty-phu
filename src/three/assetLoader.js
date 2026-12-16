@@ -1,7 +1,6 @@
 // Lightweight GLB asset loader with caching, auto-normalization, and silent fallback
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 const _cache = new Map();
@@ -10,13 +9,6 @@ let _loader = null;
 function getLoader() {
   if (_loader) return _loader;
   _loader = new GLTFLoader();
-  try {
-    const draco = new DRACOLoader();
-    draco.setDecoderPath('/draco/');
-    _loader.setDRACOLoader(draco);
-  } catch {
-    /* DRACOLoader optional */
-  }
   return _loader;
 }
 

@@ -10,7 +10,7 @@ import { setActiveCurrency } from '../data/currency.js';
 import { tr } from '../i18n/index.js';
 import { handUI, preloadCardTextures } from '../ui/handUI.js';
 import { applyMixins } from '../util/mixin.js';
-import { TEX, stdMat, resolveGroup } from './world/materials.js';
+import { TEX, stdMat, resolveGroup, clampTextureAnisotropy } from './world/materials.js';
 import { PLAYER_COLORS, TILE_H, DEG, UP, tilePosition, tileFrame } from './world/layout.js';
 import { BoardMixin } from './world/board.js';
 import { TokensMixin } from './world/tokens.js';
@@ -30,6 +30,7 @@ export class World {
   constructor(canvas) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    clampTextureAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -93,6 +94,9 @@ export class World {
     this._fwd = new THREE.Vector3();
     this._right = new THREE.Vector3();
     this._move = new THREE.Vector3();
+    this._tmpDesired = new THREE.Vector3();
+    this._tmpOrigin = new THREE.Vector3(0, 0.2, 0);
+    this._tmpDir = new THREE.Vector3();
     this._bindWalkLookControls(canvas);
 
     this.scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x1a2b1a, 1.1));
@@ -325,12 +329,14 @@ export class World {
   setPlayerCount(n) { this.playerCount = Math.max(2, n); }
 
   onPick(cb) {
+    const el = this.renderer.domElement;
+    if (this._pickDown) el.removeEventListener('pointerdown', this._pickDown);
+    if (this._pickUp) el.removeEventListener('pointerup', this._pickUp);
     const ray = new THREE.Raycaster();
     const ptr = new THREE.Vector2();
     let downPos = null;
-    const el = this.renderer.domElement;
-    el.addEventListener('pointerdown', e => { downPos = [e.clientX, e.clientY]; });
-    el.addEventListener('pointerup', e => {
+    this._pickDown = (e) => { downPos = [e.clientX, e.clientY]; };
+    this._pickUp = (e) => {
       if (!downPos || Math.hypot(e.clientX - downPos[0], e.clientY - downPos[1]) > 6) return;
       // CSS 手牌在独立层，不会点到 canvas；保留兼容
       if (e.target?.closest?.('#hand-fan, #card-cast-fx')) return;
@@ -338,7 +344,9 @@ export class World {
       ray.setFromCamera(ptr, this.camera);
       const hits = ray.intersectObjects(this.tileMeshes, false);
       if (hits.length) cb(hits[0].object.userData.tileIndex, e.clientX, e.clientY);
-    });
+    };
+    el.addEventListener('pointerdown', this._pickDown);
+    el.addEventListener('pointerup', this._pickUp);
   }
 
   /** Smooth dark tabletop texture with soft center radial glow & vignette (replaces debug grid). */
@@ -390,8 +398,16 @@ export class World {
   }
 
   start() {
+    if (this._started) return;
+    this._started = true;
+    this._rafId = 0;
+
     const loop = (now) => {
-      requestAnimationFrame(loop);
+      if (document.hidden) {
+        this._rafId = 0;
+        return;
+      }
+      this._rafId = requestAnimationFrame(loop);
       const dt = Math.min(0.05, this.time ? (now - this.time) / 1000 : 0.016);
       this.time = now;
       for (const fn of this._frameListeners) fn(now, dt);
@@ -405,14 +421,14 @@ export class World {
         const elev = this._orbitElev;
         const cosE = Math.cos(elev);
         const sinE = Math.sin(elev);
-        const desired = new THREE.Vector3(
+        this._tmpDesired.set(
           Math.sin(this._orbitAngle) * r * cosE,
           r * sinE + 1.2,
           Math.cos(this._orbitAngle) * r * cosE,
         );
         const k = 1 - Math.exp(-dt * 3.2);
-        this.camera.position.lerp(desired, k);
-        this.controls.target.lerp(new THREE.Vector3(0, 0.2, 0), 1 - Math.exp(-dt * 4));
+        this.camera.position.lerp(this._tmpDesired, k);
+        this.controls.target.lerp(this._tmpOrigin, 1 - Math.exp(-dt * 4));
       } else if (this.cameraMode === 'follow' && this.followEnabled && now > this._manualUntil) {
         // 跟随：追踪当前棋子，保留用户缩放；用户拖转 4 秒后再接管
         const tk = this.tokens[this.activeToken];
@@ -420,15 +436,15 @@ export class World {
           const tp = tk.position;
           const tgt = this.controls.target;
           const dist = Math.min(45, Math.max(14, this.camera.position.distanceTo(tgt)));
-          const dir = new THREE.Vector3(tp.x, 0, tp.z);
+          const dir = this._tmpDir.set(tp.x, 0, tp.z);
           if (dir.lengthSq() < 0.3) dir.set(0.7, 0, 0.7);
           dir.normalize().applyAxisAngle(UP, -0.55);
           const elev = 33 * DEG;
-          const desired = tp.clone()
-            .addScaledVector(dir, dist * Math.cos(elev))
-            .add(new THREE.Vector3(0, dist * Math.sin(elev), 0));
+          this._tmpDesired.copy(tp)
+            .addScaledVector(dir, dist * Math.cos(elev));
+          this._tmpDesired.y += dist * Math.sin(elev);
           const k = 1 - Math.exp(-dt * 2.0);
-          this.camera.position.lerp(desired, k);
+          this.camera.position.lerp(this._tmpDesired, k);
           tgt.lerp(tp, 1 - Math.exp(-dt * 4));
         }
       }
@@ -441,7 +457,20 @@ export class World {
       this.renderer.render(this.scene, this.camera);
       this.labelRenderer?.render(this.scene, this.camera);
     };
-    requestAnimationFrame(loop);
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (this._rafId) {
+          cancelAnimationFrame(this._rafId);
+          this._rafId = 0;
+        }
+      } else if (!this._rafId) {
+        this.time = 0;
+        this._rafId = requestAnimationFrame(loop);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    if (!document.hidden) this._rafId = requestAnimationFrame(loop);
   }
 }
 

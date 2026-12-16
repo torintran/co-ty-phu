@@ -38,6 +38,7 @@ export class UI {
       gameClock: $('#game-clock'), gameClockText: $('#game-clock-text'),
       gameClockSpeed: $('#game-clock-speed'),
       topHudBar: $('#top-hud-bar'),
+      firstTurnOverlay: $('#first-turn-overlay'),
       rightPanel: $('#right-panel'),
     };
     this._rentTimer = null;

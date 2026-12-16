@@ -14,8 +14,6 @@ export function serializeState(g, round = 0) {
     kline: g.kline,
     newsBoard: g.newsBoard,
     blackMarket: g.blackMarket,
-    chanceDeck: g.chanceDeck,
-    chestDeck: g.chestDeck,
     turn: g.turn,
     round,
   };

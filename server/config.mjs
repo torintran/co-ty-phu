@@ -60,3 +60,14 @@ export const delay = (ms) => new Promise(r => setTimeout(r, ms));
 export const ownable = (t) => !!t && ['property', 'railroad', 'utility'].includes(t.type);
 
 export const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+// Security & resource limits
+export const MAX_PAYLOAD = 32 * 1024;          // 32 KiB max WebSocket message size
+export const MAX_ROOMS = 100;                  // Max concurrent rooms in memory
+export const MAX_CONNECTIONS = 500;            // Max total concurrent WebSocket connections
+export const MAX_CONNS_PER_IP = 20;            // Max concurrent WebSocket connections per IP
+export const WS_HEARTBEAT_MS = 30_000;         // Dead-peer ping/pong interval
+export const LOBBY_IDLE_TTL_MS = 30 * 60_000;  // Expire unstarted idle lobbies after 30 min
+export const MSG_RATE_WINDOW_MS = 1000;        // Per-socket message rate window
+export const MSG_RATE_MAX = 30;                // Max messages per socket per window
+export const CHAT_COOLDOWN_MS = 500;           // Minimum interval between chat messages

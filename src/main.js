@@ -2,7 +2,8 @@
 import { World, PLAYER_COLORS, PLAYER_COLORS_CSS, ownerInfo, preloadTextures, preloadCardTextures } from './three/world.js';
 import { UI } from './ui/ui.js';
 import { handUI } from './ui/handUI.js';
-import { GameState, TILES, formatMoney, ttc } from './core/state.js';
+import { GameState, TILES, HAND_CAP, formatMoney, ttc } from './core/state.js';
+import { cryptoShuffle } from './core/rng.js';
 import { setActiveCurrency } from './data/currency.js';
 import { Engine } from './core/engine.js';
 import { GameClock } from './core/gameClock.js';
@@ -192,10 +193,90 @@ class BrowserAdapter {
     // phase('roundEnd') 已推进时不要重复
   }
 
-  async animateDice(d1, d2) { await this.world.animateDice(d1, d2); }
+  async animateDice(d1, d2, opts) { await this.world.animateDice(d1, d2, opts); }
   async animateMove(p, from, steps) { await this.world.moveToken(p.id, from, steps); }
   async animateTeleport(p, from, to) {
     await this.world.teleportToken(p.id, from, to, { playerName: p.name });
+  }
+
+  // ---------- Đổ xúc xắc giành lượt đi trước ----------
+  _renderFirstTurn(extra = {}) {
+    this.ui.renderFirstTurnOverlay({
+      title: this._ftRound > 1
+        ? tr('main.firstTurnTieTitle', { round: this._ftRound })
+        : tr('main.firstTurnTitle'),
+      subtitle: this._ftSub || tr('main.firstTurnSub'),
+      players: this.g.players,
+      contenderIds: this._ftContenders,
+      activeId: this.activeId,
+      rolls: this._ftRolls || new Map(),
+      ...extra,
+    });
+  }
+
+  async onTurnOrderStart(contenders, round) {
+    this._ftRound = round;
+    this._ftContenders = new Set(contenders.map(p => p.id));
+    this._ftRolls = new Map();
+    this._ftSub = round > 1
+      ? tr('main.firstTurnTieSub', { names: contenders.map(p => p.name).join(', ') })
+      : tr('main.firstTurnSub');
+    this.activeId = -1;
+    this.ui.setButtons({});
+    this.ui.el.itemBar.innerHTML = '';
+    this._panelTarget = null;
+    this._renderFirstTurn();
+  }
+
+  async waitFirstTurnRoll(p) {
+    this.activeId = p.id;
+    this.world.setFollow(p.id);
+    this.ui.renderPlayers(this.g, p.id);
+    this._renderFirstTurn({ activeId: p.id });
+    if (p.isAI) {
+      this._setTurn(() => tr('main.firstTurnAiRolling', { pName: p.name }));
+      this.ui.setButtons({});
+      await delay(320);
+      return;
+    }
+    this._setTurn(() => tr('main.firstTurnHumanPrompt', { pName: p.name }));
+    this.ui.setButtons({ roll: true });
+    await this.ui.waitButton('roll');
+    this.ui.setButtons({});
+  }
+
+  async onTurnOrderRoll(p, rec) {
+    if (!this._ftRolls) this._ftRolls = new Map();
+    this._ftRolls.set(p.id, rec);
+    this._renderFirstTurn({ activeId: -1 });
+    await delay(220);
+  }
+
+  async onTurnOrderTie(leaders, max) {
+    const names = leaders.map(p => p.name).join(', ');
+    this._ftSub = tr('main.firstTurnTieNotice', { max, names });
+    this._renderFirstTurn({ activeId: -1 });
+    this.ui.toast(tr('main.firstTurnTieNotice', { max, names }), 2000);
+    await delay(900);
+  }
+
+  async onTurnOrderDone(finalOrder, lastRolls) {
+    const winner = this.g.players[finalOrder[0]];
+    const orderText = finalOrder.map((id, i) => `${i + 1}. ${this.g.players[id].name}`).join(' → ');
+    soundManager.play('coin');
+    this._setTurn(() => tr('main.firstTurnWinnerBanner', { winner: winner.name }));
+    this.ui.renderFirstTurnOverlay({
+      title: tr('main.firstTurnWinnerTitle', { winner: winner.name }),
+      subtitle: tr('main.firstTurnOrderSub', { order: orderText }),
+      players: this.g.players,
+      activeId: -1,
+      rolls: lastRolls,
+      winnerId: winner.id,
+      order: finalOrder,
+    });
+    this.ui.toast(tr('main.firstTurnWinnerToast', { winner: winner.name }), 2400);
+    await delay(1500);
+    this.ui.hideFirstTurnOverlay();
   }
 
   // ---------- 掷骰 ----------
@@ -311,11 +392,17 @@ class BrowserAdapter {
 
     const syncDrawBtn = () => {
       const can = this.g.canPaidDraw(p);
+      const count = this.g.countItems(p);
+      const full = count >= HAND_CAP;
       const left = Math.max(0, 3 - (p.paidDrawsUsed || 0));
       this.ui.setButtons({
         end: true, build: true, bank: true, trade: true, company: true, stock: true, draw: can,
       });
-      this.ui.setDrawLabel(can ? `🃏 ${tr('common.draw')}(${left})` : `🃏 ${tr('common.draw')}`);
+      if (full) {
+        this.ui.setDrawLabel(`🃏 ${tr('main.drawHandFull', { cur: count, max: HAND_CAP })}`);
+      } else {
+        this.ui.setDrawLabel(can ? `🃏 ${tr('common.draw')}(${left})` : `🃏 ${tr('common.draw')}`);
+      }
     };
     const refreshHand = () => {
       this.world.setHandCards(p.items, 'endTurn', async (item) => {
@@ -328,6 +415,11 @@ class BrowserAdapter {
     syncDrawBtn();
 
     const onDraw = () => {
+      const count = this.g.countItems(p);
+      if (count >= HAND_CAP) {
+        this.ui.toast(tr('main.handFullUseOrSell', { cur: count, max: HAND_CAP }));
+        return;
+      }
       if (!this.g.canPaidDraw(p)) {
         this.ui.toast(tr('main.cannotDrawInsufficientCashOr'));
         return;
@@ -437,11 +529,10 @@ applyMixins(BrowserAdapter, AiTurnEndMixin, CardsTradeMixin);
 applyStaticI18n();
 
 const canvas = document.getElementById('scene');
-await Promise.all([
-  preloadTextures(),
-  preloadCardTextures(),
-  import('./ui/chromaKey.js').then(m => m.getArtFrames()).catch(() => null),
-]);
+// Non-blocking background preloads so Start Screen is interactive immediately
+Promise.resolve(preloadCardTextures()).catch(() => null);
+import('./ui/chromaKey.js').then(m => m.getArtFrames()).catch(() => null);
+await preloadTextures();
 const world = new World(canvas);
 world.setGraphics(GRAPHICS_PRESETS[getSettings().graphics] || GRAPHICS_PRESETS.high);
 onSettingsChange((s, path) => {
@@ -568,7 +659,7 @@ while (true) {
     let clockData = null;
     if (!game) {
       const configs = setup.configs;
-      const personas = [...PERSONAS].sort(() => Math.random() - 0.5);
+      const personas = cryptoShuffle(PERSONAS);
       let pi = 0;
       for (const c of configs) if (c.isAI) c.persona = personas[pi++ % personas.length].id;
       game = new GameState(configs, { mapId: setup.mapId, mode: setup.mode });

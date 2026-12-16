@@ -32,6 +32,7 @@ export class SettingsPanelMixin {
     } = opts;
 
     let activeTab = opts.initialTab || 'general';
+    let guideTopic = 'basics';
     let dsModels = null;
 
     const loadModels = client && !isOnline
@@ -132,6 +133,71 @@ export class SettingsPanelMixin {
           <p class="muted" style="font-size:12px;line-height:1.5">${tr('ui.settings.profileHint')}</p>`;
       }
 
+      if (activeTab === 'guide') {
+        const topics = [
+          { id: 'basics', label: `🎲 ${tr('ui.guide.topicBasics')}` },
+          { id: 'property', label: `🏠 ${tr('ui.guide.topicProperty')}` },
+          { id: 'stocks', label: `📈 ${tr('ui.guide.topicStocks')}` },
+          { id: 'bank', label: `🏦 ${tr('ui.guide.topicBank')}` },
+          { id: 'items', label: `🃏 ${tr('ui.guide.topicItems')}` },
+          { id: 'controls', label: `⌨️ ${tr('ui.guide.topicControls')}` },
+        ];
+        const card = (icon, titleKey, bodyKey) => `
+          <div class="guide-card">
+            <div class="guide-card-head"><span class="guide-icon">${icon}</span><strong>${tr(titleKey)}</strong></div>
+            <p class="guide-card-body">${tr(bodyKey)}</p>
+          </div>`;
+
+        const sections = {
+          basics: [
+            card('🎯', 'ui.guide.basics.goalTitle', 'ui.guide.basics.goalBody'),
+            card('🎲', 'ui.guide.basics.firstTurnTitle', 'ui.guide.basics.firstTurnBody'),
+            card('⚡', 'ui.guide.basics.turnFlowTitle', 'ui.guide.basics.turnFlowBody'),
+            card('🎭', 'ui.guide.basics.modesTitle', 'ui.guide.basics.modesBody'),
+          ],
+          property: [
+            card('🏷️', 'ui.guide.property.buyTitle', 'ui.guide.property.buyBody'),
+            card('🏗️', 'ui.guide.property.buildTitle', 'ui.guide.property.buildBody'),
+            card('💸', 'ui.guide.property.sellHouseTitle', 'ui.guide.property.sellHouseBody'),
+            card('🔒', 'ui.guide.property.mortgageTitle', 'ui.guide.property.mortgageBody'),
+            card('🤝', 'ui.guide.property.tradeTitle', 'ui.guide.property.tradeBody'),
+          ],
+          stocks: [
+            card('📅', 'ui.guide.stocks.hoursTitle', 'ui.guide.stocks.hoursBody'),
+            card('📈', 'ui.guide.stocks.buySellTitle', 'ui.guide.stocks.buySellBody'),
+            card('📉', 'ui.guide.stocks.shortTitle', 'ui.guide.stocks.shortBody'),
+            card('📰', 'ui.guide.stocks.priceTitle', 'ui.guide.stocks.priceBody'),
+          ],
+          bank: [
+            card('💳', 'ui.guide.bank.loanTitle', 'ui.guide.bank.loanBody'),
+            card('🏢', 'ui.guide.bank.companyTitle', 'ui.guide.bank.companyBody'),
+            card('🚀', 'ui.guide.bank.ipoTitle', 'ui.guide.bank.ipoBody'),
+          ],
+          items: [
+            card('🃏', 'ui.guide.items.handTitle', 'ui.guide.items.handBody'),
+            card('🏴', 'ui.guide.items.blackMarketTitle', 'ui.guide.items.blackMarketBody'),
+            card('⏱️', 'ui.guide.items.livingTitle', 'ui.guide.items.livingBody'),
+            card('🚔', 'ui.guide.items.jailTitle', 'ui.guide.items.jailBody'),
+          ],
+          controls: [
+            card('⌨️', 'ui.guide.controls.keysTitle', 'ui.guide.controls.keysBody'),
+            card('🖱️', 'ui.guide.controls.boardTitle', 'ui.guide.controls.boardBody'),
+            card('💡', 'ui.guide.controls.tipsTitle', 'ui.guide.controls.tipsBody'),
+          ],
+        };
+
+        const pillsHtml = topics.map((t) =>
+          `<button type="button" class="guide-pill${t.id === guideTopic ? ' active' : ''}" data-guide-topic="${t.id}">${t.label}</button>`,
+        ).join('');
+
+        return `
+          <div class="guide-wrap">
+            <p class="guide-intro">${tr('ui.guide.intro')}</p>
+            <div class="guide-pills">${pillsHtml}</div>
+            <div class="guide-list">${(sections[guideTopic] || sections.basics).join('')}</div>
+          </div>`;
+      }
+
       // 'ai' tab
       if (isOnline || !client) {
         return `<p class="muted" style="line-height:1.6">${tr('online.onlineModeAiIsHosted')}</p>`;
@@ -186,6 +252,7 @@ export class SettingsPanelMixin {
         { id: 'graphics', label: `🖥️ ${tr('ui.settings.tabGraphics')}` },
         { id: 'profile', label: `👤 ${tr('ui.settings.tabProfile')}` },
         { id: 'ai', label: `🤖 ${tr('ui.settings.tabAi')}` },
+        { id: 'guide', label: `📖 ${tr('ui.settings.tabGuide')}` },
       ];
       const tabsHtml = tabs.map((t) =>
         `<button type="button" class="set-tab${t.id === activeTab ? ' active' : ''}" data-tab="${t.id}">${t.label}</button>`,
@@ -292,6 +359,14 @@ export class SettingsPanelMixin {
           render();
         });
       }
+
+      // Bind Guide topic pills
+      box.querySelectorAll('[data-guide-topic]').forEach((b) => {
+        b.onclick = () => {
+          guideTopic = b.dataset.guideTopic;
+          render();
+        };
+      });
 
       // Bind AI tab
       if (activeTab === 'ai' && client && !isOnline) {

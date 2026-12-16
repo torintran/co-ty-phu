@@ -8,10 +8,10 @@ export function handleOp(room, seat, msg) {
   const g = room.game;
   const p = g.players[seat];
   const err = (m) => room.sendSeat(seat, { t: 'error', msg: m });
-  if (!g || p.bankrupt) return;
+  if (!g || !p || p.bankrupt || room.roundEnded.has(seat)) return;
 
   room._enqueueOp(seat, async () => {
-    if (p.bankrupt) return;
+    if (p.bankrupt || room.roundEnded.has(seat)) return;
 
     const done = executeOp(room, seat, msg, err);
     if (done) {
@@ -203,6 +203,7 @@ export function executeOp(room, seat, msg, err) {
     case 'intel': {
       const ind = msg.industry;
       const mode = msg.mode === 'down' ? 'down' : 'up';
+      if (!groups[ind] || ind === 'railroad' || ind === 'utility') return err(tr('server.ops.invalidIndustry'));
       if ((p.items.intel || 0) <= 0) return err(tr('server.ops.noMarketIntelCard'));
       if (needStamina(STAMINA_CARD)) return lowStamina(STAMINA_CARD);
       if (!g.useItem(p, 'intel')) return err(tr('server.ops.noMarketIntelCard'));
@@ -222,7 +223,8 @@ export function executeOp(room, seat, msg, err) {
     }
     case 'listCard': {
       const item = msg.item;
-      const price = Math.max(1, Math.round(Number(msg.price) || ttc(10)));
+      const rawPrice = Number(msg.price);
+      const price = Number.isFinite(rawPrice) ? Math.max(1, Math.min(ttc(100_000), Math.round(rawPrice))) : ttc(10);
       if (needStamina(STAMINA_BLACKMARKET)) return lowStamina(STAMINA_BLACKMARKET);
       if (!p.pendingListings?.length) return err(tr('server.ops.noPendingCardsToList'));
       const idx = p.pendingListings.findIndex(it => it === item || !item);

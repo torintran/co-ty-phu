@@ -4,7 +4,7 @@ import {
   GameState, TILES, JAIL_FINE, JAIL_INDEX, INDUSTRIES, INDUSTRY_STATES, ITEMS, STOCK_INDUSTRIES,
   formatMoney, ttc, GO_SALARY, GO_DRAW_N, PARKING_DRAW_N, BUY_LAND_DRAW_CHANCE, PAID_DRAW_COST,
   LOTTERY_COST, LOTTERY_JACKPOT, LOTTERY_WIN_CHANCE, HOSPITAL_FEE, DICE_COST,
-  STAMINA_MAX, STAMINA_DICE, STAMINA_BUY_LAND, STAMINA_BUILD,
+  STAMINA_MAX, STAMINA_DICE, STAMINA_BUY_LAND, STAMINA_BUILD, SHARE_PLEDGE_LOAN,
 } from './state.js';
 import { tr, trList } from '../i18n/index.js';
 
@@ -46,18 +46,32 @@ export class Engine {
 
   /** @param {number|null} resumeFrom 从指定玩家回合恢复（存档续玩） */
   async run(resumeFrom = null) {
-    let idx = resumeFrom == null ? -1 : resumeFrom - 1;
-    let prevIdx = idx;
+    if (resumeFrom == null && this.g.turn === 0 && this.g.alivePlayers().length > 1) {
+      await this._determineTurnOrder();
+    }
+    const order = Array.isArray(this.g.turnOrder) && this.g.turnOrder.length === this.g.players.length
+      ? this.g.turnOrder
+      : this.g.players.map(p => p.id);
+    let idx = -1;
+    let prevPos = -1;
+    if (resumeFrom != null) {
+      const resumePos = order.indexOf(resumeFrom);
+      if (resumePos > 0) {
+        idx = order[resumePos - 1];
+        prevPos = resumePos - 1;
+      }
+    }
     while (!this.g.winner() && this.g.turn < MAX_TURNS) {
       idx = this.g.nextPlayerIndex(idx);
       if (idx < 0) break;
+      const curPos = order.indexOf(idx);
       // 下标回绕：全员各操作完一轮 → 新 T+ 交易日
-      if (prevIdx !== -1 && idx <= prevIdx) {
+      if (prevPos !== -1 && curPos !== -1 && curPos <= prevPos) {
         this.a.phase?.('roundEnd');
         this.a.onRoundEnd?.();
         await this._maybeNews();
       }
-      prevIdx = idx;
+      prevPos = curPos;
       this.g.turn++;
       // 市场自然涨跌 + 公告过期
       this.g.tickMarket();
@@ -77,6 +91,72 @@ export class Engine {
     if (!w) w = this.g.alivePlayers().sort((x, y) => this.g.netWorth(y) - this.g.netWorth(x))[0];
     await this.a.gameOver(w);
     return w;
+  }
+
+  /** Đổ xúc xắc giành lượt đi trước (có đổ lại nếu hòa điểm cao nhất) */
+  async _determineTurnOrder() {
+    const alive = this.g.alivePlayers();
+    if (alive.length <= 1) return;
+
+    const firstRoundTotals = new Map();
+    const lastRolls = new Map();
+    let contenders = alive.slice();
+    let round = 1;
+    const fastRoll = alive.length > 4;
+    const diceOpts = fastRoll ? { duration: 0.65, holdSec: 0.45 } : { duration: 0.85, holdSec: 0.65 };
+
+    this.a.log(tr('engine.firstTurnStart'), 'turn');
+
+    while (contenders.length > 1 && round <= 10) {
+      await this.a.onTurnOrderStart?.(contenders, round, lastRolls);
+      const roundScores = new Map();
+
+      for (const p of contenders) {
+        await this.a.waitFirstTurnRoll?.(p, { round, contenders, scores: roundScores });
+        const d1 = this.g.rollDie();
+        const d2 = this.g.rollDie();
+        const total = d1 + d2;
+        await this.a.animateDice?.(d1, d2, diceOpts);
+        const rec = { d1, d2, total, round };
+        roundScores.set(p.id, rec);
+        lastRolls.set(p.id, rec);
+        if (round === 1) firstRoundTotals.set(p.id, total);
+        this.a.log(tr('engine.firstTurnRoll', { who: this._tag(p), d1, d2, total }), 'good');
+        await this.a.onTurnOrderRoll?.(p, rec, roundScores);
+      }
+
+      let max = -1;
+      for (const rec of roundScores.values()) if (rec.total > max) max = rec.total;
+      const leaders = contenders.filter(p => (roundScores.get(p.id)?.total ?? -1) === max);
+      if (leaders.length === 1) {
+        contenders = leaders;
+        break;
+      }
+      const names = leaders.map(p => this._tag(p)).join(', ');
+      this.a.log(tr('engine.firstTurnTie', { max, names }), 'card');
+      await this.a.onTurnOrderTie?.(leaders, max, round);
+      contenders = leaders;
+      round++;
+    }
+
+    const winner = contenders[0];
+    const rest = this.g.players
+      .filter(p => p.id !== winner.id)
+      .sort((a, b) => {
+        const sa = firstRoundTotals.get(a.id) ?? -1;
+        const sb = firstRoundTotals.get(b.id) ?? -1;
+        if (sb !== sa) return sb - sa;
+        const la = lastRolls.get(a.id)?.total ?? -1;
+        const lb = lastRolls.get(b.id)?.total ?? -1;
+        if (lb !== la) return lb - la;
+        return a.id - b.id;
+      });
+    const finalOrder = [winner.id, ...rest.map(p => p.id)];
+    this.g.setTurnOrder(finalOrder);
+
+    const orderNames = finalOrder.map((id, i) => `${i + 1}. ${this._tag(this.g.players[id])}`).join(' → ');
+    this.a.log(tr('engine.firstTurnResult', { winner: this._tag(winner), order: orderNames }), 'turn');
+    await this.a.onTurnOrderDone?.(finalOrder, lastRolls, firstRoundTotals);
   }
 
   async _maybeNews() {
@@ -311,7 +391,7 @@ export class Engine {
     this.a.update();
 
     if (!p.bankrupt && this._mode().enableCompany && this.g.bankShouldPitchPledge(p)) {
-      const accept = await this.a.promptBankPledge?.(p, { shares: 5, loan: 5 * 8 * Math.max(1, p.company?.level || 1) });
+      const accept = await this.a.promptBankPledge?.(p, { shares: 5, loan: 5 * SHARE_PLEDGE_LOAN * Math.max(1, p.company?.level || 1) });
       if (accept) {
         const r = this.g.pledgeSharesForLoan(p, 5);
         if (r) {

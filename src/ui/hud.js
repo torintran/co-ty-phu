@@ -2,7 +2,7 @@
 import { INDUSTRY_STATES, ITEMS, LIVING_RENT_FREE_SEC, LIVING_RENT_MAX, PLAYABLE_ITEMS, STAMINA_DICE, STAMINA_MAX, TILES, calcLivingRentAmount, formatMoney, ttc } from '../data/tiles.js';
 import { tr } from '../i18n/index.js';
 import { PLAYER_COLORS_CSS } from '../three/world.js';
-import { gameGroups } from './helpers.js';
+import { gameGroups, escHtml } from './helpers.js';
 
 export class HudMixin {
   /**
@@ -176,11 +176,11 @@ export class HudMixin {
         <div class="rank-main">
           <div class="pname">
             <span class="dot" style="background:${PLAYER_COLORS_CSS[p.id]}"></span>
-            <span class="pname-text">${p.name}</span>
+            <span class="pname-text">${escHtml(p.name)}</span>
             ${p.isAI ? '<span class="ai-badge">AI</span>' : ''}
             ${shortTotal > 0 ? `<span class="short-badge">📉${shortTotal}</span>` : ''}
-            ${p.inJail ? '<span class="status-flag" title="Jail">⚖️</span>' : ''}
-            ${p.bankrupt ? '<span class="status-flag" title="Bankrupt">💀</span>' : ''}
+            ${p.inJail ? `<span class="status-flag" title="${escHtml(tr('ui.hud.jail'))}">⚖️</span>` : ''}
+            ${p.bankrupt ? `<span class="status-flag" title="${escHtml(tr('ui.hud.bankrupt'))}">💀</span>` : ''}
             <button class="ledger-btn" data-ledger="${p.id}" title="${tr('ui.hud.ledger')}">📋</button>
           </div>
           <div class="pworth">
@@ -195,7 +195,7 @@ export class HudMixin {
             <span class="pmeta-item" title="${companyTitle}">🏢 ${companyCount}</span>
             <span class="pmeta-sep">·</span>
             <span class="pmeta-item" title="${tr('hand.aria')}">🃏 ${itemCount}</span>
-            ${p.jailCards ? `<span class="pmeta-sep">·</span><span class="pmeta-item" title="Bail">🔑${p.jailCards}</span>` : ''}
+            ${p.jailCards ? `<span class="pmeta-sep">·</span><span class="pmeta-item" title="${escHtml(tr('ui.hud.bail'))}">🔑${p.jailCards}</span>` : ''}
             ${(p.skipTurns || 0) > 0 ? '<span class="pmeta-sep">·</span><span class="pmeta-item">😴</span>' : ''}
           </div>
           <div class="phand">${handHtml}</div>
@@ -214,6 +214,7 @@ export class HudMixin {
   }
 
   openLedger(player, game) {
+    if (this.modalOpen || this.pickOpen) return;
     const entries = player.ledger || [];
     const recent = entries.slice(-50).reverse();
     const rows = recent.length
@@ -230,7 +231,7 @@ export class HudMixin {
     const income = entries.filter(e => e.amount > 0).reduce((s, e) => s + e.amount, 0);
     const expense = entries.filter(e => e.amount < 0).reduce((s, e) => s + e.amount, 0);
     this._openModal(`
-      <h2>📋 ${tr('ui.hud.sLedger', { playerName: player.name })} <small style="color:#9ab">${tr('ui.hud.last', { v: Math.min(50, entries.length) })}</small></h2>
+      <h2>📋 ${tr('ui.hud.sLedger', { playerName: escHtml(player.name) })} <small style="color:#9ab">${tr('ui.hud.last', { v: Math.min(50, entries.length) })}</small></h2>
       <div class="modal-body" style="max-height:60vh;overflow-y:auto">
         <div style="display:flex;gap:16px;margin-bottom:8px;font-size:13px">
           <span style="color:#6dff9a">📈 ${tr('ui.hud.in')} ${formatMoney(income)}</span>
@@ -454,5 +455,93 @@ export class HudMixin {
       skipBtn.onclick = () => done({ type: 'skip' });
       bar.appendChild(skipBtn);
     });
+  }
+
+  /**
+   * Bảng hiển thị quá trình đổ xúc xắc giành lượt đi trước
+   * @param {{
+   *   title: string,
+   *   subtitle?: string,
+   *   players: Array<{ id: number, name: string, isAI?: boolean }>,
+   *   contenderIds?: Set<number>,
+   *   activeId?: number,
+   *   rolls?: Map<number, { d1: number, d2: number, total: number }>,
+   *   winnerId?: number,
+   *   order?: number[],
+   * }} state
+   */
+  renderFirstTurnOverlay(state) {
+    const el = this.el.firstTurnOverlay;
+    if (!el) return;
+    const {
+      title,
+      subtitle = '',
+      players = [],
+      contenderIds = null,
+      activeId = -1,
+      rolls = new Map(),
+      winnerId = -1,
+      order = null,
+    } = state;
+
+    let topScore = -1;
+    for (const p of players) {
+      if (contenderIds && !contenderIds.has(p.id)) continue;
+      const r = rolls.get(p.id);
+      if (r && r.total > topScore) topScore = r.total;
+    }
+
+    const displayList = Array.isArray(order) && order.length === players.length
+      ? order.map(id => players.find(p => p.id === id)).filter(Boolean)
+      : players;
+
+    const cards = displayList.map((p, idx) => {
+      const r = rolls.get(p.id);
+      const isWinner = winnerId === p.id;
+      const isActive = activeId === p.id;
+      const isContender = !contenderIds || contenderIds.has(p.id);
+      const isLeader = !isWinner && r && topScore > 0 && r.total === topScore && isContender;
+      const color = PLAYER_COLORS_CSS[p.id % PLAYER_COLORS_CSS.length] || '#ffd26a';
+      const rankBadge = order ? `<span class="ft-rank">#${idx + 1}</span>` : '';
+      let scoreHtml;
+      if (r) {
+        scoreHtml = `<span class="ft-dice">${r.d1} + ${r.d2}</span><strong class="ft-total">${r.total}</strong>`;
+      } else if (isActive) {
+        scoreHtml = `<span class="ft-rolling">🎲</span>`;
+      } else {
+        scoreHtml = `<span class="ft-wait">…</span>`;
+      }
+      const cls = [
+        'ft-card',
+        isActive ? 'is-active' : '',
+        isWinner ? 'is-winner' : '',
+        isLeader ? 'is-leader' : '',
+        !isContender && !order ? 'is-out' : '',
+      ].filter(Boolean).join(' ');
+      return `<div class="${cls}">
+        <div class="ft-head">
+          ${rankBadge}
+          <i class="ft-dot" style="background:${color}"></i>
+          <span class="ft-name">${escHtml(p.name)}</span>
+          ${isWinner ? '<span class="ft-crown">👑</span>' : ''}
+        </div>
+        <div class="ft-score">${scoreHtml}</div>
+      </div>`;
+    }).join('');
+
+    el.innerHTML = `
+      <div class="ft-box">
+        <div class="ft-title">${title}</div>
+        ${subtitle ? `<div class="ft-sub">${subtitle}</div>` : ''}
+        <div class="ft-grid">${cards}</div>
+      </div>`;
+    el.classList.remove('hidden');
+  }
+
+  hideFirstTurnOverlay() {
+    const el = this.el.firstTurnOverlay;
+    if (!el) return;
+    el.classList.add('hidden');
+    el.innerHTML = '';
   }
 }
