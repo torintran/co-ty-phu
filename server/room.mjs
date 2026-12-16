@@ -249,10 +249,12 @@ export function makeNetAdapter(room) {
     return Math.round((baseSec * 1000) / SPEED);
   };
 
+  const isFastBot = (seat = room.activeSeat) => seat != null && room.aiManaged.has(seat);
+
   return {
     log: (html, cls) => room.log(html, cls),
     update: () => room.update(),
-    pause: (ms) => room.sleep(ms / SPEED),
+    pause: (ms) => room.sleep((isFastBot() ? Math.min(ms, 80) : ms) / SPEED),
 
     phase(name, player) {
       if (player && typeof player.id === 'number') {
@@ -303,7 +305,7 @@ export function makeNetAdapter(room) {
         scores: Object.fromEntries(scores || []),
       };
       if (!room.isHumanOnline(p.id)) {
-        await room.sleep(360 / SPEED);
+        await room.sleep((isFastBot(p.id) ? 80 : 360) / SPEED);
         return;
       }
       await room.ask('firstTurnRoll', p.id, { round }, true, Math.round(FIRST_TURN_TIMEOUT / SPEED));
@@ -324,7 +326,7 @@ export function makeNetAdapter(room) {
         round: rec.round,
         scores: scoresObj,
       });
-      await room.sleep(300 / SPEED);
+      await room.sleep((isFastBot(p.id) ? 80 : 300) / SPEED);
     },
 
     async onTurnOrderTie(leaders, max, round) {
@@ -351,31 +353,36 @@ export function makeNetAdapter(room) {
 
     // ---------- Animations & notices ----------
     async animateDice(d1, d2, opts) {
-      room.broadcast({ t: 'dice', d1, d2, playerId: room.activeSeat, opts: opts || null });
-      const ms = opts?.duration
-        ? Math.round((opts.duration + (opts.holdSec || 0.45)) * 1000)
-        : 2200;
+      const fast = isFastBot();
+      const sendOpts = fast ? { duration: 0.35, holdSec: 0.15 } : (opts || null);
+      room.broadcast({ t: 'dice', d1, d2, playerId: room.activeSeat, opts: sendOpts });
+      const ms = fast
+        ? 450
+        : (opts?.duration ? Math.round((opts.duration + (opts.holdSec || 0.45)) * 1000) : 2200);
       await room.sleep(ms / SPEED);
     },
 
     async animateMove(p, from, steps) {
       room.broadcast({ t: 'move', player: p.id, from, steps });
-      await room.sleep(Math.min(1000, 200 + Math.abs(steps) * 90) / SPEED);
+      const ms = isFastBot(p.id) ? 220 : Math.min(1000, 200 + Math.abs(steps) * 90);
+      await room.sleep(ms / SPEED);
     },
 
     async animateTeleport(p, from, to) {
       room.broadcast({ t: 'tele', player: p.id, from, to, playerName: p.name });
-      await room.sleep(3600 / SPEED);
+      await room.sleep((isFastBot(p.id) ? 500 : 3600) / SPEED);
     },
 
     async showCard(p, card, deck) {
       room.broadcast({ t: 'card', player: p.id, card, deck });
-      await room.sleep(3600 / SPEED);
+      await room.sleep((isFastBot(p.id) ? 600 : 3600) / SPEED);
     },
 
     async showHoloNotice(opts) {
-      room.broadcast({ t: 'holoNotice', ...(opts || {}) });
-      await room.sleep((opts?.duration || 3200) / SPEED);
+      const fast = isFastBot();
+      const payload = fast ? { ...(opts || {}), duration: Math.min(opts?.duration || 3200, 900) } : (opts || {});
+      room.broadcast({ t: 'holoNotice', ...payload });
+      await room.sleep((fast ? 350 : (opts?.duration || 3200)) / SPEED);
     },
 
     onItemCast(p, item) {
@@ -388,7 +395,7 @@ export function makeNetAdapter(room) {
       room._waitRollAt = Date.now();
       const isJailRoll = room.turnPhase === 'jailRoll';
       if (!room.isHumanOnline(p.id)) {
-        await room.sleep(300 / SPEED);
+        await room.sleep((isFastBot(p.id) ? 60 : 300) / SPEED);
         if (isJailRoll) return { type: 'roll' };
         const act = (await room.brain?.decideRoll?.(p)) || { type: 'roll' };
         if (act.say) room.say(p.id, act.say);
@@ -427,7 +434,7 @@ export function makeNetAdapter(room) {
       room.activeSeat = p.id;
       room.turnPhase = 'endTurn';
       if (!room.isHumanOnline(p.id)) {
-        await room.sleep(250 / SPEED);
+        await room.sleep((isFastBot(p.id) ? 60 : 250) / SPEED);
         aiEndTurnOps(room, p);
         return;
       }
