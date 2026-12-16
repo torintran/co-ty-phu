@@ -1,0 +1,94 @@
+# Feature → file map
+
+Find the feature, open only the files in its row. Line counts and the full method list of every file are
+in [SYMBOLS.md](SYMBOLS.md) (regenerate with `npm run docs:symbols`). Layer rules: [../AGENTS.md](../AGENTS.md).
+How the parts talk: [../ARCHITECTURE.md](../ARCHITECTURE.md).
+
+## Rules and game flow
+
+| Feature | Rules (shared) | Offline flow | Online flow (server) | Test |
+|---|---|---|---|---|
+| Turn order, rolling, GO salary, doubles | `src/core/state.js` | `src/core/engine.js` (`playTurn`) | `server/room.mjs` (`runRoundLoop`, `_executePlayerRoll`) | `test/simulate.mjs` |
+| Landing on a tile, rent | `src/core/rules/property.js` | `engine.js` (`_resolveLanding`, `_resolveProperty`) | `room.mjs` (`_resolveLanding`, `_resolveProperty`) | `test/rules.mjs` |
+| Buying, building, mortgage | `src/core/rules/property.js` | prompts via `src/ui/prompts.js`, `src/ui/panels/build.js` | `server/ops.mjs` | `test/simulate.mjs` |
+| Auctions (offline only) | — | `engine.js` (`_runAuction`), `ui/prompts.js` (`promptAuction`) | not used online | `test/simulate.mjs` |
+| Jail | `src/core/state.js` (`sendToJail`) | `engine.js` (`_handleJail`) | `room.mjs` (`_handleJailEscape`) | `test/rules.mjs` |
+| Chance / Risk cards | data: `src/data/cards.js`, map packs | `engine.js` (`_applyCard`) | `room.mjs` (`_applyCard`) | `test/rules.mjs` |
+| Item (hand) cards | data: `ITEMS` in `src/data/tiles.js`; rules: `src/core/rules/items.js` | `src/adapter/cardsAndTrade.js` (`useCard`), `src/ui/handUI.js` | `server/ops.mjs` (`playCard`) | `test/visual-cards.mjs` |
+| Industry cycles, news | `src/core/rules/industry.js` | `engine.js` (`_maybeNews`) | `room.mjs` (`advanceRound`) | `test/simulate.mjs` |
+| Stock market | `src/core/rules/stocks.js` | `src/ui/stockMarket.js`, `src/ui/panels/markets.js` | `server/ops.mjs` | `test/simulate.mjs` |
+| Equity investment screen | `src/core/rules/stocks.js`, `company.js` | `src/ui/investMarket.js` | `server/ops.mjs` | — |
+| Companies, IPO, dividends | `src/core/rules/company.js` | `src/ui/panels/company.js` | `server/ops.mjs` | `test/simulate.mjs` |
+| Bank loans, pledges | `src/core/rules/bank.js` | `src/ui/panels/bank.js`, `engine.js` (`_endTurnWithBank`) | `server/ops.mjs` | `test/rules.mjs` |
+| Black market | `src/core/rules/items.js` | `src/ui/panels/blackMarket.js` | `server/ops.mjs` | — |
+| Living costs, stamina | `src/core/rules/living.js`, constants in `src/data/tiles.js` | `engine.js` | `server/config.mjs` (stamina), `room.mjs` | `test/simulate.mjs` |
+| Trading between players | `src/core/state.js` (`canTrade`, `executeTrade`) | `src/adapter/cardsAndTrade.js` (`proposeTrade`), `ui/prompts.js` | `server/trade.mjs` | `test/net-sim.mjs` |
+| AI decisions | `src/llm/ai.js` (`AIBrain`), `src/llm/deepseek.js` | `src/adapter/aiTurnEnd.js` | `server/aiOps.mjs` | `test/simulate.mjs` |
+| In-game clock, market hours | `src/core/gameClock.js` | `src/main.js`, `ui/hud.js` (`bindGameClock`) | — | — |
+| Save / continue | `GameState.serialize/deserialize` in `state.js` | `src/main.js` (`SAVE_KEY`) | — | `test/saveload.mjs` |
+| Money units and currency | `src/data/currency.js` | — | — | — |
+
+## Maps, modes, text
+
+| Feature | Files |
+|---|---|
+| Map packs (Vietnam, Japan, Europe, Business) | `src/maps/vietnam.js`, `src/maps/world/*.js`, `src/maps/classic-biz.js`, registered in `src/maps/registry.js`, schema in `src/maps/schema.js` |
+| Game modes (Party / Tycoon) | `GAME_MODES` in `src/maps/schema.js`, read via `getGameMode()` in `registry.js` |
+| Default 40-tile board, constants | `src/data/tiles.js` |
+| Languages (VI / EN) | `src/i18n/index.js`; static HTML labels use `data-i18n` attributes in `index.html` |
+
+## 3D view (`World`, `src/three/`)
+
+| Feature | Files |
+|---|---|
+| Renderer, scene, resize, loading a map, language refresh | `src/three/world.js` |
+| Board tiles, tile textures, owner plates, houses | `src/three/world/board.js`, `tileArt.js` (tile-top canvas), `layout.js` (positions) |
+| Building meshes per level | `src/three/world/buildings.js` |
+| Player tokens and movement | `src/three/world/tokens.js`, models via `src/three/assetLoader.js` |
+| Dice | `src/three/world/dice.js`, `diceFaces.js` |
+| Camera modes, walk/look | `src/three/world/camera.js` |
+| Company HQ and logos | `src/three/world/company.js` |
+| Jail effects | `src/three/world/jail.js` |
+| Living districts | `src/three/world/livingZones.js` |
+| Floating chat text | `src/three/world/danmaku.js` |
+| Textures, materials, preloading | `src/three/world/materials.js`, files in `public/textures/` |
+| Player colours, token names | `src/three/world/layout.js` |
+
+## DOM UI (`UI`, `src/ui/`)
+
+| Feature | Files |
+|---|---|
+| Start screen (map, mode, players, online) | `src/ui/startScreen.js` |
+| HUD: players, money, turn, buttons, card bar, timer | `src/ui/hud.js` |
+| Buy / auction / jail / item / card prompts | `src/ui/prompts.js` |
+| Choose a player, tile, industry, number, dice face | `src/ui/pickers.js` |
+| Modal dialogs, confirm, game over | `src/ui/modal.js` |
+| Game log and chat | `src/ui/chatLog.js` |
+| Panels: bank, build, company, settings, black market | `src/ui/panels/*.js` |
+| Hand cards (CSS fan) | `src/ui/handUI.js` |
+| Styles | `src/style.css` |
+
+## Online
+
+| Feature | Files |
+|---|---|
+| Client: lobby, connect, reconnect, event replay | `src/net/online.js` (`connectAndLobby`, `startOnline`) |
+| Server entry (HTTP + WebSocket on one port) | `server/server.mjs`, `server/static.mjs`, `server/config.mjs` |
+| Lobby and message handling | `server/protocol.mjs`, `server/rooms.mjs` |
+| Match loop, prompts to seats | `server/room.mjs` |
+| State snapshot sent to clients | `server/serialize.mjs` |
+
+## Recipes
+
+- **Add a country map:** copy `src/maps/world/japan.js` to a new file, change ids, names, prices and
+  currency, then add one `registerMap(...)` line in `src/maps/registry.js`. `validateMapPack` checks the 40
+  tiles and group references at start-up. Run `npm run sim`.
+- **Add a UI panel:** create `src/ui/panels/<name>.js` exporting `class <Name>PanelMixin`, add it to the
+  `applyMixins(UI, ...)` line at the end of `src/ui/ui.js`, add a button in `index.html` / `ui/hud.js`.
+- **Add an item card:** add an entry to `ITEMS` (and `ITEM_DRAW_WEIGHTS`) in `src/data/tiles.js`, its
+  effect in `src/core/rules/items.js`, the offline play flow in `src/adapter/cardsAndTrade.js` (`useCard`),
+  the online one in `server/ops.mjs` (`playCard`), and AI use in `src/adapter/aiTurnEnd.js`.
+- **Change a landing or card rule:** change it in `src/core/engine.js` **and** `server/room.mjs`
+  (see ARCHITECTURE.md, "Two ways to play"), then run `npm run test:rules && npm run sim && npm run net-sim`.
+- **Add a 3D token model:** put a `.glb` at `public/models/tokens/token_<kind>.glb` (kinds are listed in
+  `src/three/world/tokens.js`), record its source and licence in `public/CREDITS.md` and `NOTICE`.

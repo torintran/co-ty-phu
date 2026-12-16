@@ -1,0 +1,445 @@
+// UI mixin: HUD (player cards, money, turn info, buttons).
+import { INDUSTRY_STATES, ITEMS, LIVING_RENT_FREE_SEC, LIVING_RENT_MAX, PLAYABLE_ITEMS, STAMINA_DICE, STAMINA_MAX, calcLivingRentAmount, formatMoney, ttc } from '../data/tiles.js';
+import { L } from '../i18n/index.js';
+import { PLAYER_COLORS_CSS } from '../three/world.js';
+import { gameGroups } from './helpers.js';
+
+export class HudMixin {
+  /**
+   * 掷骰阶段：实时显示「操作秒数 → 预估房租」
+   * @param {{ waived?: boolean, zoneMult?: number }} [opts]
+   * @returns {() => number} stop 后返回经过秒数
+   */
+  startRentMeter(opts = {}) {
+    this.stopRentMeter();
+    const meter = this.el.rentMeter;
+    const text = this.el.rentMeterText;
+    if (!meter || !text) return () => 0;
+    this._rentT0 = performance.now();
+    const waived = !!opts.waived;
+    // 预估用城区倍率 1.0；掷出后再按真实区域结算
+    const zoneHint = { mult: opts.zoneMult != null ? opts.zoneMult : 1 };
+    meter.classList.remove('hidden', 'warn', 'hot');
+    const tick = () => {
+      const sec = (performance.now() - this._rentT0) / 1000;
+      const rent = calcLivingRentAmount(sec, zoneHint);
+      const freeLeft = Math.max(0, LIVING_RENT_FREE_SEC - sec);
+      if (waived) {
+        text.textContent = L(
+          `Suy nghĩ ${sec.toFixed(1)}s · Có BĐS · Miễn tiền thuê`,
+          `Thinking ${sec.toFixed(1)}s · Owns Property · Rent Waived`,
+        );
+        meter.classList.remove('warn', 'hot');
+      } else if (freeLeft > 0) {
+        text.textContent = L(
+          `Suy nghĩ ${sec.toFixed(1)}s · Miễn phí còn ${freeLeft.toFixed(1)}s · Dự tính ${formatMoney(0)}`,
+          `Thinking ${sec.toFixed(1)}s · Free ${freeLeft.toFixed(1)}s left · Est. ${formatMoney(0)}`,
+        );
+        meter.classList.remove('warn', 'hot');
+      } else {
+        const cap = rent >= LIVING_RENT_MAX;
+        text.textContent = L(
+          `Suy nghĩ ${sec.toFixed(1)}s · Dự tính thuê ${formatMoney(rent)}${cap ? ' (Tối đa)' : ''} · Trần ${formatMoney(LIVING_RENT_MAX)}`,
+          `Thinking ${sec.toFixed(1)}s · Est. rent ${formatMoney(rent)}${cap ? ' (Max)' : ''} · Cap ${formatMoney(LIVING_RENT_MAX)}`,
+        );
+        meter.classList.toggle('warn', rent > 0 && !cap);
+        meter.classList.toggle('hot', cap);
+      }
+    };
+    tick();
+    this._rentTimer = setInterval(tick, 200);
+    return () => {
+      const sec = (performance.now() - this._rentT0) / 1000;
+      this.stopRentMeter();
+      return sec;
+    };
+  }
+
+  stopRentMeter() {
+    if (this._rentTimer) {
+      clearInterval(this._rentTimer);
+      this._rentTimer = null;
+    }
+    this.el.rentMeter?.classList.add('hidden');
+    this.el.rentMeter?.classList.remove('warn', 'hot');
+  }
+
+  /** Show or hide the live round countdown badge */
+  setRoundTimer(sec) {
+    const el = this.el.roundTimer || document.getElementById('round-timer-badge');
+    if (!el) return;
+    if (sec == null || sec < 0) {
+      el.classList.add('hidden');
+      el.classList.remove('urgent');
+      return;
+    }
+    const s = Math.max(0, Math.ceil(sec));
+    el.textContent = `⏱️ ${s}s`;
+    el.classList.remove('hidden');
+    el.classList.toggle('urgent', s <= 10);
+  }
+
+  // ---------- HUD ----------
+  /**
+   * 通天榜：按身价排序的玩家排行
+   * @param {import('../core/state.js').GameState} game
+   * @param {number} [activeIdx=-1]
+   */
+  renderPlayers(game, activeIdx = -1, deltas = {}) {
+    this._lastPlayersArgs = { game, activeIdx };
+    const wrap = this.el.players;
+    wrap.classList.toggle('compact', game.players.length > 8);
+    wrap.classList.add('rank-board');
+    const expanded = new Set(
+      [...wrap.querySelectorAll('.player-card.expanded')].map((el) => el.dataset.pid),
+    );
+    wrap.innerHTML = '';
+
+    const head = document.createElement('div');
+    head.className = 'rank-board-head';
+    head.innerHTML = `
+      <div class="rank-board-title">${L('Bảng Tỷ Phú', 'Tycoon Board')}</div>
+      <div class="rank-board-sub">${L('Xếp hạng tài sản · Nhấn xem bài', 'Net worth · Click to expand')}</div>`;
+    wrap.appendChild(head);
+
+    const ranked = [...game.players].sort((a, b) => {
+      if (a.bankrupt !== b.bankrupt) return a.bankrupt ? 1 : -1;
+      return game.netWorth(b) - game.netWorth(a);
+    });
+
+    const totalWorth = ranked.reduce((s, pl) => s + game.netWorth(pl), 0);
+
+    const alertStrip = document.getElementById('alert-strip');
+    if (alertStrip) {
+      const activeP = activeIdx >= 0 ? game.players[activeIdx] : null;
+      if (activeP && !activeP.bankrupt) {
+        const staminaLow = (activeP.stamina || 0) < STAMINA_DICE;
+        const moneyLow = activeP.money < ttc(100);
+        if (staminaLow || moneyLow) {
+          alertStrip.classList.remove('hidden');
+          const parts = [];
+          if (staminaLow) parts.push(L(`Thiếu thể lực (${activeP.stamina || 0}/${STAMINA_MAX})`, `Low stamina (${activeP.stamina || 0}/${STAMINA_MAX})`));
+          if (moneyLow) parts.push(L(`Thiếu tiền mặt (${formatMoney(activeP.money)})`, `Low cash (${formatMoney(activeP.money)})`));
+          alertStrip.textContent = `⚠️ ${activeP.name}: ${parts.join(' · ')}`;
+        } else {
+          alertStrip.classList.add('hidden');
+        }
+      } else {
+        alertStrip.classList.add('hidden');
+      }
+    }
+
+    ranked.forEach((p, idx) => {
+      const rank = idx + 1;
+      const worth = game.netWorth(p);
+      const delta = deltas[p.id] || 0;
+      const wealthPercent = totalWorth > 0 ? Math.min(100, Math.round((worth / totalWorth) * 100)) : 0;
+      const isCritical = !p.bankrupt && (p.money < ttc(100) || (p.stamina || 0) < STAMINA_DICE);
+      const isDanger = !p.bankrupt && p.debt > 0 && p.money < p.debt;
+      const div = document.createElement('div');
+      div.dataset.pid = String(p.id);
+      div.className = 'player-card rank-row'
+        + (p.id === activeIdx ? ' active' : '')
+        + (p.bankrupt ? ' bankrupt' : '')
+        + (isCritical ? ' critical' : '')
+        + (isDanger ? ' danger' : '')
+        + (expanded.has(String(p.id)) ? ' expanded' : '')
+        + (rank <= 3 && !p.bankrupt ? ` top-${rank}` : '');
+      const props = game.playerProperties(p.id).length;
+      const houses = game.playerProperties(p.id).reduce((s, i) => s + game.houses[i], 0);
+      const items = p.items || {};
+      const itemEntries = Object.entries(items).filter(([, n]) => n > 0);
+      const itemCount = itemEntries.reduce((a, [, b]) => a + b, 0);
+      const handHtml = itemEntries.length
+        ? itemEntries.map(([k, n]) => {
+          const meta = ITEMS[k] || { icon: '🃏', name: k };
+          return `<span class="phand-chip" data-item="${k}" title="${meta.name}×${n}">${meta.icon}${n > 1 ? `<b>×${n}</b>` : ''}</span>`;
+        }).join('')
+        : `<span class="phand-empty">${L('Không có bài', 'No cards')}</span>`;
+      const rankIcon = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `${rank}`;
+      const deltaHtml = delta !== 0
+        ? `<span class="money-delta ${delta > 0 ? 'up' : 'down'}">${delta > 0 ? '+' : ''}${formatMoney(delta)}</span>`
+        : '';
+      const shortTotal = Object.values(p.shorts || {}).reduce((s, v) => s + (v || 0), 0);
+      div.innerHTML = `
+        <div class="rank-badge" aria-label="${L(`Hạng ${rank}`, `Rank ${rank}`)}">${rankIcon}</div>
+        <div class="rank-main">
+          <div class="pname">
+            <span class="dot" style="background:${PLAYER_COLORS_CSS[p.id]}"></span>
+            <span>${p.name}</span>
+            ${p.isAI ? '<span class="ai-badge">AI</span>' : ''}
+            ${shortTotal > 0 ? `<span class="short-badge">📉${L('Khống', 'Short')}${shortTotal}</span>` : ''}
+            <button class="ledger-btn" data-ledger="${p.id}" title="${L('Sổ thu chi', 'Ledger')}">📋</button>
+          </div>
+          <div class="pworth">${formatMoney(worth)}<div class="wealth-bar" style="width:${wealthPercent}%"></div></div>
+          <div class="pmoney">${L('Tiền', 'Cash')} ${formatMoney(p.money)}${p.debt > 0 ? ` <small class="debt">${L('Nợ', 'Debt')} ${formatMoney(p.debt)}</small>` : ''}${deltaHtml}</div>
+          <div class="pmeta">
+            <span>🏢 ${props}</span><span>🏬 ${houses}</span>
+            ${p.company ? `<span>${(gameGroups(game)[p.company.industry]?.icon) || '🏢'}Lv${p.company.level}</span>` : ''}
+            ${itemCount ? `<span>🎒${itemCount}</span>` : ''}
+            ${p.jailCards ? `<span>🃏×${p.jailCards}</span>` : ''}
+            ${(p.skipTurns || 0) > 0 ? '<span>😴</span>' : ''}
+          </div>
+          <div class="phand">${handHtml}</div>
+          ${itemCount ? `<div class="pexpand-hint">${L('Di chuột / Nhấn để xem bài', 'Hover / Click to view cards')}</div>` : ''}
+        </div>
+        ${p.inJail ? '<span class="jail-flag">⚖️</span>' : ''}
+        ${p.bankrupt ? '<span class="jail-flag">💀</span>' : ''}`;
+      div.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        div.classList.toggle('expanded');
+      });
+      div.querySelector('.ledger-btn').onclick = (e) => {
+        e.stopPropagation();
+        this.openLedger(p, game);
+      };
+      wrap.appendChild(div);
+    });
+  }
+
+  openLedger(player, game) {
+    const entries = player.ledger || [];
+    const recent = entries.slice(-50).reverse();
+    const rows = recent.length
+      ? recent.map(e => {
+        const cls = e.amount >= 0 ? 'good' : 'bad';
+        const sign = e.amount >= 0 ? '+' : '';
+        return `<div class="panel-row">
+          <span class="grow">T${e.turn || '?'} ${e.reason}</span>
+          <span class="${cls}" style="min-width:100px;text-align:right">${sign}${formatMoney(e.amount)}</span>
+          <span class="muted" style="min-width:110px;text-align:right">${L('Số dư', 'Bal')} ${formatMoney(e.balance)}</span>
+        </div>`;
+      }).join('')
+      : `<p class="muted">${L('Chưa có giao dịch', 'No transactions yet')}</p>`;
+    const income = entries.filter(e => e.amount > 0).reduce((s, e) => s + e.amount, 0);
+    const expense = entries.filter(e => e.amount < 0).reduce((s, e) => s + e.amount, 0);
+    this._openModal(`
+      <h2>📋 ${L(`Sổ thu chi của ${player.name}`, `${player.name}'s Ledger`)} <small style="color:#9ab">${L(`${Math.min(50, entries.length)} gần nhất`, `Last ${Math.min(50, entries.length)}`)}</small></h2>
+      <div class="modal-body" style="max-height:60vh;overflow-y:auto">
+        <div style="display:flex;gap:16px;margin-bottom:8px;font-size:13px">
+          <span style="color:#6dff9a">📈 ${L('Thu', 'In')} ${formatMoney(income)}</span>
+          <span style="color:#ff8a80">📉 ${L('Chi', 'Out')} ${formatMoney(expense)}</span>
+          <span style="color:#f0c75e">💰 ${formatMoney(player.money)}</span>
+        </div><hr/>${rows}
+      </div>
+      <div class="btn-row"><button data-close>${L('Đóng', 'Close')}</button></div>`);
+    this.el.modalBox.querySelector('[data-close]').onclick = () => this.closeModal();
+  }
+
+  /**
+   * 全场可见：某人打出道具卡（HUD 出牌特效 + 玩家列表高亮）
+   * @param {object} player
+   * @param {string} item
+   * @param {{ silent?: boolean }} [opts]
+   */
+  showItemCast(player, item, opts = {}) {
+    if (!player || !item) return Promise.resolve();
+    const meta = ITEMS[item] || { icon: '🃏', name: item };
+    // 玩家列表闪一下 + 对应手牌芯片高亮（全员可见）
+    const card = this.el.players?.querySelector(`.player-card[data-pid="${player.id}"]`);
+    if (card) {
+      card.classList.add('cast-flash', 'expanded');
+      const chip = card.querySelector(`.phand-chip[data-item="${item}"]`);
+      if (chip) chip.classList.add('just-cast');
+      setTimeout(() => {
+        card.classList.remove('cast-flash');
+        chip?.classList.remove('just-cast');
+      }, 2400);
+    }
+    if (!opts.silent) {
+      this.toast(`${player.name} ${L('đã dùng', 'played')} ${meta.icon}${meta.name}`, 1800);
+    }
+    // skipFx：本地手牌已播过出牌动画时只高亮列表，避免叠两次
+    if (opts.skipFx) return Promise.resolve();
+    return import('./handUI.js').then(({ handUI }) =>
+      handUI.playCastFx(item, null, {
+        playerName: player.name,
+        playerColor: PLAYER_COLORS_CSS[player.id],
+      }),
+    ).catch(() => {});
+  }
+
+  renderIndustries(game) {
+    this._lastIndustriesGame = game;
+    const groups = gameGroups(game);
+    this.el.industries.innerHTML = Object.entries(game.industry || {})
+      .filter(([k]) => k !== 'railroad' && k !== 'utility' && groups[k])
+      .map(([k, v]) => {
+        const ind = groups[k], st = INDUSTRY_STATES[v] || INDUSTRY_STATES[1];
+        return `<span class="ind-chip" style="border-color:${ind.css}66">${ind.icon}${ind.name} ${st.icon}</span>`;
+      }).join('');
+  }
+
+  setTurnInfo(text) { this.el.turnInfo.textContent = text; }
+
+  /**
+   * 绑定游戏日历显示
+   * @param {import('../core/gameClock.js').GameClock} clock
+   */
+  bindGameClock(clock) {
+    this._gameClock = clock;
+    const el = this.el.gameClock || document.getElementById('game-clock');
+    if (!el || !clock) return;
+    this.el.gameClock = el;
+    if (!this.el.gameClockText) this.el.gameClockText = document.getElementById('game-clock-text');
+    if (!this.el.gameClockSpeed) this.el.gameClockSpeed = document.getElementById('game-clock-speed');
+    el.classList.remove('hidden');
+    const paint = (fmt) => {
+      if (this.el.gameClockText) this.el.gameClockText.textContent = fmt.short || fmt.full;
+      if (this.el.gameClockSpeed) {
+        this.el.gameClockSpeed.textContent = fmt.speedLabel;
+        this.el.gameClockSpeed.classList.toggle('paused', clock.speed === 0);
+      }
+      el.title = L(
+        `${fmt.full}\nMỗi vòng tất cả người chơi đi xong = +1 ngày\nT2–T6 Mở cửa · T7–CN Nghỉ (không giao dịch cổ phiếu)\nT+ chỉ tính ngày giao dịch; nhấn để đổi tốc độ đồng hồ`,
+        `${fmt.full}\n1 full round by all players = +1 day\nMon–Fri Open · Sat–Sun Closed (no stock trading)\nT+ counts trading days only; click to cycle speed`,
+      );
+      el.classList.toggle('market-closed', !fmt.marketOpen);
+    };
+    this._paintGameClock = () => paint(clock.format());
+    paint(clock.format());
+    clock.onChange(paint);
+    el.onclick = () => {
+      const s = clock.cycleSpeed();
+      const f = clock.format();
+      this.toast(
+        s === 0
+          ? L(`⏸️ Đồng hồ tạm dừng · ${f.tPlus} ${clock.weekdayName} · ${f.market}`, `⏸️ Clock paused · ${f.tPlus} ${clock.weekdayName} · ${f.market}`)
+          : `⏩ ${s}× · ${f.tPlus} ${clock.weekdayName} · ${f.market}`,
+        1600,
+      );
+    };
+  }
+
+  setGameClockVisible(on) {
+    this.el.gameClock?.classList.toggle('hidden', !on);
+  }
+
+  /**
+   * @param {object} flags
+   * stock 默认 true：任意时刻可看行情；draw 付费抽牌仅自己回合末
+   */
+  setButtons({
+    roll = false, build = false, end = false, bank = false,
+    trade = false, company = false, stock = true, draw = false,
+  }) {
+    this.el.btnRoll.disabled = !roll;
+    this.el.btnBuild.disabled = !build;
+    this.el.btnEnd.disabled = !end;
+    this.el.btnBank.disabled = !bank;
+    this.el.btnTrade.disabled = !trade;
+    this.el.btnCompany.disabled = !company;
+    if (this.el.btnStock) this.el.btnStock.disabled = !stock;
+    if (this.el.btnDraw) this.el.btnDraw.disabled = !draw;
+  }
+
+  setDrawLabel(text) {
+    if (this.el.btnDraw) this.el.btnDraw.textContent = text || `🃏 ${L('Rút bài', 'Draw')}`;
+  }
+
+  /**
+   * Camera mode button label
+   * @param {'follow'|'free'|'orbit'|boolean} mode
+   */
+  setCameraLabel(mode) {
+    const m = mode === true ? 'follow' : mode === false ? 'free' : mode;
+    this._cameraMode = m;
+    const map = {
+      follow: `📷 ${L('Theo dõi', 'Follow')}`,
+      free: `📷 ${L('Tự do', 'Free')}`,
+      orbit: `🎥 ${L('Quay toàn cảnh', 'Orbit')}`,
+    };
+    this.el.btnCamera.textContent = map[m] || map.follow;
+  }
+
+  waitButton(which) {
+    const btn = { roll: this.el.btnRoll, end: this.el.btnEnd }[which];
+    return new Promise(res => {
+      const h = () => { btn.removeEventListener('click', h); res(); };
+      btn.addEventListener('click', h);
+    });
+  }
+
+  // ---------- 道具栏 & 掷骰动作 ----------
+  /** 渲染主动卡牌按钮到道具栏；onUse(item) 由外部执行效果 */
+  renderCardBar(player, onUse) {
+    const bar = this.el.itemBar;
+    if (!player) { bar.innerHTML = ''; return; }
+    for (const item of PLAYABLE_ITEMS) {
+      const n = player.items[item] || 0;
+      if (n <= 0) continue;
+      const b = document.createElement('button');
+      b.className = 'item-btn';
+      b.innerHTML = `${ITEMS[item].icon}<span class="cnt">${n}</span>`;
+      b.title = `${ITEMS[item].name}：${ITEMS[item].desc}`;
+      b.onclick = async () => {
+        await onUse(item);
+        const left = player.items[item] || 0;
+        if (left <= 0) b.remove();
+        else b.querySelector('.cnt').textContent = left;
+      };
+      bar.appendChild(b);
+    }
+  }
+
+  /**
+   * 渲染道具栏并等待玩家的掷骰动作
+   * @returns {Promise<{type:'roll', boost:boolean} | {type:'remote', total:number}>}
+   */
+  waitRollAction(player, { onUseCard } = {}) {
+    return new Promise(resolve => {
+      let boost = false;
+      const bar = this.el.itemBar;
+      bar.innerHTML = '';
+      const done = (action) => { bar.innerHTML = ''; this.el.btnRoll.onclick = null; resolve(action); };
+
+      this.el.btnRoll.onclick = () => done({ type: 'roll', boost });
+
+      const mk = (item, onclick) => {
+        const n = player.items[item] || 0;
+        if (n <= 0) return;
+        const b = document.createElement('button');
+        b.className = 'item-btn';
+        b.innerHTML = `${ITEMS[item].icon}<span class="cnt">${n}</span>`;
+        b.title = `${ITEMS[item].name}：${ITEMS[item].desc}`;
+        b.onclick = onclick;
+        bar.appendChild(b);
+        return b;
+      };
+
+      mk('remote', async () => {
+        const n = await this.askNumber(L('🎯 Xúc xắc điều khiển: Chọn số điểm', '🎯 Loaded Dice: Pick Roll'), 1, 6);
+        if (n != null) done({ type: 'remote', total: n });
+      });
+      const boostBtn = mk('boost', () => {
+        boost = !boost;
+        boostBtn.classList.toggle('toggled', boost);
+        this.toast(boost
+          ? L('🚀 Đã kích hoạt Thẻ Tăng tốc: lượt này +3 bước', '🚀 Turbo Boost active: +3 steps this roll')
+          : L('Đã hủy Thẻ Tăng tốc', 'Turbo Boost cancelled'));
+      });
+      for (const item of PLAYABLE_ITEMS) {
+        const b = mk(item, async () => {
+          await onUseCard?.(item);
+          const left = player.items[item] || 0;
+          if (left <= 0) b?.remove();
+          else b?.querySelector('.cnt') && (b.querySelector('.cnt').textContent = left);
+        });
+      }
+      if ((player.items.rentFree || 0) > 0) {
+        const b = document.createElement('button');
+        b.className = 'item-btn';
+        b.disabled = true;
+        b.title = L('Thẻ Miễn thuê: tự động hỏi khi đi vào đất đối thủ', 'Rent Shield: prompts automatically when landing on rival property');
+        b.innerHTML = `${ITEMS.rentFree.icon}<span class="cnt">${player.items.rentFree}</span>`;
+        bar.appendChild(b);
+      }
+      const skipBtn = document.createElement('button');
+      skipBtn.className = 'item-btn skip-btn';
+      skipBtn.title = L('Bỏ qua lượt: không tung xúc xắc, không tốn phí, không di chuyển', 'Skip turn: no roll, no cost, no movement');
+      skipBtn.innerHTML = `⏭<span class="cnt">${L('Bỏ qua', 'Skip')}</span>`;
+      skipBtn.onclick = () => done({ type: 'skip' });
+      bar.appendChild(skipBtn);
+    });
+  }
+}
