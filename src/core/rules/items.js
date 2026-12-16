@@ -148,6 +148,8 @@ export class ItemsMixin {
   canBuyFromMarket(buyer, listingId) {
     const entry = this.blackMarket.find(e => e.id === listingId);
     if (!entry || entry.sellerId === buyer.id) return false;
+    const seller = this.players[entry.sellerId];
+    if (!seller || seller.bankrupt) return false;
     if (this.countItems(buyer) >= HAND_CAP) return false;
     return buyer.money >= entry.price;
   }
@@ -159,7 +161,8 @@ export class ItemsMixin {
     const seller = this.players[entry.sellerId];
     buyer.money -= entry.price;
     seller.money += entry.price;
-    this.giveItem(buyer, entry.item, 1);
+    if (!buyer.items) buyer.items = {};
+    buyer.items[entry.item] = (buyer.items[entry.item] || 0) + 1;
     this.blackMarket.splice(idx, 1);
     return entry;
   }
@@ -174,7 +177,8 @@ export class ItemsMixin {
     if (!this.canUnlist(player, listingId)) return null;
     const idx = this.blackMarket.findIndex(e => e.id === listingId);
     const entry = this.blackMarket[idx];
-    this.giveItem(player, entry.item, 1);
+    if (!player.items) player.items = {};
+    player.items[entry.item] = (player.items[entry.item] || 0) + 1;
     this.blackMarket.splice(idx, 1);
     return entry;
   }

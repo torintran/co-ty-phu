@@ -317,6 +317,7 @@ class BrowserAdapter {
         if (settled) return;
         settled = true;
         const opSeconds = stopRent();
+        this._refreshHandUi = null;
         this.world.clearHandCards();
         this.ui.el.itemBar.innerHTML = '';
         this.ui.el.btnRoll.onclick = null;
@@ -339,6 +340,7 @@ class BrowserAdapter {
           }
         }, { active: this._rollBoost ? ['boost'] : [] });
       };
+      this._refreshHandUi = bindHand;
       bindHand();
 
       this.ui.el.btnRoll.onclick = () => finish({
@@ -413,6 +415,7 @@ class BrowserAdapter {
     };
     refreshHand();
     syncDrawBtn();
+    this._refreshHandUi = () => { refreshHand(); syncDrawBtn(); };
 
     const onDraw = () => {
       const count = this.g.countItems(p);
@@ -435,6 +438,7 @@ class BrowserAdapter {
     if (this.ui.el.btnDraw) this.ui.el.btnDraw.onclick = onDraw;
 
     await this.ui.waitButton('end');
+    this._refreshHandUi = null;
     if (this.ui.el.btnDraw) this.ui.el.btnDraw.onclick = null;
     this.world.clearHandCards();
     this._stockTradeable = false;
@@ -461,7 +465,7 @@ class BrowserAdapter {
     if (kind === 'bank') this.ui.openBank(this.g, p, () => this.update());
     if (kind === 'company') this.ui.openCompany(this.g, p, () => this.update());
     if (kind === 'trade') this.ui.openInvest(this.g, p, () => this.update());
-    if (kind === 'blackMarket') this.ui.openBlackMarket?.(this.g, p, () => this.update());
+    if (kind === 'blackMarket') this.ui.openBlackMarket?.(this.g, p, () => { this.update(); this._refreshHandUi?.(); });
   }
 
   // ---------- Decisions ----------

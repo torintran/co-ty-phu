@@ -479,12 +479,23 @@ await test('black market supports selling hand cards, buying, and unlisting with
   assert.equal(seller.money, sellerCash0 + ttc(15));
   assert.equal(g.blackMarket.length, 0);
 
-  // Seller lists permit and then unlists it back to hand
+  // Seller lists permit and then unlists it back to hand (even when already holding 1 permit)
+  seller.items.permit = 2;
   const listed2 = g.sellHandCardToMarket(seller, 'permit', ttc(5));
   assert.ok(listed2);
+  assert.equal(seller.items.permit, 1);
   const unlisted = g.unlistFromMarket(seller, listed2.id);
   assert.ok(unlisted && unlisted.item === 'permit');
-  assert.equal(seller.items.permit, 1, 'unlisted card returned to hand');
+  assert.equal(seller.items.permit, 2, 'unlisted duplicate card returned to hand without being dropped');
+  assert.equal(g.blackMarket.length, 0, 'unlisted card removed from black market');
+
+  // Buyer buys a card they already hold 1 copy of
+  const listed3 = g.sellHandCardToMarket(seller, 'permit', ttc(5));
+  assert.ok(listed3);
+  const boughtDup = g.buyFromMarket(buyer, listed3.id);
+  assert.ok(boughtDup && boughtDup.item === 'permit');
+  assert.equal(buyer.items.permit, 2, 'bought duplicate card added to hand without being dropped');
+  assert.equal(g.blackMarket.length, 0, 'bought card removed from black market');
 });
 
 let failed = 0;
