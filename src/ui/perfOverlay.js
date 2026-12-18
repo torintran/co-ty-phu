@@ -8,6 +8,7 @@ export class PerfOverlay {
     this._lastSample = performance.now();
     this._fps = 0;
     this._pingMs = null;
+    this._pingSamples = [];
     this._inGame = false;
     this._online = false;
     this._unsubFrame = null;
@@ -33,13 +34,24 @@ export class PerfOverlay {
   setContext({ inGame = false, online = false } = {}) {
     this._inGame = inGame;
     this._online = online;
-    if (!online) this._pingMs = null;
+    if (!online) { this._pingMs = null; this._pingSamples = []; }
     this.el?.classList.toggle('in-game', !!inGame);
     this._syncVisibility();
   }
 
+  // One reading can land while the page is busy drawing or applying a game update,
+  // which adds that wait to the round trip. Show the median of the last 5 readings
+  // so a single slow one doesn't move the number.
   setPing(ms) {
-    this._pingMs = ms == null ? null : Math.max(0, Math.round(ms));
+    if (ms == null || !Number.isFinite(ms)) {
+      this._pingMs = null;
+      this._pingSamples = [];
+    } else {
+      this._pingSamples.push(Math.max(0, ms));
+      if (this._pingSamples.length > 5) this._pingSamples.shift();
+      const sorted = [...this._pingSamples].sort((a, b) => a - b);
+      this._pingMs = Math.round(sorted[(sorted.length - 1) >> 1]);
+    }
     this._render();
   }
 

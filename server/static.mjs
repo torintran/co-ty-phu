@@ -5,6 +5,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import { promisify } from 'node:util';
 import { DIST_DIR, MIME_TYPES } from './config.mjs';
 import { rooms } from './rooms.mjs';
 
@@ -42,19 +43,33 @@ function pickEncoding(req) {
   return null;
 }
 
+const brotliAsync = promisify(zlib.brotliCompress);
+const gzipAsync = promisify(zlib.gzip);
+const compressing = new Map();
+
+// Compression runs on libuv's thread pool, never on the event loop, so the first
+// visitor after a restart can't stall every running game (sync brotli of the
+// three.js bundle alone takes ~50 ms, more on a CPU-limited pod).
 function getCompressed(target, stat, encoding) {
   const key = `${target}|${stat.mtimeMs}|${encoding}`;
-  let buf = compressedCache.get(key);
-  if (buf) return buf;
-  const raw = fs.readFileSync(target);
-  buf = encoding === 'br'
-    ? zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } })
-    : zlib.gzipSync(raw, { level: 9 });
-  if (compressedCache.size >= COMPRESSED_CACHE_MAX) {
-    compressedCache.delete(compressedCache.keys().next().value);
-  }
-  compressedCache.set(key, buf);
-  return buf;
+  const hit = compressedCache.get(key);
+  if (hit) return Promise.resolve(hit);
+  let job = compressing.get(key);
+  if (job) return job;
+  job = fs.promises.readFile(target)
+    .then(raw => (encoding === 'br'
+      ? brotliAsync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } })
+      : gzipAsync(raw, { level: 9 })))
+    .then(buf => {
+      if (compressedCache.size >= COMPRESSED_CACHE_MAX) {
+        compressedCache.delete(compressedCache.keys().next().value);
+      }
+      compressedCache.set(key, buf);
+      return buf;
+    })
+    .finally(() => compressing.delete(key));
+  compressing.set(key, job);
+  return job;
 }
 
 /** Parse one "bytes=a-b" range. Returns {start,end}, 'invalid' (416) or null (send whole file). */
@@ -144,12 +159,13 @@ export function serveStatic(req, res) {
     const encoding = compressible && stat.size >= COMPRESS_MIN_BYTES && stat.size <= COMPRESS_MAX_BYTES
       ? pickEncoding(req) : null;
     if (encoding) {
-      let body;
-      try { body = getCompressed(target, stat, encoding); } catch { fail(); return; }
-      headers['Content-Encoding'] = encoding;
-      headers['Content-Length'] = body.length;
-      res.writeHead(200, headers);
-      res.end(req.method === 'HEAD' ? undefined : body);
+      getCompressed(target, stat, encoding).then((body) => {
+        if (res.destroyed) return;
+        headers['Content-Encoding'] = encoding;
+        headers['Content-Length'] = body.length;
+        res.writeHead(200, headers);
+        res.end(req.method === 'HEAD' ? undefined : body);
+      }, fail);
       return;
     }
 
