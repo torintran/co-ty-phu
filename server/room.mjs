@@ -42,6 +42,7 @@ export class Room {
     this._destroyTimer = null;
     this._emptyTimer = null;
     this.lastActivity = Date.now();
+    this._lastStateJson = null;
   }
 
   // ---------- 发送 ----------
@@ -61,7 +62,18 @@ export class Room {
     });
   }
   log(html, cls = '') { this.broadcast({ t: 'log', html, cls }); }
-  update(opts = {}) { this.broadcast({ t: 'state', state: this.snapshot(opts) }); }
+  // Full-state push. Skips the send when the snapshot is byte-for-byte the one
+  // every connected client already holds (about a third of engine updates in a
+  // bot game change nothing), so the socket stays free for the messages that matter.
+  update(opts = {}) {
+    const json = JSON.stringify(this.snapshot(opts));
+    if (json === this._lastStateJson) return;
+    this._lastStateJson = json;
+    const s = `{"t":"state","state":${json}}`;
+    for (const ws of this.conns.values()) if (ws.readyState === 1) ws.send(s);
+  }
+  /** Remember a snapshot that went out inside another message (begin/turnStart/newRound). */
+  noteStateSent(state) { this._lastStateJson = JSON.stringify(state); return state; }
   say(seat, text) { if (text) this.broadcast({ t: 'say', seat, text }); }
 
   sleep(ms) {
@@ -213,7 +225,7 @@ export class Room {
       isAI: s.isAI,
       tokenIdx: s.tokenIdx ?? (s.seat % 8),
     }));
-    const initState = this.snapshot({ includeKline: true });
+    const initState = this.noteStateSent(this.snapshot({ includeKline: true }));
     for (const [seat, ws] of this.conns) {
       this.send(ws, {
         t: 'begin',
@@ -274,14 +286,14 @@ export function makeNetAdapter(room) {
           seat: player.id,
           turn: room.game.turn,
           turnOrder: room.game.turnOrder || [],
-          state: room.snapshot(),
+          state: room.noteStateSent(room.snapshot()),
         });
       } else if (name === 'roundEnd') {
         room.round++;
         room.broadcast({
           t: 'newRound',
           round: room.round,
-          state: room.snapshot({ includeKline: true }),
+          state: room.noteStateSent(room.snapshot({ includeKline: true })),
         });
       }
     },

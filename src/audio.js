@@ -24,6 +24,8 @@ class SoundManager {
     this._bgmEls = Object.create(null); // track -> HTMLAudioElement
     this._bgmFades = new Map();
     this._bgmWanted = false;
+    this._bgmRetry = 0;
+    this._bgmLifecycleBound = false;
     this._sfxBufs = new Map(); // name -> AudioBuffer | 'loading' | 'failed'
     this._sfxPreloaded = false;
     const s = getSettings();
@@ -267,9 +269,50 @@ class SoundManager {
       el.loop = true;
       el.preload = 'auto';
       el.volume = 0;
+      // `loop` needs a seekable file. If the server ignored Range (or the decoder gave up),
+      // the element ends instead of looping: restart it ourselves.
+      el.addEventListener('ended', () => this._restartBgmEl(track));
+      el.addEventListener('error', () => {
+        if (this._bgmRetry >= 3) return;
+        this._bgmRetry++;
+        setTimeout(() => this._restartBgmEl(track, true), 1500 * this._bgmRetry);
+      });
+      el.addEventListener('playing', () => { this._bgmRetry = 0; });
       this._bgmEls[track] = el;
     }
     return this._bgmEls[track];
+  }
+
+  _bgmShouldPlay(track) {
+    return this._bgmWanted && this.enabled && this._audio.music && this._bgmTrack === track;
+  }
+
+  _restartBgmEl(track, reload = false) {
+    const el = this._bgmEls[track];
+    if (!el || !this._bgmShouldPlay(track)) return;
+    const seekable = el.seekable && el.seekable.length > 0 && el.seekable.start(0) <= 0.01;
+    try {
+      if (reload || !seekable) el.load(); // fetch again from byte 0
+      else el.currentTime = 0;
+    } catch { /* */ }
+    const p = el.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+    if (!this._bgmFades.has(el)) el.volume = this._targetBgmVol();
+  }
+
+  /** Resume BGM after the tab comes back (mobile browsers pause media in the background). */
+  _bindBgmLifecycle() {
+    if (this._bgmLifecycleBound || typeof document === 'undefined') return;
+    this._bgmLifecycleBound = true;
+    const resume = () => {
+      if (document.hidden) return;
+      if (this._ctx && this._ctx.state === 'suspended') this._ctx.resume().catch(() => {});
+      const el = this._bgmEls[this._bgmTrack];
+      if (this._bgmShouldPlay(this._bgmTrack) && (!el || el.paused || el.ended)) this.startBgm();
+    };
+    document.addEventListener('visibilitychange', resume);
+    addEventListener('pageshow', resume);
+    addEventListener('focus', resume);
   }
 
   _fadeEl(el, toVol, durMs = 700, pauseAtZero = false) {
@@ -309,6 +352,7 @@ class SoundManager {
   startBgm(track = null) {
     if (track && BGM_TRACKS[track]) this._bgmTrack = track;
     this._bgmWanted = true;
+    this._bindBgmLifecycle();
     if (!this.enabled || !this._audio.music || typeof window === 'undefined') return;
     const el = this._getBgmEl(this._bgmTrack);
     if (!el) return this._startSynthBgm();
@@ -322,6 +366,7 @@ class SoundManager {
     if (this._bgmTimer) { clearInterval(this._bgmTimer); this._bgmTimer = null; }
 
     const target = this._targetBgmVol();
+    if (el.ended) el.currentTime = 0;
     if (!el.paused) {
       this._fadeEl(el, target, 400, false);
       return;
