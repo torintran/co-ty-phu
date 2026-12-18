@@ -5,9 +5,9 @@ const LEGACY_SOUND_KEY = 'df_sound';
 
 /** Graphics presets: max device pixel ratio and whether shadows are drawn. */
 export const GRAPHICS_PRESETS = {
-  low: { pixelRatio: 1, shadows: false },
-  medium: { pixelRatio: 1.5, shadows: true },
-  high: { pixelRatio: 2, shadows: true },
+  low: { pixelRatio: 1, shadows: false, shadowMapSize: 1024 },
+  medium: { pixelRatio: 1.5, shadows: true, shadowMapSize: 1024 },
+  high: { pixelRatio: 2, shadows: true, shadowMapSize: 2048 },
 };
 
 export const DEFAULT_SETTINGS = Object.freeze({

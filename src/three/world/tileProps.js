@@ -1,6 +1,6 @@
 // Small 3D props that stand in the icon area of special tiles (GO, jail, chance, stations, utilities...).
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { bakeStatic } from './bake.js';
 import { resolveTileIcon } from './tileArt.js';
 
 const std = (color, roughness = 0.5, metalness = 0.1, extra = {}) =>
@@ -284,50 +284,10 @@ export function buildTileProp(t, idx = -1, groups) {
   return bakeProp(g);
 }
 
-/** Key that is equal for materials that look the same, so their meshes can share one draw call. */
-function materialKey(m) {
-  const parts = [m.type, m.color?.getHex(), m.emissive?.getHex(), m.emissiveIntensity, m.roughness, m.metalness,
-    m.transparent, m.opacity, m.side, m.clearcoat, m.transmission];
-  return parts.join('|');
-}
-
 /**
  * Props are static, so their parts are merged into one mesh per material
  * (a prop has 10-30 parts; merged, the whole board adds about 40 draw calls instead of 125).
  */
 function bakeProp(root) {
-  root.updateMatrixWorld(true);
-  const buckets = new Map();
-  root.traverse((o) => {
-    if (!o.isMesh) return;
-    const key = materialKey(o.material);
-    if (!buckets.has(key)) buckets.set(key, { material: o.material, geos: [] });
-    let geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    for (const name of Object.keys(geo.attributes)) {
-      if (name !== 'position' && name !== 'normal' && name !== 'uv') geo.deleteAttribute(name);
-    }
-    if (!geo.attributes.uv) {
-      geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
-    }
-    geo.clearGroups();
-    geo.applyMatrix4(o.matrixWorld);
-    buckets.get(key).geos.push(geo);
-  });
-  const baked = new THREE.Group();
-  for (const { material, geos } of buckets.values()) {
-    const merged = mergeGeometries(geos, false);
-    geos.forEach((g) => g.dispose());
-    if (!merged) continue;
-    const m = new THREE.Mesh(merged, material);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    baked.add(m);
-  }
-  const kept = new Set([...buckets.values()].map((b) => b.material));
-  root.traverse((o) => {
-    if (!o.isMesh) return;
-    o.geometry.dispose();
-    if (!kept.has(o.material)) o.material.dispose();
-  });
-  return baked;
+  return bakeStatic(root, { castShadow: true, receiveShadow: true });
 }

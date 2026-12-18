@@ -8,6 +8,7 @@ import { TEX, disposeGroup, resolveGroup, stdMat } from './materials.js';
 import { TILE_H, tileFrame, tilePosition } from './layout.js';
 import { TILES } from '../../data/tiles.js';
 import { buildIndustryHouse } from './buildings.js';
+import { bakeStatic } from './bake.js';
 import { loadNormalizedGLB } from '../assetLoader.js';
 
 export class BoardMixin {
@@ -341,10 +342,11 @@ export class BoardMixin {
     const cz = pos.z + dir.z * 0.32;
     const industry = t.type === 'property' ? t.color : null;
     const level = Math.min(5, Math.max(1, n | 0));
-    const g = buildIndustryHouse(industry, level, cx, cz, {
+    // a building is static: one mesh per material instead of one per box
+    const g = bakeStatic(buildIndustryHouse(industry, level, cx, cz, {
       groups: this._groups,
       landmarkKind: t.landmarkKind || null,
-    });
+    }));
     // 略朝向棋盘外侧，层次更清晰
     g.rotation.y = Math.atan2(dir.x, dir.z) * 0.15;
     this.scene.add(g);

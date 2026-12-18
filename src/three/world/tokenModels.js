@@ -1,5 +1,6 @@
 // Player token models: collectible-style pedestal + realistic procedural pieces (PBR), and the GLB table.
 import * as THREE from 'three';
+import { bakeStatic } from './bake.js';
 import { makeCanvas } from './canvas.js';
 
 /**
@@ -424,5 +425,6 @@ const BUILDERS = [scooter, sportsCar, conicalHat, dragonBoat, bulletTrain, jetPl
 export function buildTokenPiece(kind, color) {
   const g = (BUILDERS[kind] ?? pup)(color);
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return g;
+  // The piece is static inside its holder: merge its 15-30 parts into one mesh per material.
+  return bakeStatic(g);
 }

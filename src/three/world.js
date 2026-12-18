@@ -32,7 +32,17 @@ export class World {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     clampTextureAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap is deprecated in three r182 and falls back to this
+    // The sun and its shadow camera never move, so the shadow map only has to be redrawn when a
+    // shadow caster moves, appears or disappears (see _updateShadowMap), not on every frame.
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
+    this._shadowSig = NaN;
+    this._shadowAt = 0;
+    // Adaptive resolution: drop the pixel ratio when frames are slow, restore it when they recover
+    this._prMax = Math.min(devicePixelRatio || 1, 2);
+    this._prCur = this._prMax;
+    this._prWin = { t0: 0, frames: 0, slowest: 0, good: 0 };
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
 
@@ -503,9 +513,18 @@ export class World {
   }
 
   /** Adjust renderer pixel ratio and shadow casting (used by Settings -> Graphics). */
-  setGraphics({ pixelRatio = 2, shadows = true } = {}) {
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, pixelRatio));
+  setGraphics({ pixelRatio = 2, shadows = true, shadowMapSize = 2048 } = {}) {
+    this._prMax = Math.min(devicePixelRatio || 1, pixelRatio);
+    this._prCur = this._prMax;
+    this._prWin = { t0: 0, frames: 0, slowest: 0, good: 0 };
+    this.renderer.setPixelRatio(this._prCur);
     const shad = !!shadows;
+    if (this._sun && this._sun.shadow.mapSize.x !== shadowMapSize) {
+      this._sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+      this._sun.shadow.map?.dispose();
+      this._sun.shadow.map = null;
+    }
+    this.markShadowsDirty();
     if (this.renderer.shadowMap.enabled !== shad) {
       this.renderer.shadowMap.enabled = shad;
       if (this._sun) this._sun.castShadow = shad;
@@ -517,6 +536,73 @@ export class World {
       });
     }
     this.resize();
+  }
+
+  /** Forces the shadow map to be redrawn on the next frame. */
+  markShadowsDirty() {
+    this._shadowSig = NaN;
+    if (this.renderer) this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /**
+   * Redraws the shadow map only when a visible shadow caster changed transform, appeared or
+   * disappeared. Skinned (animated GLB) casters refresh it at most 20 times a second.
+   */
+  _updateShadowMap(now) {
+    const sm = this.renderer.shadowMap;
+    if (!sm.enabled) return;
+    this.scene.updateMatrixWorld();
+    let sig = 0;
+    let count = 0;
+    let animated = false;
+    this.scene.traverseVisible((o) => {
+      if (!o.castShadow || !(o.isMesh || o.isPoints || o.isLine)) return;
+      count++;
+      const e = o.matrixWorld.elements;
+      const w = (count % 13) + 1;
+      sig += w * (e[0] + 2 * e[1] + 3 * e[2] + 5 * e[5] + 7 * e[6] + 11 * e[10] + 13 * e[12] + 17 * e[13] + 19 * e[14]);
+      if (o.isSkinnedMesh || o.morphTargetInfluences) animated = true;
+    });
+    sig += count * 1e6;
+    if (sig !== this._shadowSig || (animated && now - this._shadowAt >= 50)) {
+      this._shadowSig = sig;
+      this._shadowAt = now;
+      sm.needsUpdate = true;
+    }
+  }
+
+  /**
+   * Adaptive resolution. Every 2 s: if the average frame rate was under 45 fps, lower the pixel
+   * ratio by 0.25 (not below 1); after three windows at 57+ fps raise it again, up to the
+   * Graphics setting's value. Windows with a long hitch (loading, tab switch) are ignored.
+   */
+  _adaptResolution(now, dtMs) {
+    const w = this._prWin;
+    if (!w.t0) { w.t0 = now; w.frames = 0; w.slowest = 0; return; }
+    w.frames++;
+    if (dtMs > w.slowest) w.slowest = dtMs;
+    const span = now - w.t0;
+    if (span < 2000) return;
+    const fps = (w.frames * 1000) / span;
+    const hitch = w.slowest > 250;
+    w.t0 = now; w.frames = 0; w.slowest = 0;
+    if (hitch) return;
+    let next = this._prCur;
+    if (fps < 45 && this._prCur > 1) { next = Math.max(1, this._prCur - 0.25); w.good = 0; }
+    else if (fps >= 57 && this._prCur < this._prMax) {
+      w.good++;
+      if (w.good >= 3) { next = Math.min(this._prMax, this._prCur + 0.25); w.good = 0; }
+    } else w.good = 0;
+    if (next !== this._prCur) {
+      this._prCur = next;
+      this.renderer.setPixelRatio(next);
+      this.renderer.setSize(innerWidth, innerHeight, false);
+    }
+  }
+
+  /** Current render pixel ratio and the Graphics setting's maximum (for the FPS overlay). */
+  get renderScale() {
+    return { current: this._prCur, max: this._prMax };
   }
 
   /** Subscribe to each rendered frame; returns an unsubscribe function. */
@@ -536,7 +622,8 @@ export class World {
         return;
       }
       this._rafId = requestAnimationFrame(loop);
-      const dt = Math.min(0.05, this.time ? (now - this.time) / 1000 : 0.016);
+      const rawMs = this.time ? now - this.time : 16.7;
+      const dt = Math.min(0.05, rawMs / 1000);
       this.time = now;
       for (const fn of this._frameListeners) fn(now, dt);
       for (const a of [...this.animations]) a.update(now);
@@ -583,6 +670,8 @@ export class World {
       if (!this._lookMode) this.controls.update();
       this._updatePickHighlights(now);
       this._tickWorldDanmaku(now);
+      this._updateShadowMap(now);
+      this._adaptResolution(now, rawMs);
       this.renderer.render(this.scene, this.camera);
       this.labelRenderer?.render(this.scene, this.camera);
     };
@@ -595,6 +684,7 @@ export class World {
         }
       } else if (!this._rafId) {
         this.time = 0;
+        this._prWin.t0 = 0;
         this._rafId = requestAnimationFrame(loop);
       }
     };
