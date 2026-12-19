@@ -52,10 +52,11 @@ npm run test:i18n      # every language has every key, same placeholders
 npm run sim            # 300 headless games, checks invariants (no browser)
 npm run net-sim        # real server + 2 WebSocket clients + 2 AIs
 npm run test:match     # engine through the shared match adapter (AI + scripted players), no browser
+npm run test:client    # real presenter + online client on a stand-in screen, offline and 2 online seats
 npm run smoke          # browser smoke test (needs Playwright + Chromium)
 ```
 
-Before you push: `npm run build && npm run test:rules && npm run test:i18n && npm run sim && npm run test:match && npm run net-sim`.
+Before you push: `npm run build && npm run test:rules && npm run test:i18n && npm run sim && npm run test:match && npm run test:client && npm run net-sim`.
 
 ## Conventions
 

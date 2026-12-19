@@ -15,6 +15,7 @@
     "balance": "node test/balance.mjs",
     "test:rules": "node test/rules.mjs",
     "test:match": "node test/match.mjs",
+    "test:client": "node test/client-sim.mjs",
     "docs:symbols": "node scripts/gen-symbol-index.mjs",
     "test:i18n": "node test/i18n.mjs"
   },

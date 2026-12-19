@@ -49,6 +49,16 @@ export async function startOnline(world, ui, opts = {}) {
     return { returned: true };
   }
 
+  return runOnlineMatch(world, ui, session, { perfOverlay, registerBackHandler, onNavChange, onReturnToMenu });
+}
+
+/**
+ * Play a started match on this screen. `session` is what the lobby resolved with: the open socket (any object
+ * with the WebSocket send/onmessage/onclose API) and the server's `begin` message.
+ */
+export function runOnlineMatch(world, ui, session, opts = {}) {
+  const { perfOverlay = null, registerBackHandler = null, onNavChange = null, onReturnToMenu = null } = opts;
+  const WebSocketImpl = opts.WebSocket || globalThis.WebSocket;
   let { ws, url: serverUrl, code, mySeat, myName, sessionToken, begin } = session;
   const send = (obj) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); };
 
@@ -172,7 +182,8 @@ export async function startOnline(world, ui, opts = {}) {
     const ok = await ui.confirmAction(tr('ui.settings.confirmReturnOnline'), tr('ui.settings.returnToMenu'), tr('common.cancel'));
     if (ok) leaveMatchToMenu();
   });
-  $('#btn-settings').onclick = () => ui.openSettings({ isOnline: true, inGame: true, onReturnToMenu: leaveMatchToMenu });
+  const settingsBtn = $('#btn-settings');
+  if (settingsBtn) settingsBtn.onclick = () => ui.openSettings({ isOnline: true, inGame: true, onReturnToMenu: leaveMatchToMenu });
   ui.onChatSend = (text) => send({ t: 'chat', text });
 
   ui.log(tr('online.joinedRoomAsSeat', { code, myName, v: mySeat + 1 }), 'turn');
@@ -287,7 +298,7 @@ export async function startOnline(world, ui, opts = {}) {
       if (over) { hideReconnectBanner(); reconnecting = false; return; }
       try {
         const sock = await new Promise((res, rej) => {
-          const s = new WebSocket(serverUrl || defaultWsUrl());
+          const s = new WebSocketImpl(serverUrl || defaultWsUrl());
           const timer = setTimeout(() => { try { s.close(); } catch { /* */ } rej(new Error('reconnect timeout')); }, 8000);
           s.onopen = () => { clearTimeout(timer); res(s); };
           s.onerror = () => { clearTimeout(timer); rej(new Error('reconnect failed')); };
@@ -325,6 +336,6 @@ export async function startOnline(world, ui, opts = {}) {
   ws.onmessage = handleMessage;
   ws.onclose = handleClose;
 
-  window.__df = { game: mirror, world, presenter, adapter: presenter, ui };
-  return { started: true };
+  globalThis.__df = { game: mirror, world, presenter, adapter: presenter, ui };
+  return { started: true, presenter, mirror };
 }

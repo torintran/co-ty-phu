@@ -21,7 +21,7 @@ BrowserPresenter: everything the player sees and clicks during a match, for BOTH
 - local class **SoundManager**: _ac, _preloadSfx, _loadSfx, _playSample, _targetBgmVol, _applyGains, setVolume, setMuted, toggle, _tone, _noise, play, _getBgmEl, _bgmShouldPlay, _restartBgmEl, _bindBgmLifecycle, _fadeEl, setBgmTrack, startBgm, _startSynthBgm, stopBgm
 - const soundManager
 
-### src/core/actions.js (412 lines)
+### src/core/actions.js (413 lines)
 Player actions during a turn (build, bank, company, stocks, black market, hand cards).
 
 - const KLINE_OPS
@@ -323,10 +323,11 @@ Online lobby: connect to a server, create/join a room, pick map/mode/token, star
 - fn closeOverlay
 - fn connectAndLobby
 
-### src/net/online.js (331 lines)
+### src/net/online.js (342 lines)
 Online match client. The server runs the Engine with the same match adapter as the offline game; this
 
 - fn startOnline
+- fn runOnlineMatch
 
 ### src/settings/store.js (77 lines)
 Player preferences (sound, display, graphics, profile) kept in localStorage.
