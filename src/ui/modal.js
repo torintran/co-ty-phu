@@ -11,6 +11,7 @@ export class ModalMixin {
    * @param {{ layout?: 'portrait'|'wide'|'card'|'auto', kind?: string }} [opts]
    */
   _openModal(html, opts = {}) {
+    this._panelRender = null; // a panel that wants live refreshes sets it again after opening
     const box = this.el.modalBox;
     const layout = opts.layout
       || (box.classList.contains('company-wide') ? 'wide' : 'portrait');
@@ -94,6 +95,7 @@ export class ModalMixin {
   }
 
   closeModal() {
+    this._panelRender = null;
     this.el.modal.classList.add('hidden');
     this.el.modal?.classList.remove('company-fs');
     this.el.modalBox?.classList.remove(

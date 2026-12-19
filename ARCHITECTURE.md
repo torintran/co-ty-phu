@@ -6,68 +6,70 @@ How the pieces fit together. For "which file do I open for feature X", see [docs
 
 ```mermaid
 flowchart TB
-  subgraph Browser
-    main["src/main.js<br/>BrowserAdapter (offline game)"]
-    online["src/net/online.js<br/>online client"]
-    ui["src/ui/ — UI class + panels"]
-    world["src/three/ — World class (3D)"]
-  end
-  subgraph Shared["Shared core (no DOM, runs in Node too)"]
-    state["src/core/state.js — GameState + rules/*"]
+  subgraph Shared["Shared by both modes (no DOM in core/match; runs in Node too)"]
     engine["src/core/engine.js — turn engine"]
-    ai["src/llm/ — AIBrain (+ optional DeepSeek)"]
-    data["src/data/, src/maps/ — tiles, cards, items, map packs"]
-    i18n["src/i18n/ — locales/*.js + tr()"]
+    state["src/core/state.js + rules/* — GameState"]
+    actions["src/core/actions.js — every player action"]
+    match["src/match/matchAdapter.js — the adapter the engine talks to"]
+    ai["src/match/aiSeat.js + src/llm/ — the AI"]
+  end
+  subgraph Browser
+    presenter["src/adapter/presenter.js — BrowserPresenter (screen + prompts)"]
+    ui["src/ui/ — UI panels"]
+    world["src/three/ — World (3D)"]
+    main["src/main.js — offline bootstrap"]
+    online["src/net/online.js — online client"]
   end
   subgraph Server["server/ (Node, one port)"]
-    http["static.mjs — dist/ + /health"]
-    proto["protocol.mjs — WebSocket messages"]
-    room["room.mjs — Room: match loop"]
+    room["room.mjs — net view + net input"]
+    proto["protocol.mjs / ops.mjs"]
   end
-  main --> engine --> state --> data
-  main --> ui & world
-  online --> ui & world
-  online <-->|"JSON over WebSocket"| proto --> room --> state
-  room --> ai
-  engine --> ai
+  engine --> match
+  match --> ai
+  match --> actions --> state
+  engine --> state
+  main -- "offline: view + input" --> presenter
+  presenter --> ui & world
+  room -- "online: view + input" --> match
+  room <-->|"JSON over WebSocket: state, fx, ask, op"| online --> presenter
 ```
 
-## Two ways to play, one rules core
+## One game, two transports
 
-**Offline (single browser, humans + AIs on one screen).** `src/main.js` creates `GameState`, `World`, `UI`
-and an `Engine`. The engine runs the game and never touches the DOM: every visible effect goes through an
-*adapter* object (`BrowserAdapter` in `main.js`). The same `Engine` runs headless in `test/simulate.mjs`
-with a `HeadlessAdapter` that decides for every player, which is how 300 games are checked in seconds.
+The `Engine` never touches the DOM or the network. It calls one adapter, `createMatchAdapter()` in
+`src/match/matchAdapter.js`, in both modes. The match adapter:
 
-Adapter contract used by `src/core/engine.js` (all methods may be async):
+- sends **decisions** (`waitRoll`, `waitEndTurn`, `promptBuy`, `promptJail`, `promptItemUse`,
+  `promptBankPledge`, `askAuction`, plus `consent` for deals between players) to the computer
+  (`src/match/aiSeat.js`) or to a person (`human.decide(kind, player, args)`);
+- runs **player actions** (`match.act(player, { op, ... })`): checks it is that player's turn and phase, asks
+  the other player's consent where needed, applies `performAction()` from `src/core/actions.js`, and shows the
+  result with `view.presentAction()`;
+- keeps the **calendar** (a round = a day; the stock market is closed at weekends);
+- forwards **everything else** (log, dice, moves, cards, banners …) to `view` unchanged.
 
-| Call | Purpose |
-|---|---|
-| `log(html, cls)`, `update()`, `phase(...)`, `onEvent(...)`, `pause(ms)` | log line, refresh views, phase banner, generic event, pacing |
-| `animateDice`, `animateMove`, `animateTeleport` | 3D animations (World) |
-| `waitRoll`, `waitEndTurn` | wait for the human to roll / end the turn (AI decides instantly) |
-| `promptBuy`, `askAuction`, `promptJail`, `promptItemUse`, `promptBankPledge` | decisions (modal for humans, AIBrain for AIs) |
-| `showCard`, `showHoloNotice`, `onItemCast` | card and item effects |
-| `onRoundEnd`, `gameOver` | end of round / game |
+What changes between modes is only `view` and `human`:
 
-**Online (2–8+ browsers).** The server is authoritative. `server/room.mjs` owns the `GameState` and drives
-the exact same **`Engine.run()`** turn-by-turn loop via `makeNetAdapter(room)` — including roll-for-first-turn
-(`_determineTurnOrder`), strict `activeSeat` turn locking, per-turn AFK countdown timers, auctions, custody,
-and industry news. Because both Offline and Online share `Engine`, rule changes in `src/core/` automatically
-apply identically to both modes. `test/net-sim.mjs` covers the full online turn-based path.
+| | `view` (presentation) | `human` (a person's decisions) | player actions from panels |
+|---|---|---|---|
+| Offline (`src/main.js`) | `BrowserPresenter` | `BrowserPresenter` (modal on this screen) | `match.act` directly |
+| Online (`server/room.mjs`) | `makeNetView`: each call → `{t:'fx'}` to every browser, which calls the same method on its `BrowserPresenter`; the server waits as long as the animation (`PACE`) | `makeNetHuman`: `{t:'ask'}` to that player's browser, answered by the same `BrowserPresenter` method | browser sends `{t:'op', action}` → `server/ops.mjs` → `match.act` → `{t:'opResult'}` |
 
-Message flow (all JSON, field `t` is the type):
+Because of this, a rule, an action, an AI change or a new presentation hook is written once and works in both
+modes. `test/match.mjs` runs the engine through the match adapter headless; `test/simulate.mjs` stress-tests
+the rules with a minimal adapter; `test/net-sim.mjs` runs a real server with WebSocket clients.
+
+### Online messages (all JSON, field `t` is the type)
 
 - Client → server: lobby (`listRooms`, `create`, `join`, `setConfig`, `ready`, `setToken`, `setName`, `kick`,
-  `addAI`, `removeAI`, `start`), in game (`firstTurnRoll`, `roll`, `op`, `resp`, `endTurn`, `trade`,
-  `tradeResp`, `chat`, `ping`). Handled in `server/protocol.mjs` (enforcing `activeSeat === seat` for in-turn
-  actions); in-turn `op`s in `server/ops.mjs`; trades in `server/trade.mjs`.
-- Server → client: `begin`, `state` (full snapshot from `server/serialize.mjs` with `turnOrder`, `activeSeat`,
-  `turnPhase`, `turnTimer`), `firstTurnStart`, `firstTurnRoll`, `firstTurnTie`, `firstTurnDone`, `turnStart`,
-  `turnTimer`, `newRound`, `log`, `say`, `chat`, `dice`, `move`, `tele`, `card`, `itemCast`, `holoNotice`,
-  `ask` (a prompt for the active seat), `wait`, `phase`, `tradeResult`, `marketRefresh`, `over`, `error`.
-  Handled in the `switch` inside `startOnline()` in `src/net/online.js`, which rebuilds a read-only mirror
-  `GameState` from each `state` snapshot (`revive`) and replays animations in order.
+  `addAI`, `removeAI`, `start`), in game `resp` (answer to an `ask`), `op` (`{ id, action }`), `chat`, `ping`.
+- Server → client: `begin`, `state` (snapshot from `GameState.netSnapshot()`, applied in place on the browser's
+  mirror with `GameState.applySnapshot()`), `fx` (`{ m, a }`: a presentation call, arguments encoded by
+  `src/match/wire.js`), `log`, `say`, `ask` (`{ reqId, kind, a }`), `askDone` (the server stopped waiting),
+  `wait` (another player is deciding), `turnTimer`, `opResult`, `chat`, `error`.
+
+The server is authoritative: the browser never changes game state itself; it shows snapshots and sends
+decisions and actions.
 
 ## Layer rules
 
@@ -83,7 +85,7 @@ The four biggest classes are assembled from feature files:
 | `GameState` | `src/core/state.js` | `src/core/rules/*.js` |
 | `World` | `src/three/world.js` | `src/three/world/*.js` |
 | `UI` | `src/ui/ui.js` | `src/ui/{startScreen,hud,pickers,chatLog,modal,prompts}.js`, `src/ui/panels/*.js` |
-| `BrowserAdapter` | `src/main.js` | `src/adapter/*.js` |
+| `BrowserPresenter` | `src/adapter/presenter.js` | `src/adapter/cardPlay.js` |
 
 Each feature file exports `class SomethingMixin { ...methods }`. The main file ends with
 `applyMixins(Class, MixinA, MixinB, ...)` (`src/util/mixin.js`), which copies the methods (getters

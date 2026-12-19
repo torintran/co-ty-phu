@@ -1750,4 +1750,9 @@ export default {
   'world.jail.date': 'Ngày {dd} tháng {mm} năm {y}',
   'world.jail.isUnderRegulatoryInvestigationAnd': '⚖️ {playerName} bị điều tra giám sát, đưa vào Cục Giám Sát!',
   'world.jail.noticeBody': 'Qua kiểm tra, đương sự có dấu hiệu vi phạm quy định thị trường, đầu cơ thâu tóm và gây rối loạn trật tự cạnh tranh trên bàn cờ Cờ Tỷ Phú. Nay áp dụng biện pháp <strong>điều tra giám sát</strong> và tạm giữ tại <strong>Cục Giám Sát</strong>. Trong thời gian làm việc không được tự ý rời đi. Trân trọng thông báo.',
+
+  // ---- match (shared by offline and online, src/match/) ----
+  'match.notYourTurn': 'Chưa đến lượt bạn làm việc này.',
+  'match.offerDeclined': '{name} đã từ chối đề nghị.',
+  'ui.stockMarket.marketClosed': 'Sàn chứng khoán nghỉ cuối tuần, chưa giao dịch được.',
 };

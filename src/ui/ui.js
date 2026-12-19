@@ -63,6 +63,42 @@ export class UI {
     this._investUi?.refresh?.();
   }
 
+  // ---------- Player actions ----------
+  /** Where panel buttons send player actions (set by the BrowserPresenter for the running match). */
+  setActionHandler(fn) { this._actionHandler = fn || null; }
+
+  /**
+   * Run a player action ({ op, ... }, see src/core/actions.js) and toast the reason if it was refused.
+   * Offline it runs at once; online it resolves when the server has answered.
+   */
+  async act(action) {
+    if (!this._actionHandler) return { ok: false };
+    let r;
+    try {
+      r = await this._actionHandler(action);
+    } catch (e) {
+      console.error('[act]', e);
+      r = { ok: false };
+    }
+    if (r && !r.ok && r.error) this.toast(r.error);
+    return r || { ok: false };
+  }
+
+  /** Redraw the open panel from the current game state (online: after each server snapshot). */
+  refreshOpenPanel() {
+    if (this._panelRender && this.modalOpen) this._panelRender();
+    this._stockUi?.refresh?.();
+    this._investUi?.refresh?.();
+  }
+
+  /** Close the action panels (the player's turn phase ended). The stock screen stays for viewing. */
+  closePanels() {
+    if (this._panelRender && this.modalOpen) this.closeModal();
+    this._panelRender = null;
+    this._investUi?.close?.();
+    this._investUi = null;
+  }
+
 }
 
 applyMixins(UI, StartScreenMixin, HudMixin, PickersMixin, ChatLogMixin, ModalMixin, PromptsMixin, BankPanelMixin, CompanyPanelMixin, BuildPanelMixin, SettingsPanelMixin, BlackMarketPanelMixin, MarketPanelsMixin);

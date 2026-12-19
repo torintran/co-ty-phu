@@ -319,6 +319,28 @@ export class HudMixin {
    * 绑定游戏日历显示
    * @param {import('../core/gameClock.js').GameClock} clock
    */
+  /** Thin stamina bar under each player card (modes that use stamina). */
+  renderStaminaBars(game) {
+    const cards = this.el.players?.querySelectorAll('.player-card') || [];
+    cards.forEach(el => {
+      const p = game.players[parseInt(el.dataset.pid, 10)];
+      if (!p || p.bankrupt) return;
+      let bar = el.querySelector('.stamina-bar');
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'stamina-bar';
+        bar.style.cssText = 'height:3px;background:rgba(255,255,255,.1);border-radius:2px;margin-top:3px;overflow:hidden';
+        bar.innerHTML = '<div class="stamina-fill" style="height:100%;border-radius:2px;transition:width .3s"></div>';
+        el.querySelector('.pmeta')?.after(bar);
+      }
+      const fill = bar.querySelector('.stamina-fill');
+      const ratio = (p.stamina || 0) / STAMINA_MAX;
+      fill.style.width = `${ratio * 100}%`;
+      fill.style.background = ratio > 0.5 ? '#6dff9a' : ratio > 0.2 ? '#f0c75e' : '#e74c3c';
+      bar.title = `${tr('online.stamina')} ${p.stamina || 0}/${STAMINA_MAX}`;
+    });
+  }
+
   bindGameClock(clock) {
     this._gameClock = clock;
     const el = this.el.gameClock || document.getElementById('game-clock');

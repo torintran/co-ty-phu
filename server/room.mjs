@@ -1,4 +1,5 @@
-// Room: one online match. Owns GameState + Engine, the turn-based NetAdapter, and seat I/O.
+// Room: one online match. Owns GameState + Engine and seat I/O. The Engine talks to the same match adapter as
+// the offline game (src/match/matchAdapter.js); this file only supplies the network view and the network input.
 import { DEFAULT_MAP_ID } from '../src/maps/registry.js';
 import { ASK_TIMEOUT, DEFAULT_MAX_SEATS, SPEED } from './config.mjs';
 import { serializeState } from './serialize.mjs';
@@ -7,7 +8,8 @@ import { GameState } from '../src/core/state.js';
 import { Engine } from '../src/core/engine.js';
 import { cryptoShuffle } from '../src/core/rng.js';
 import { tr } from '../src/i18n/index.js';
-import { aiEndTurnOps } from './aiOps.mjs';
+import { createMatchAdapter, DECISIONS } from '../src/match/matchAdapter.js';
+import { encodeArgs } from '../src/match/wire.js';
 import { RoomDestroyedError, destroyRoom, rooms } from './rooms.mjs';
 
 const FIRST_TURN_TIMEOUT = 30_000;
@@ -27,6 +29,7 @@ export class Room {
     this.game = null;
     this.engine = null;
     this.brain = null;
+    this.match = null;
     this.pending = new Map();
     this.aiManaged = new Set();
     this.reqSeq = 1;
@@ -34,8 +37,7 @@ export class Room {
     this.activeSeat = null;
     this.turnPhase = null;
     this.turnTimer = null;
-    this._firstTurnState = null;
-    this._waitRollAt = 0;
+    this._firstTurnFx = null;
     this._opQueue = new Map();
     this._sleeps = new Set();
     this.destroyed = false;
@@ -125,10 +127,8 @@ export class Room {
 
   /** Whether seat is currently allowed to perform active-turn actions (ops / trade). */
   canSeatAct(seat) {
-    return this.started
-      && !this.destroyed
-      && this.activeSeat === seat
-      && (this.turnPhase === 'waitRoll' || this.turnPhase === 'endTurn');
+    const p = this.game?.players?.[seat];
+    return this.started && !this.destroyed && !!this.match && !!p && this.match.canAct(p, null);
   }
 
   /** 向人类座位发问，挂起等 resp；超时或断线用默认值，房间销毁时 reject */
@@ -150,6 +150,7 @@ export class Room {
       };
       const timer = setTimeout(() => {
         this.pending.delete(reqId);
+        this.sendSeat(seat, { t: 'askDone', reqId });
         finish(def);
       }, ms);
       this.pending.set(reqId, { cat: 'prompt', kind, seat, ctx, resolve: finish, reject, timer, def });
@@ -185,6 +186,7 @@ export class Room {
       if (e.seat !== seat) continue;
       clearTimeout(e.timer);
       this.pending.delete(id);
+      this.sendSeat(seat, { t: 'askDone', reqId: id });
       e.resolve(e.def);
     }
   }
@@ -216,8 +218,14 @@ export class Room {
     this.game = new GameState(configs, { mapId: this.mapId, mode: this.modeId });
     this.brain = new AIBrain({ enabled: false, chat: async () => null }, this.game);
 
-    const adapter = makeNetAdapter(this);
-    this.engine = new Engine(this.game, adapter);
+    this.match = createMatchAdapter({
+      game: this.game,
+      brain: this.brain,
+      view: makeNetView(this),
+      human: makeNetHuman(this),
+      isBot: (p) => !this.isHumanOnline(p.id),
+    });
+    this.engine = new Engine(this.game, this.match);
 
     const roster = this.slots.map(s => ({
       seat: s.seat,
@@ -254,244 +262,128 @@ export class Room {
   }
 }
 
-// ---------- 网络适配器（直接驱动 core Engine.run()） ----------
-export function makeNetAdapter(room) {
-  const turnTimeoutMs = () => {
-    const baseSec = Math.max(15, Number(room.game?.mode?.turnTimerSec) || 60);
-    return Math.round((baseSec * 1000) / SPEED);
+// ---------- Network view: every presentation call goes to all browsers as `fx` ----------
+// The browsers replay it on the same BrowserPresenter the offline game uses. The server waits roughly as long
+// as the animation takes, so the match keeps the offline pace; seats the computer took over go fast.
+export function makeNetView(room) {
+  const isFastBot = (seat = room.activeSeat) => seat != null && room.aiManaged.has(seat);
+  const wait = (ms, fastMs) => room.sleep((isFastBot() ? fastMs : ms) / SPEED);
+  const fx = (m, args) => room.broadcast({ t: 'fx', m, a: encodeArgs(room.game, args) });
+
+  /** How long the browsers need to show each call (ms; fast-bot ms). */
+  const PACE = {
+    animateDice: (d1, d2, opts) => [opts?.duration ? Math.round((opts.duration + (opts.holdSec || 0.45)) * 1000) : 2200, 450],
+    animateMove: (p, from, steps) => [Math.min(1000, 200 + Math.abs(steps) * 90), 220],
+    animateTeleport: () => [3600, 500],
+    showCard: () => [3600, 600],
+    showHoloNotice: (opts) => [opts?.duration || 3200, 350],
+    onTurnOrderRoll: () => [300, 80],
+    onTurnOrderTie: () => [1400, 1400],
+    onTurnOrderDone: () => [2000, 2000],
+    presentAction: (p, action, r) => (r?.ok ? [(r.cast ? 1200 : 0) + (r.tele ? 3600 : 0), r.tele ? 500 : 0] : [0, 0]),
   };
 
-  const isFastBot = (seat = room.activeSeat) => seat != null && room.aiManaged.has(seat);
-
-  return {
+  const special = {
     log: (html, cls) => room.log(html, cls),
     update: () => room.update(),
-    pause: (ms) => room.sleep((isFastBot() ? Math.min(ms, 80) : ms) / SPEED),
+    pause: (ms) => wait(ms, Math.min(ms, 80)),
+    say: (p, text) => room.say(p?.id, text),
 
-    phase(name, player) {
-      if (player && typeof player.id === 'number') {
-        room.activeSeat = player.id;
-      }
+    phase(name, p) {
+      if (p && typeof p.id === 'number') room.activeSeat = p.id;
       room.turnPhase = name;
-      room.broadcast({
-        t: 'phase',
-        phase: name,
-        playerId: player?.id ?? room.activeSeat,
-        turn: room.game.turn,
-        turnOrder: room.game.turnOrder || [],
-      });
-      if (name === 'turnStart' && player) {
-        room.broadcast({
-          t: 'turnStart',
-          seat: player.id,
-          turn: room.game.turn,
-          turnOrder: room.game.turnOrder || [],
-          state: room.noteStateSent(room.snapshot()),
-        });
-      } else if (name === 'roundEnd') {
-        room.round++;
-        room.broadcast({
-          t: 'newRound',
-          round: room.round,
-          state: room.noteStateSent(room.snapshot({ includeKline: true })),
-        });
+      if (name === 'turnStart' || name === 'roundEnd') {
+        if (name === 'roundEnd') room.round++;
+        room.broadcast({ t: 'state', state: room.noteStateSent(room.snapshot({ includeKline: name === 'roundEnd' })) });
       }
+      fx('phase', [name, p]);
     },
 
-    // ---------- Roll for first turn ----------
-    async onTurnOrderStart(contenders, round, lastRolls) {
-      const ids = contenders.map(p => p.id);
-      const lastObj = Object.fromEntries(lastRolls || []);
+    onTurnOrderStart(...args) {
       room.turnPhase = 'firstTurn';
-      room._firstTurnState = { round, contenders: ids, lastRolls: lastObj, scores: {} };
-      room.broadcast({ t: 'firstTurnStart', round, contenders: ids, lastRolls: lastObj });
+      room._firstTurnFx = { t: 'fx', m: 'onTurnOrderStart', a: encodeArgs(room.game, args) };
+      room.broadcast(room._firstTurnFx);
     },
 
-    async waitFirstTurnRoll(p, { round, contenders, scores }) {
-      room.activeSeat = p.id;
-      room.turnPhase = 'firstTurn';
-      room._firstTurnState = {
-        round,
-        contenders: contenders.map(c => c.id),
-        lastRolls: room._firstTurnState?.lastRolls || {},
-        scores: Object.fromEntries(scores || []),
-      };
-      if (!room.isHumanOnline(p.id)) {
-        await room.sleep((isFastBot(p.id) ? 80 : 360) / SPEED);
-        return;
-      }
-      await room.ask('firstTurnRoll', p.id, { round }, true, Math.round(FIRST_TURN_TIMEOUT / SPEED));
-    },
-
-    async onTurnOrderRoll(p, rec, roundScores) {
-      const scoresObj = Object.fromEntries(roundScores || []);
-      if (room._firstTurnState) {
-        room._firstTurnState.scores = scoresObj;
-        room._firstTurnState.lastRolls[p.id] = rec;
-      }
-      room.broadcast({
-        t: 'firstTurnRoll',
-        playerId: p.id,
-        d1: rec.d1,
-        d2: rec.d2,
-        total: rec.total,
-        round: rec.round,
-        scores: scoresObj,
-      });
-      await room.sleep((isFastBot(p.id) ? 80 : 300) / SPEED);
-    },
-
-    async onTurnOrderTie(leaders, max, round) {
-      room.broadcast({
-        t: 'firstTurnTie',
-        leaders: leaders.map(p => p.id),
-        max,
-        round,
-      });
-      await room.sleep(1400 / SPEED);
-    },
-
-    async onTurnOrderDone(finalOrder, lastRolls, firstRoundTotals) {
-      room._firstTurnState = null;
-      room.broadcast({
-        t: 'firstTurnDone',
-        order: finalOrder,
-        lastRolls: Object.fromEntries(lastRolls || []),
-        firstRoundTotals: Object.fromEntries(firstRoundTotals || []),
-      });
+    async onTurnOrderDone(...args) {
+      room._firstTurnFx = null;
+      fx('onTurnOrderDone', args);
       room.update();
-      await room.sleep(2000 / SPEED);
+      await wait(2000, 2000);
     },
 
-    // ---------- Animations & notices ----------
-    async animateDice(d1, d2, opts) {
-      const fast = isFastBot();
-      const sendOpts = fast ? { duration: 0.35, holdSec: 0.15 } : (opts || null);
-      room.broadcast({ t: 'dice', d1, d2, playerId: room.activeSeat, opts: sendOpts });
-      const ms = fast
-        ? 450
-        : (opts?.duration ? Math.round((opts.duration + (opts.holdSec || 0.45)) * 1000) : 2200);
-      await room.sleep(ms / SPEED);
-    },
-
-    async animateMove(p, from, steps) {
-      room.broadcast({ t: 'move', player: p.id, from, steps });
-      const ms = isFastBot(p.id) ? 220 : Math.min(1000, 200 + Math.abs(steps) * 90);
-      await room.sleep(ms / SPEED);
-    },
-
-    async animateTeleport(p, from, to) {
-      room.broadcast({ t: 'tele', player: p.id, from, to, playerName: p.name });
-      await room.sleep((isFastBot(p.id) ? 500 : 3600) / SPEED);
-    },
-
-    async showCard(p, card, deck) {
-      room.broadcast({ t: 'card', player: p.id, card, deck });
-      await room.sleep((isFastBot(p.id) ? 600 : 3600) / SPEED);
-    },
-
-    async showHoloNotice(opts) {
-      const fast = isFastBot();
-      const payload = fast ? { ...(opts || {}), duration: Math.min(opts?.duration || 3200, 900) } : (opts || {});
-      room.broadcast({ t: 'holoNotice', ...payload });
-      await room.sleep((fast ? 350 : (opts?.duration || 3200)) / SPEED);
-    },
-
-    onItemCast(p, item) {
-      room.broadcast({ t: 'itemCast', playerId: p.id, item, name: p.name });
-    },
-
-    // ---------- Interactive turn phases & prompts ----------
-    async waitRoll(p) {
-      room.activeSeat = p.id;
-      room._waitRollAt = Date.now();
-      const isJailRoll = room.turnPhase === 'jailRoll';
-      if (!room.isHumanOnline(p.id)) {
-        await room.sleep((isFastBot(p.id) ? 60 : 300) / SPEED);
-        if (isJailRoll) return { type: 'roll' };
-        const act = (await room.brain?.decideRoll?.(p)) || { type: 'roll' };
-        if (act.say) room.say(p.id, act.say);
-        return {
-          type: act.type === 'remote' ? 'remote' : 'roll',
-          boost: !!act.boost,
-          total: act.total,
-          opSeconds: 0,
-        };
-      }
-      const res = await room.ask(
-        'roll',
-        p.id,
-        {
-          inJail: !!p.inJail,
-          jailRoll: isJailRoll,
-          canRemote: !isJailRoll && !p.inJail && (p.items?.remote || 0) > 0,
-          canBoost: !isJailRoll && !p.inJail && (p.items?.boost || 0) > 0,
-        },
-        { type: 'roll' },
-        turnTimeoutMs(),
-      );
-      const opSeconds = Math.max(0, (Date.now() - room._waitRollAt) / 1000);
-      if (isJailRoll || !res || typeof res !== 'object') {
-        return { type: 'roll', opSeconds };
-      }
-      if (res.type === 'skip') return { type: 'skip', opSeconds };
-      if (res.type === 'remote') {
-        const total = Math.max(1, Math.min(6, Math.round(Number(res.total) || 1)));
-        return { type: 'remote', total, opSeconds };
-      }
-      return { type: 'roll', boost: !!res.boost, opSeconds };
-    },
-
-    async waitEndTurn(p) {
-      room.activeSeat = p.id;
-      room.turnPhase = 'endTurn';
-      if (!room.isHumanOnline(p.id)) {
-        await room.sleep((isFastBot(p.id) ? 60 : 250) / SPEED);
-        aiEndTurnOps(room, p);
-        return;
-      }
-      await room.ask('endTurn', p.id, {}, null, turnTimeoutMs());
-    },
-
-    async promptBuy(p, tileIdx) {
-      if (!room.isHumanOnline(p.id)) {
-        const r = await room.brain.decideBuy(p, tileIdx);
-        if (r?.say) room.say(p.id, r.say);
-        return !!r?.buy;
-      }
-      return !!(await room.ask('buy', p.id, { tileIdx }, false, Math.round(ASK_TIMEOUT / SPEED)));
-    },
-
-    async promptJail(p, ctx) {
-      if (!room.isHumanOnline(p.id)) {
-        return await room.brain.decideJail(p, ctx);
-      }
-      const choice = await room.ask('jail', p.id, ctx, 'roll', Math.round(ASK_TIMEOUT / SPEED));
-      return (choice === 'card' || choice === 'pay' || choice === 'roll') ? choice : 'roll';
-    },
-
-    async promptItemUse(p, item, ctx) {
-      if (!room.isHumanOnline(p.id)) {
-        return !!(await room.brain.decideItemUse(p, item, ctx));
-      }
-      return !!(await room.ask('itemUse', p.id, { item, ...(ctx || {}) }, false, Math.round(ASK_TIMEOUT / SPEED)));
-    },
-
-    async promptBankPledge(p, ctx) {
-      if (!room.isHumanOnline(p.id)) return false;
-      return !!(await room.ask('bankPledge', p.id, ctx || {}, false, Math.round(ASK_TIMEOUT / SPEED)));
-    },
-
-    async askAuction(tileIdx, minBid, bidder) {
-      if (!room.isHumanOnline(bidder.id)) return 0;
-      return await room.ask('auction', bidder.id, { tileIdx, minBid }, 0, Math.round(AUCTION_TIMEOUT / SPEED));
+    async presentAction(p, action, r) {
+      if (!r?.ok) return;
+      fx('presentAction', [p, action, r]);
+      if (r.kline || r.market) room.update({ includeKline: !!r.kline });
+      const [ms, fast] = PACE.presentAction(p, action, r);
+      if (ms) await wait(ms, fast);
     },
 
     gameOver(w) {
       room.activeSeat = null;
       room.turnPhase = 'over';
       room.turnTimer = null;
-      room.broadcast({ t: 'over', winnerId: w.id });
+      room.update();
+      fx('gameOver', [w]);
+    },
+  };
+
+  return new Proxy(special, {
+    get(target, name) {
+      if (name in target) return target[name];
+      if (typeof name !== 'string') return undefined;
+      return async (...args) => {
+        fx(name, args);
+        const pace = PACE[name]?.(...args);
+        if (pace && (pace[0] || pace[1])) await wait(pace[0], pace[1]);
+      };
+    },
+  });
+}
+
+// ---------- Network input: a decision for a person is asked in their browser ----------
+export function makeNetHuman(room) {
+  const turnTimeoutMs = () => {
+    const baseSec = Math.max(15, Number(room.game?.mode?.turnTimerSec) || 60);
+    return Math.round((baseSec * 1000) / SPEED);
+  };
+  const askMs = () => Math.round(ASK_TIMEOUT / SPEED);
+  const timeouts = {
+    waitFirstTurnRoll: () => Math.round(FIRST_TURN_TIMEOUT / SPEED),
+    waitRoll: turnTimeoutMs,
+    waitEndTurn: turnTimeoutMs,
+    askAuction: () => Math.round(AUCTION_TIMEOUT / SPEED),
+  };
+
+  return {
+    async decide(kind, p, args) {
+      const def = DECISIONS[kind]?.def;
+      const t0 = Date.now();
+      if (kind === 'waitFirstTurnRoll' || kind === 'waitRoll' || kind === 'waitEndTurn') {
+        room.activeSeat = room.match.state.activeId;
+        room.turnPhase = room.match.state.phase;
+      }
+      const v = await room.ask(kind, p.id, { a: encodeArgs(room.game, args) }, def, (timeouts[kind] || askMs)());
+      const g = room.game;
+      switch (kind) {
+        case 'waitFirstTurnRoll': return true;
+        case 'waitEndTurn': return null;
+        case 'waitRoll': {
+          const opSeconds = Math.max(0, (Date.now() - t0) / 1000);
+          if (room.turnPhase === 'jailRoll' || p.inJail || !v || typeof v !== 'object') return { type: 'roll', opSeconds };
+          if (v.type === 'remote' && (p.items?.remote || 0) > 0) {
+            return { type: 'remote', total: Math.max(1, Math.min(6, Math.round(Number(v.total) || 1))), opSeconds };
+          }
+          return { type: 'roll', boost: !!v.boost && (p.items?.boost || 0) > 0, opSeconds };
+        }
+        case 'promptJail': return (v === 'card' || v === 'pay' || v === 'roll') ? v : 'roll';
+        case 'askAuction': {
+          const n = Math.round(Number(v?.bid ?? v) || 0);
+          return Number.isFinite(n) && n > 0 ? Math.min(n, p.money) : 0;
+        }
+        default: return !!v;
+      }
     },
   };
 }

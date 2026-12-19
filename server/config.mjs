@@ -1,4 +1,4 @@
-// Server constants: paths, port, speed flags, timeouts, seat limits, stamina rules.
+// Server constants: paths, port, speed flags, timeouts, seat limits.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,23 +37,14 @@ export const DEFAULT_MAX_SEATS = 8;
 
 export const HARD_MAX_SEATS = 8;
 
-export const STAMINA_CARD = 5;
 
-export const STAMINA_BANK = 5;
 
-export const STAMINA_STOCK = 5;
 
-export const STAMINA_COMPANY = 5;
 
-export const STAMINA_BLACKMARKET = 5;
 
-export const STAMINA_DRAW = 5;
 
-export const STAMINA_INVEST = 5;
 
-export const STAMINA_MORTGAGE = 5;
 
-export const STAMINA_SELLHOUSE = 5;
 
 export const delay = (ms) => new Promise(r => setTimeout(r, ms));
 

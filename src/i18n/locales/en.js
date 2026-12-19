@@ -1750,4 +1750,9 @@ export default {
   'world.jail.date': '{y}-{mm}-{dd}',
   'world.jail.isUnderRegulatoryInvestigationAnd': '⚖️ {playerName} is under regulatory investigation and sent to Custody!',
   'world.jail.noticeBody': 'Following an inquiry, you are suspected of market manipulation, aggressive land hoarding, and disrupting fair competition. You are hereby placed under <strong>regulatory investigation</strong> and held at the <strong>Regulator</strong>. Unauthorized departure is prohibited. Notice served.',
+
+  // ---- match (shared by offline and online, src/match/) ----
+  'match.notYourTurn': 'It\'s not your turn for that.',
+  'match.offerDeclined': '{name} declined the offer.',
+  'ui.stockMarket.marketClosed': 'The stock market is closed for the weekend.',
 };

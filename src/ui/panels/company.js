@@ -5,20 +5,18 @@ import { tr } from '../../i18n/index.js';
 
 export class CompanyPanelMixin {
   // ---------- 公司 HQ 面板 ----------
-  openCompany(game, player, onChange) {
+  openCompany(game, player) {
     const render = () => {
       this.el.modalBox.classList.add('company-wide');
       this.el.modal?.classList.add('company-fs');
-      if (!player.company) {
-        this._renderFoundCompany(game, player, onChange, render);
-        return;
-      }
-      this._renderCompanyHQ(game, player, onChange, render);
+      if (!player.company) this._renderFoundCompany(game, player, render);
+      else this._renderCompanyHQ(game, player, render);
+      this._panelRender = render;
     };
     render();
   }
 
-  _renderFoundCompany(game, player, onChange, render) {
+  _renderFoundCompany(game, player, render) {
     const tiles = gameTiles(game);
     const groups = gameGroups(game);
     const canFound = game.canFoundCompany(player);
@@ -70,16 +68,9 @@ export class CompanyPanelMixin {
       </div>`, { layout: 'wide', kind: 'company' });
 
     this.el.modalBox.querySelectorAll('[data-ind]').forEach(b => {
-      b.onclick = () => {
-        if (!game.canFoundCompany(player)) {
-          this.toast(charters < 1 ? tr('ui.company.requiresCompanyCharter') : tr('ui.company.insufficientCashOrAlreadyOwn'));
-          return;
-        }
-        if (!game.foundCompany(player, b.dataset.ind)) { this.toast(tr('ui.company.failedToFoundCompany')); return; }
-        const ind = groups[player.company.industry] || { icon: '🏢', name: player.company.industry };
-        this.log(tr('ui.company.foundedACompany', { playerName: player.name, indIcon: ind.icon, indName: ind.name }), 'good');
-        onChange();
-        render();
+      b.onclick = async () => {
+        await this.act({ op: 'foundCompany', ind: b.dataset.ind });
+        this._panelRender?.();
       };
     });
     this.el.modalBox.querySelector('[data-close]').onclick = () => {
@@ -89,7 +80,7 @@ export class CompanyPanelMixin {
     };
   }
 
-  _renderCompanyHQ(game, player, onChange, render) {
+  _renderCompanyHQ(game, player, render) {
     const groups = gameGroups(game);
     const c = player.company;
     const ind = groups[c.industry] || { icon: '🏢', name: tr('common.company'), css: '#888', hex: 0x888888 };
@@ -284,34 +275,11 @@ export class CompanyPanelMixin {
       const el = this.el.modalBox.querySelector(sel);
       if (el) el.onclick = fn;
     };
-    bind('[data-up]', () => {
-      if (!game.canUpgradeCompany(player)) {
-        this.toast((player.items?.charter || 0) < 1 ? tr('ui.company.requiresCompanyCharter2') : tr('ui.company.cannotUpgradeCashLevel'));
-        return;
-      }
-      if (!game.upgradeCompany(player)) { this.toast(tr('ui.company.upgradeFailed')); return; }
-      this.log(tr('ui.company.upgradedTheirCompanyToLv', { playerName: player.name, companyLevel: player.company.level }), 'good');
-      onChange(); render();
-    });
-    bind('[data-ipo]', () => {
-      const r = game.doIPO(player);
-      if (!r) { this.toast(tr('ui.company.cannotLaunchIpoYet')); return; }
-      this.log(tr('ui.company.launchedIpoIssuedShRaised', { playerName: player.name, rN: r.n, money: formatMoney(r.raised) }), 'good');
-      onChange(); render();
-    });
-    bind('[data-pledge]', () => {
-      const r = game.pledgeSharesForLoan(player, 5);
-      if (!r) { this.toast(tr('ui.company.cannotPledgeShares')); return; }
-      this.log(tr('ui.company.pledgedSharesForALoan', { playerName: player.name, rN: r.n, money: formatMoney(r.loan) }), 'card');
-      onChange(); render();
-    });
-    bind('[data-unpledge]', () => {
-      const n = Math.min(5, player.company.pledged || 0);
-      const r = game.unpledgeShares(player, n);
-      if (!r) { this.toast(tr('ui.company.redeemFailedInsufficientCashOr')); return; }
-      this.log(tr('ui.company.redeemedPledgedShares', { playerName: player.name, rN: r.n, money: formatMoney(r.cost) }), 'good');
-      onChange(); render();
-    });
+    const run = (action) => async () => { await this.act(action); this._panelRender?.(); };
+    bind('[data-up]', run({ op: 'upgradeCompany' }));
+    bind('[data-ipo]', run({ op: 'ipo' }));
+    bind('[data-pledge]', run({ op: 'pledge', n: 5 }));
+    bind('[data-unpledge]', run({ op: 'unpledge', n: 5 }));
     bind('[data-private]', async () => {
       const targets = game.players.filter(o => o.id !== player.id && !o.bankrupt && o.money >= unit);
       if (!targets.length) { this.toast(tr('ui.company.noPlayerCanAffordA')); return; }
@@ -328,17 +296,8 @@ export class CompanyPanelMixin {
         options: nOpts.map(v => ({ id: v, label: `${v} ${tr('common.sh')}`, meta: `${tr('ui.company.total')} ${formatMoney(unit * v)}` })),
       });
       if (n == null) return;
-      if (!t.isAI) {
-        const ok = await this.confirmAction(
-          tr('ui.company.offersYouPrivateSharesSh', { playerName: player.name, n, money: formatMoney(unit), money2: formatMoney(unit * n) }),
-          tr('ui.company.accept'), tr('common.decline'),
-        );
-        if (!ok) return;
-      }
-      const r = game.investCompany?.(t, player, +n, false);
-      if (!r) { this.toast(tr('ui.company.transactionFailed')); return; }
-      this.log(tr('ui.company.soldPrivateSharesTo', { playerName: player.name, rN: r.n, tName: t.name, money: formatMoney(r.cost) }), 'good');
-      onChange(); render();
+      // A human buyer is asked to agree by the match (on their own screen when online).
+      await run({ op: 'privatePlacement', targetId: t.id, n: +n })();
     });
     bind('[data-close]', () => {
       this.el.modalBox.classList.remove('company-wide');

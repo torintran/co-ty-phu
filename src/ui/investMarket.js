@@ -228,32 +228,8 @@ export function openInvestMarket(game, me, onChange, ui = {}, hooks = {}, opts =
           ui.toast?.(fromFloat ? tr('ui.investMarket.insufficientFloatOrCash') : tr('common.cannotInvest'));
           return;
         }
-        if (!fromFloat && !f.isAI && !hooks.invest && typeof ui.confirmAction === 'function') {
-          const unit = game.companySharePrice(f);
-          const ok = await ui.confirmAction(
-            tr('ui.investMarket.wantsToBuySharesOf', { meName: escHtml(me.name), n, money: formatMoney(unit), money2: formatMoney(unit * n) }),
-            tr('common.accept'), tr('common.decline'),
-          );
-          if (!ok) return;
-        }
-        if (hooks.invest) {
-          hooks.invest(f.id, n, fromFloat);
-          setTimeout(() => { if (!closed) renderGrid(); }, 80);
-          return;
-        }
-        const r = game.investCompany(me, f, n, fromFloat);
-        if (!r) {
-          ui.toast?.(fromFloat ? tr('ui.investMarket.insufficientFloatOrCash') : tr('common.cannotInvest'));
-          return;
-        }
-        ui.log?.(
-          fromFloat
-            ? tr('ui.investMarket.boughtIpoSharesOfS', { meName: me.name, rN: r.n, fName: f.name, money: formatMoney(r.cost) })
-            : tr('ui.investMarket.investedInSharesOfS', { meName: me.name, rN: r.n, fName: f.name, money: formatMoney(r.cost) }),
-          'good',
-        );
-        onChange?.();
-        renderGrid();
+        // The founder's consent (private shares) is asked by the match, src/match/matchAdapter.js.
+        Promise.resolve(hooks.invest(f.id, n, fromFloat)).then(() => { if (!closed) renderGrid(); });
       };
 
       if (privBtn) privBtn.onclick = () => doInvest(false);

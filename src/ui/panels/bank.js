@@ -5,7 +5,7 @@ import { formatMoney, ttc } from '../../data/tiles.js';
 
 export class BankPanelMixin {
   // ---------- Bank ----------
-  openBank(game, player, onChange) {
+  openBank(game, player) {
     const tiles = gameTiles(game);
     const groups = gameGroups(game);
     const render = () => {
@@ -49,20 +49,19 @@ export class BankPanelMixin {
         </div>
         <div class="btn-row"><button class="primary" data-close>${tr('common.close')}</button></div>`);
 
-      this.el.modalBox.querySelectorAll('[data-borrow]').forEach(b => b.onclick = () => {
-        game.borrow(player, +b.dataset.borrow); onChange(); render();
+      this._panelRender = render;
+      const run = (action) => async () => { await this.act(action); this._panelRender?.(); };
+      this.el.modalBox.querySelectorAll('[data-borrow]').forEach(b => {
+        b.onclick = run({ op: 'borrow', amount: +b.dataset.borrow });
       });
-      this.el.modalBox.querySelectorAll('[data-repay]').forEach(b => b.onclick = () => {
-        const v = b.dataset.repay === 'all' ? player.debt : +b.dataset.repay;
-        game.repay(player, v); onChange(); render();
+      this.el.modalBox.querySelectorAll('[data-repay]').forEach(b => {
+        b.onclick = run({ op: 'repay', amount: b.dataset.repay === 'all' ? 'all' : +b.dataset.repay });
       });
-      this.el.modalBox.querySelectorAll('[data-mort]').forEach(b => b.onclick = () => {
-        const i = +b.dataset.mort;
-        if (game.canMortgage(player, i)) { game.mortgage(player, i); onChange(); render(); }
+      this.el.modalBox.querySelectorAll('[data-mort]').forEach(b => {
+        b.onclick = run({ op: 'mortgage', tileIdx: +b.dataset.mort });
       });
-      this.el.modalBox.querySelectorAll('[data-unmort]').forEach(b => b.onclick = () => {
-        const i = +b.dataset.unmort;
-        if (game.canUnmortgage(player, i)) { game.unmortgage(player, i); onChange(); render(); }
+      this.el.modalBox.querySelectorAll('[data-unmort]').forEach(b => {
+        b.onclick = run({ op: 'unmortgage', tileIdx: +b.dataset.unmort });
       });
       this.el.modalBox.querySelector('[data-close]').onclick = () => this.closeModal();
     };

@@ -14,15 +14,23 @@ No file in `src/` or `server/` is meant to need reading in full before changing 
 | Data | `src/data/`, `src/maps/` | i18n | anything else |
 | Rules core | `src/core/` | data, maps, i18n | DOM, three.js, `ws` |
 | AI | `src/llm/` | core | DOM, three.js |
+| Match (shared by both modes) | `src/match/` | core, llm, i18n | DOM, three.js, `ws` |
 | 3D view | `src/three/` | data, i18n, `audio.js`, and `ui/handUI.js` + `ui/chromaKey.js` (hand cards, jail art) | core rules, DOM panels |
-| DOM UI | `src/ui/` | data, maps, three (via `World`), i18n; reads the `GameState` object it is given | `ws` |
-| Offline game | `src/main.js`, `src/adapter/` | everything client-side | `ws` |
-| Online client | `src/net/online.js` | client-side modules | — |
-| Server | `server/*.mjs` | core, llm, maps, i18n | DOM, three.js |
+| DOM UI | `src/ui/` | data, maps, three (via `World`), i18n; reads the `GameState` it is given; changes it only through `ui.act(action)` | `ws` |
+| Presenter (screen of a match, both modes) | `src/adapter/` | ui, three, core (read), match/wire | `ws` |
+| Offline bootstrap | `src/main.js` | everything client-side | `ws` |
+| Online client | `src/net/` | presenter, match/wire, client-side modules | — |
+| Server | `server/*.mjs` | core, match, llm, maps, i18n | DOM, three.js |
+
+**Offline and online are one game.** The rules (`src/core/`), every player action (`src/core/actions.js`),
+the AI (`src/match/aiSeat.js`) and the screen (`src/adapter/presenter.js` + `src/ui/`) are the same code in
+both modes. Online only adds transport: the server runs the engine and sends the presenter's calls to each
+browser. Never write a feature twice: if you find yourself adding an `if (online)` branch or a server-only
+copy of a rule, put it in the shared file instead (see "Recipes" in docs/MODULES.md).
 
 ## Big classes are split with mixins
 
-`World` (3D), `UI` (DOM), `GameState` (rules) and `BrowserAdapter` (offline game) keep only their constructor
+`World` (3D), `UI` (DOM), `GameState` (rules) and `BrowserPresenter` (screen of a match) keep only their constructor
 and a few core methods in their main file. Every other method lives in a feature file that exports a plain
 class, and the main file copies those methods in with `applyMixins()` from `src/util/mixin.js`.
 
@@ -43,10 +51,12 @@ npm run test:rules     # rule regression tests (fast, no browser)
 npm run test:i18n      # every language has every key, same placeholders
 npm run sim            # 300 headless games, checks invariants (no browser)
 npm run net-sim        # real server + 2 WebSocket clients + 2 AIs
+npm run test:match     # engine through the shared match adapter (AI + scripted players), no browser
+npm run test:client    # real presenter + online client on a stand-in screen, offline and 2 online seats
 npm run smoke          # browser smoke test (needs Playwright + Chromium)
 ```
 
-Before you push: `npm run build && npm run test:rules && npm run test:i18n && npm run sim && npm run net-sim`.
+Before you push: `npm run build && npm run test:rules && npm run test:i18n && npm run sim && npm run test:match && npm run test:client && npm run net-sim`.
 
 ## Conventions
 

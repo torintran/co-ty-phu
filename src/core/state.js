@@ -506,27 +506,70 @@ export class GameState {
     };
   }
 
+  /** Fill fields an older save or a lean network snapshot may lack. */
+  _normalizePlayer(p) {
+    for (const key of ['stocks', 'shorts', 'stockAvgCost', 'shortAvgPrice']) {
+      if (!p[key]) p[key] = this._emptyStocks();
+      else for (const k of this.stockGroups) if (p[key][k] == null) p[key][k] = 0;
+    }
+    if (!p.items) p.items = {};
+    if (p.items.intel == null) p.items.intel = 0;
+    if (p.items.permit == null) p.items.permit = 0;
+    if (p.items.charter == null) p.items.charter = 0;
+    if (p.freeDrawsLeft == null) p.freeDrawsLeft = 0;
+    if (p.paidDrawsUsed == null) p.paidDrawsUsed = 0;
+    if (!Number.isInteger(p.tokenKind)) p.tokenKind = p.id % 8;
+    if (p.company) normalizeCompany(p.company, p.id);
+  }
+
+  /**
+   * Network snapshot sent to online players: the save format without the card decks (their order is
+   * secret) and, unless asked, without the K-line history (large; sent at start and on market changes).
+   */
+  netSnapshot({ includeKline = false, maxLedger = 20 } = {}) {
+    const s = this.serialize();
+    delete s.chanceDeck;
+    delete s.chestDeck;
+    if (!includeKline) delete s.kline;
+    s.players = this.players.map(p => (Array.isArray(p.ledger) && p.ledger.length > maxLedger
+      ? { ...p, ledger: p.ledger.slice(-maxLedger) }
+      : p));
+    return s;
+  }
+
+  /**
+   * Online mirror: copy a server snapshot into this object IN PLACE, keeping the identity of the game and of
+   * every player object, so open panels and prompts that hold `game` / `player` always see current values.
+   */
+  applySnapshot(data) {
+    if (!data) return this;
+    const incoming = Array.isArray(data.players) ? data.players : [];
+    incoming.forEach((src, i) => {
+      const cur = this.players[i];
+      if (cur && cur.id === src.id) Object.assign(cur, src);
+      else this.players[i] = src;
+      this._normalizePlayer(this.players[i]);
+    });
+    this.players.length = incoming.length;
+    for (const key of ['owner', 'houses', 'industry', 'newsBoard', 'blackMarket', 'turnOrder']) {
+      if (data[key] !== undefined) this[key] = data[key];
+    }
+    if (data.mortgaged) this.mortgaged = new Set(data.mortgaged);
+    if (data.marketHeat) this.marketHeat = { ...this._emptyHeat(), ...data.marketHeat };
+    if (data.newsMult) this.newsMult = { ...this._emptyNews(), ...data.newsMult };
+    if (data.marketOpen !== undefined) this.marketOpen = data.marketOpen !== false;
+    if (data.calendarMeta) this.calendarMeta = data.calendarMeta;
+    if (data.kline) this.kline = data.kline;
+    if (Number.isFinite(data._candleTime)) this._candleTime = data._candleTime;
+    if (Number.isFinite(data.turn)) this.turn = data.turn;
+    if (Number.isFinite(data._blackMarketSeq)) this._blackMarketSeq = data._blackMarketSeq;
+    return this;
+  }
+
   static deserialize(data) {
     const g = new GameState([], { mapId: data.mapId || 'classic-biz', mode: data.modeId || 'tycoon' });
     g.players = data.players;
-    for (const p of g.players) {
-      if (!p.stocks) p.stocks = g._emptyStocks();
-      else for (const k of g.stockGroups) if (p.stocks[k] == null) p.stocks[k] = 0;
-      if (!p.shorts) p.shorts = g._emptyStocks();
-      else for (const k of g.stockGroups) if (p.shorts[k] == null) p.shorts[k] = 0;
-      if (!p.stockAvgCost) p.stockAvgCost = g._emptyStocks();
-      else for (const k of g.stockGroups) if (p.stockAvgCost[k] == null) p.stockAvgCost[k] = 0;
-      if (!p.shortAvgPrice) p.shortAvgPrice = g._emptyStocks();
-      else for (const k of g.stockGroups) if (p.shortAvgPrice[k] == null) p.shortAvgPrice[k] = 0;
-      if (!p.items) p.items = {};
-      if (p.items.intel == null) p.items.intel = 0;
-      if (p.items.permit == null) p.items.permit = 0;
-      if (p.items.charter == null) p.items.charter = 0;
-      if (p.freeDrawsLeft == null) p.freeDrawsLeft = 0;
-      if (p.paidDrawsUsed == null) p.paidDrawsUsed = 0;
-      if (!Number.isInteger(p.tokenKind)) p.tokenKind = p.id % 8;
-      if (p.company) normalizeCompany(p.company, p.id);
-    }
+    for (const p of g.players) g._normalizePlayer(p);
     g.owner = data.owner;
     g.houses = data.houses;
     g.mortgaged = new Set(data.mortgaged);

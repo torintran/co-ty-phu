@@ -5,8 +5,8 @@ import { escHtml } from '../helpers.js';
 
 export class BlackMarketPanelMixin {
   /** Black Market panel: browse / buy / unlist / sell from hand / price pending */
-  openBlackMarket(game, player, onChange) {
-    const render = () => this.openBlackMarket(game, player, onChange);
+  openBlackMarket(game, player) {
+    const render = () => this.openBlackMarket(game, player);
     const market = game.blackMarket || [];
     const myListings = market.filter(e => e.sellerId === player.id);
     const otherListings = market.filter(e => e.sellerId !== player.id);
@@ -87,44 +87,16 @@ export class BlackMarketPanelMixin {
 
     this.el.modalBox.querySelector('[data-close]').onclick = () => this.closeModal();
 
+    this._panelRender = render;
+    const run = (action) => async () => { await this.act(action); this._panelRender?.(); };
     this.el.modalBox.querySelectorAll('[data-bm="sell"]').forEach(b => {
-      b.onclick = () => {
-        const item = b.dataset.item;
-        const val = +b.dataset.val;
-        const r = game.sellHandCardToMarket?.(player, item, val);
-        if (r) {
-          const meta = ITEMS[r.item] || { icon: '🃏', name: r.item };
-          this.log(tr('ui.blackMarket.listedFromHand', { playerName: player.name, metaIcon: meta.icon, metaName: meta.name, money: formatMoney(r.price) }), 'card');
-          onChange();
-          render();
-        }
-      };
+      b.onclick = run({ op: 'listHandCard', item: b.dataset.item, price: +b.dataset.val });
     });
-
     this.el.modalBox.querySelectorAll('[data-bm="buy"]').forEach(b => {
-      b.onclick = () => {
-        const id = +b.dataset.id;
-        const r = game.buyFromMarket?.(player, id);
-        if (r) {
-          const meta = ITEMS[r.item] || { icon: '🃏', name: r.item };
-          this.log(tr('ui.blackMarket.boughtFromBlackMarket', { playerName: player.name, metaIcon: meta.icon, metaName: meta.name, money: formatMoney(r.price) }), 'good');
-          onChange();
-          render();
-        } else { this.toast(tr('ui.blackMarket.purchaseFailedInsufficientCashHand')); }
-      };
+      b.onclick = run({ op: 'buyCard', listingId: +b.dataset.id });
     });
-
     this.el.modalBox.querySelectorAll('[data-bm="unlist"]').forEach(b => {
-      b.onclick = () => {
-        const id = +b.dataset.id;
-        const r = game.unlistFromMarket?.(player, id);
-        if (r) {
-          const meta = ITEMS[r.item] || { icon: '🃏', name: r.item };
-          this.log(tr('ui.blackMarket.unlistedFromBlackMarket', { playerName: player.name, metaIcon: meta.icon, metaName: meta.name }), 'card');
-          onChange();
-          render();
-        } else { this.toast(tr('ui.blackMarket.unlistFailedHandIsFull')); }
-      };
+      b.onclick = run({ op: 'unlistCard', listingId: +b.dataset.id });
     });
 
     this.el.modalBox.querySelectorAll('[data-bm="price"]').forEach(b => {
@@ -141,12 +113,7 @@ export class BlackMarketPanelMixin {
         if (allPriced) {
           const prices = { ...player._pendingPrices };
           player._pendingPrices = null;
-          const listed = game.resolvePendingListings?.(player, prices) || [];
-          if (listed.length) {
-            this.log(tr('ui.blackMarket.listedCardsOnTheBlack', { playerName: player.name, listedLength: listed.length }), 'card');
-            onChange();
-            render();
-          }
+          run({ op: 'listPending', prices })();
         }
       };
     });
