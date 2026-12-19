@@ -37,6 +37,9 @@ class Sim {
     this.lastLogs = [];
     this.firstTurnOrder = null;
     this.turnsSeen = [];
+    this.opResults = [];
+    this.actionsSeen = 0;
+    this.opSeq = 1;
   }
   open() {
     return new Promise((res, rej) => {
@@ -57,10 +60,15 @@ class Sim {
       case 'room': this.seat = m.seat; this.code = m.code; this.host = m.host; break;
       case 'lobby': this.lobby = m.players; break;
       case 'begin': this.seat = m.yourSeat; this.state = m.state; checkState(m.state); break;
-      case 'firstTurnDone': this.firstTurnOrder = m.order; break;
-      case 'turnStart':
-        this.turnsSeen.push(m.seat);
-        if (m.state) { this.state = m.state; this.states++; checkState(m.state); }
+      case 'fx':
+        // Presentation calls of the shared match adapter, replayed by the browser's presenter.
+        if (m.m === 'onTurnOrderDone') this.firstTurnOrder = m.a[0];
+        if (m.m === 'phase' && m.a[0] === 'turnStart') this.turnsSeen.push(m.a[1]?.$p);
+        if (m.m === 'gameOver') this.over = m.a[0]?.$p;
+        if (m.m === 'presentAction' && m.a[2]?.ok) this.actionsSeen++;
+        break;
+      case 'opResult':
+        this.opResults.push(m);
         break;
       case 'state': this.state = m.state; this.states++; checkState(m.state); break;
       case 'log':
@@ -69,7 +77,6 @@ class Sim {
         if (this.lastLogs.length > 5) this.lastLogs.shift();
         break;
       case 'ask': this.answer(m); break;
-      case 'over': this.over = m.winnerId; break;
       case 'error': this.errors.push(m.msg); break;
     }
   }
@@ -77,20 +84,25 @@ class Sim {
   answer(m) {
     const me = this.state?.players?.[this.seat];
     const resp = (value) => this.send({ t: 'resp', reqId: m.reqId, value });
+    const args = m.a || [];
     switch (m.kind) {
-      case 'firstTurnRoll': resp(true); break;
-      case 'buy': {
-        const t = TILES[m.tileIdx];
+      case 'waitFirstTurnRoll': resp(true); break;
+      case 'promptBuy': {
+        const t = TILES[args[1]];
         resp(!!me && !!t && me.money >= t.price);   // 钱够就买
         break;
       }
-      case 'jail': resp('pay'); break;
-      case 'itemUse': resp(true); break;
-      case 'bankPledge': resp(false); break;
-      case 'auction': resp(0); break;
-      case 'roll': resp({ type: 'roll' }); break;
-      case 'endTurn': resp(null); break;
-      case 'trade': this.send({ t: 'tradeResp', reqId: m.reqId, accept: true }); break;
+      case 'promptJail': resp('pay'); break;
+      case 'promptItemUse': resp(true); break;
+      case 'promptBankPledge': resp(false); break;
+      case 'askAuction': resp(0); break;
+      case 'consent': resp(true); break;
+      case 'waitRoll': resp({ type: 'roll' }); break;
+      case 'waitEndTurn':
+        // A player action through the shared action path, then end the turn once it was answered.
+        this.send({ t: 'op', id: this.opSeq++, action: { op: 'borrow', amount: 100 } });
+        setTimeout(() => resp(null), 50);
+        break;
     }
   }
 }
@@ -166,9 +178,15 @@ try {
 
   // Verify out-of-turn rejection: send an out-of-turn op from whichever human is not active
   const inactive = A.state?.activeSeat === A.seat ? B : A;
-  const errBefore = inactive.errors.length;
-  inactive.send({ t: 'op', op: 'borrow', amount: 100 });
-  await waitFor(() => inactive.errors.length > errBefore, 3000, 'out-of-turn rejection');
+  const before = inactive.opResults.length;
+  inactive.send({ t: 'op', id: 9999, action: { op: 'borrow', amount: 100 } });
+  await waitFor(() => inactive.opResults.some(r => r.id === 9999), 3000, 'out-of-turn rejection');
+  const rejected = inactive.opResults.find(r => r.id === 9999);
+  if (rejected.ok) throw new Error('out-of-turn op was accepted');
+  const okOps = [...A.opResults, ...B.opResults].filter(r => r.ok).length;
+  if (!okOps) throw new Error('no in-turn player action succeeded');
+  if (!A.actionsSeen) throw new Error('no action result was shown to other players');
+  void before;
 
   const winner = A.over != null ? A.state.players[A.over] : (B.over != null ? B.state.players[B.over] : null);
   passed = true;
@@ -176,7 +194,7 @@ try {
   console.log(`state 同步次数：A=${A.states} B=${B.states}（校验通过 ${stateChecks} 次）`);
   console.log(`当前回合数 turn=${A.state.turn}，turnStart=${A.turnsSeen.length}，日志条数 A=${A.logs}，耗时 ${secs}s`);
   if (winner) console.log(`本局已结束，胜者：${winner.name}`);
-  console.log(`越权拦截验证通过（越权 op 被拒：${inactive.errors[inactive.errors.length - 1]}）`);
+  console.log(`越权拦截验证通过（越权 op 被拒：${rejected.error}）；回合内操作成功 ${okOps} 次，其他玩家看到 ${A.actionsSeen} 次`);
   console.log('最近日志：');
   for (const l of A.lastLogs) console.log(`  · ${l}`);
 } catch (err) {

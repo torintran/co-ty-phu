@@ -831,17 +831,7 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         let n = readQty(key);
         n = Math.min(n, maxBuyable(key));
         if (n <= 0) { ui.toast?.(tr('ui.stockMarket.cannotBuyGateCashLimit')); return; }
-        if (hooks.buy) {
-          hooks.buy(key, n);
-          setTimeout(() => { if (!closed) renderGrid(); }, 80);
-          return;
-        }
-        const r = game.buyStock(player, key, n);
-        if (!r) { ui.toast?.(tr('ui.stockMarket.cannotBuyGateCashLimit')); return; }
-        const grp = groups[key] || { icon: '📈', name: key };
-        ui.log?.(tr('ui.stockMarket.boughtLotsOf', { playerName: player.name, rN: r.n, grpIcon: grp.icon, grpName: grp.name, money: formatMoney(r.cost) }), 'good');
-        onChange?.();
-        renderGrid();
+        Promise.resolve(hooks.buy(key, n)).then(() => { if (!closed) renderGrid(); });
       };
     });
     grid.querySelectorAll('[data-sell]').forEach(btn => {
@@ -850,17 +840,7 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         let n = readQty(key);
         n = Math.min(n, maxSellable(key));
         if (n <= 0) { ui.toast?.(tr('ui.stockMarket.cannotSell')); return; }
-        if (hooks.sell) {
-          hooks.sell(key, n);
-          setTimeout(() => { if (!closed) renderGrid(); }, 80);
-          return;
-        }
-        const r = game.sellStock(player, key, n);
-        if (!r) { ui.toast?.(tr('ui.stockMarket.cannotSell')); return; }
-        const grp = groups[key] || { icon: '📈', name: key };
-        ui.log?.(tr('ui.stockMarket.soldLotsOf', { playerName: player.name, rN: r.n, grpIcon: grp.icon, grpName: grp.name, money: formatMoney(r.gain) }), 'card');
-        onChange?.();
-        renderGrid();
+        Promise.resolve(hooks.sell(key, n)).then(() => { if (!closed) renderGrid(); });
       };
     });
     const confirmShortDialog = (key, n) => new Promise((resolve) => {
@@ -916,20 +896,7 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         if (n <= 0) { ui.toast?.(tr('ui.stockMarket.cannotShortGateLimitHolding')); return; }
         const ok = await confirmShortDialog(key, n);
         if (!ok || closed) return;
-        if (hooks.openShort) {
-          hooks.openShort(key, n);
-          setTimeout(() => { if (!closed) renderGrid(); }, 80);
-          return;
-        }
-        const r = game.openShort(player, key, n);
-        if (!r) { ui.toast?.(tr('ui.stockMarket.cannotShort')); return; }
-        const grp = groups[key] || { icon: '📉', name: key };
-        ui.log?.(
-          tr('ui.stockMarket.shortedLotsOfOpen', { playerName: player.name, rN: r.n, grpIcon: grp.icon, grpName: grp.name, money: formatMoney(r.gain) }),
-          'bad',
-        );
-        onChange?.();
-        renderGrid();
+        Promise.resolve(hooks.openShort(key, n)).then(() => { if (!closed) renderGrid(); });
       };
     });
     grid.querySelectorAll('[data-cover]').forEach(btn => {
@@ -938,20 +905,7 @@ export function openStockMarket(game, player, onChange, ui = {}, hooks = {}, opt
         let n = readQty(key);
         n = Math.min(n, maxShortCover(key));
         if (n <= 0) { ui.toast?.(tr('ui.stockMarket.cannotCoverNoShortInsufficient')); return; }
-        if (hooks.coverShort) {
-          hooks.coverShort(key, n);
-          setTimeout(() => { if (!closed) renderGrid(); }, 80);
-          return;
-        }
-        const r = game.coverShort(player, key, n);
-        if (!r) { ui.toast?.(tr('ui.stockMarket.cannotCover')); return; }
-        const grp = groups[key] || { icon: '📈', name: key };
-        ui.log?.(
-          tr('ui.stockMarket.coveredLotsOf', { playerName: player.name, rN: r.n, grpIcon: grp.icon, grpName: grp.name, money: formatMoney(r.cost) }),
-          'good',
-        );
-        onChange?.();
-        renderGrid();
+        Promise.resolve(hooks.coverShort(key, n)).then(() => { if (!closed) renderGrid(); });
       };
     });
     requestAnimationFrame(() => {

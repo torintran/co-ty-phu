@@ -4,12 +4,13 @@ import assert from 'node:assert/strict';
 import { GameState, JAIL_INDEX, JAIL_FINE, HAND_CAP, PAID_DRAW_COST } from '../src/core/state.js';
 import { cryptoRandomFloat, cryptoRandomInt, cryptoShuffle } from '../src/core/rng.js';
 import { Engine } from '../src/core/engine.js';
-import { playCard } from '../server/ops.mjs';
-import { Room, makeNetAdapter } from '../server/room.mjs';
+import { performAction } from '../src/core/actions.js';
+import { Room, makeNetView, makeNetHuman } from '../server/room.mjs';
+import { createMatchAdapter } from '../src/match/matchAdapter.js';
+import { resolveAiAction } from '../src/match/aiSeat.js';
 import { AIBrain } from '../src/llm/ai.js';
 import { onMessage, onClose } from '../server/protocol.mjs';
 import { rooms, destroyRoom } from '../server/rooms.mjs';
-import { AiTurnEndMixin } from '../src/adapter/aiTurnEnd.js';
 import { ttc } from '../src/data/currency.js';
 import { ownerInfo, PLAYER_COLORS, PLAYER_COLORS_CSS } from '../src/three/world/layout.js';
 
@@ -171,61 +172,56 @@ await test('card targets: never yourself, a bankrupt player, a player with no ca
   assert.equal(g.houses[theirs], 2);
 });
 
-function fakeRoom(g) {
-  const sent = [];
-  return { game: g, broadcast: (m) => sent.push(m), sent };
-}
-
-await test('online playCard rejects a wasted or illegal card without spending it', () => {
+await test('playCard (offline, online and AI) rejects a wasted or illegal card without spending it', () => {
   const g = new GameState(twoPlayers(), { mode: 'party' });
   const [a, b] = g.players;
-  const room = fakeRoom(g);
-  const errs = [];
-  const err = (m) => errs.push(m);
+  const play = (act) => performAction(g, a, { op: 'playCard', ...act });
   a.items.hedge = 2;
-  assert.ok(playCard(room, a, { item: 'hedge' }, err));
+  assert.ok(play({ item: 'hedge' }).ok);
   assert.equal(a.items.hedge, 1);
-  assert.equal(playCard(room, a, { item: 'hedge' }, err), '', 'second hedge while active is refused');
+  assert.equal(play({ item: 'hedge' }).ok, false, 'second hedge while active is refused');
   assert.equal(a.items.hedge, 1, 'card kept');
 
   const props = g.tiles.map((t, i) => (t.type === 'property' ? i : -1)).filter(i => i >= 0);
   g.owner[props[0]] = a.id; g.houses[props[0]] = 1;
   g.owner[props[1]] = b.id; g.houses[props[1]] = 1;
   a.items.demolish = 1;
-  assert.equal(playCard(room, a, { item: 'demolish', tileIdx: props[0] }, err), '', 'own building refused');
+  const own = play({ item: 'demolish', tileIdx: props[0] });
+  assert.equal(own.ok, false, 'own building refused');
+  assert.ok(own.error, 'refusal carries a reason');
   assert.equal(a.items.demolish, 1);
-  assert.ok(playCard(room, a, { item: 'demolish', tileIdx: props[1] }, err));
+  assert.ok(play({ item: 'demolish', tileIdx: props[1] }).ok);
   assert.equal(g.houses[props[1]], 0);
 
   a.items.rob = 1;
-  assert.equal(playCard(room, a, { item: 'rob', targetId: a.id }, err), '', 'cannot rob yourself');
+  assert.equal(play({ item: 'rob', targetId: a.id }).ok, false, 'cannot rob yourself');
   assert.equal(a.items.rob, 1);
-  assert.ok(errs.length >= 3);
 });
 
-await test('online warp card moves the token on every client', () => {
+await test('warp card reports the move so every screen animates the token', () => {
   const g = new GameState(twoPlayers(), { mode: 'party' });
   const a = g.players[0];
-  const room = fakeRoom(g);
   const tile = g.tiles.findIndex(t => t.type === 'property');
   g.owner[tile] = a.id;
   a.items.warp = 1;
   a.position = 0;
-  assert.ok(playCard(room, a, { item: 'warp', tileIdx: tile }, () => {}));
+  const r = performAction(g, a, { op: 'playCard', item: 'warp', tileIdx: tile });
+  assert.ok(r.ok);
   assert.equal(a.position, tile);
-  assert.deepEqual(room.sent.find(m => m.t === 'tele'), { t: 'tele', player: a.id, from: 0, to: tile, playerName: a.name });
+  assert.deepEqual(r.tele, { from: 0, to: tile });
 });
 
 await test('AI card plans with an illegal target fall back to a legal one', async () => {
   const g = new GameState(threePlayers(), { mode: 'party' });
   const [a, b, c] = g.players;
   b.money = ttc(400); c.money = ttc(900); a.money = ttc(100);
-  const ai = Object.assign(Object.create(AiTurnEndMixin.prototype), {
-    g, ui: {}, log() {}, animateTeleport: async () => {},
-  });
+  const aiPlay = (step) => {
+    const action = resolveAiAction(g, a, { op: 'playCard', ...step });
+    return action ? performAction(g, a, action) : null;
+  };
   a.items.rob = 1;
   const before = a.money;
-  await ai._aiPlayCardFromPlan(a, { item: 'rob', targetId: a.id });
+  aiPlay({ item: 'rob', targetId: a.id });
   assert.equal(a.items.rob, 0);
   assert.ok(a.money > before, 'stole from a rival, not from itself');
   assert.ok(c.money < ttc(900), 'richest rival was the fallback target');
@@ -233,7 +229,7 @@ await test('AI card plans with an illegal target fall back to a legal one', asyn
   const props = g.tiles.map((t, i) => (t.type === 'property' ? i : -1)).filter(i => i >= 0);
   g.owner[props[0]] = a.id; g.houses[props[0]] = 2;
   a.items.demolish = 1;
-  await ai._aiPlayCardFromPlan(a, { item: 'demolish', tileIdx: props[0] });
+  aiPlay({ item: 'demolish', tileIdx: props[0] });
   assert.equal(g.houses[props[0]], 2, 'AI never demolishes its own building');
   assert.equal(a.items.demolish, 1, 'no legal target: card kept');
 });
@@ -260,7 +256,8 @@ await test('online custody uses a Bail Order card before paying the fine', async
   room.brain = new AIBrain({ enabled: false, chat: async () => null }, g);
   room.broadcast = () => {};
   room.log = () => {};
-  const e = new Engine(g, makeNetAdapter(room));
+  room.match = createMatchAdapter({ game: g, brain: room.brain, view: makeNetView(room), human: makeNetHuman(room), isBot: (q) => !room.isHumanOnline(q.id) });
+  const e = new Engine(g, room.match);
   const p = g.players[0];
   g.sendToJail(p);
   p.jailCards = 0;
@@ -295,7 +292,7 @@ await test('online server rejects out-of-turn roll, endTurn, op, and trade', () 
   onMessage(ws1, { t: 'op', op: 'borrow', amount: 100 });
   onMessage(ws1, { t: 'trade', buyerId: 1, sellerId: 0, tileIdx: 1, price: 100 });
 
-  const errs = ws1.sent.filter((m) => m.t === 'error');
+  const errs = ws1.sent.filter((m) => m.t === 'error' || (m.t === 'opResult' && !m.ok));
   assert.equal(errs.length, 4, `expected 4 out-of-turn rejections, got ${errs.length}`);
   assert.equal(g.players[1].debt, 0, 'out-of-turn borrow must not mutate state');
 });
@@ -627,6 +624,91 @@ await test('stock market tracks weighted avg cost basis, unrealized P&L, and sur
   // Selling all resets avg cost to 0
   g.sellStock(p, ind, 4);
   assert.equal(p.stockAvgCost[ind], 0);
+});
+
+// ---------- One game, two modes: the shared match path ----------
+function testMatch(g, humanAnswers = {}) {
+  const shown = [];
+  const view = { pause: async () => {}, log() {}, update() {}, presentAction(p, a, r) { shown.push({ p, a, r }); } };
+  const human = { decide: async (kind) => humanAnswers[kind] };
+  const brain = new AIBrain({ enabled: false, chat: async () => null }, g);
+  return { match: createMatchAdapter({ game: g, brain, view, human }), shown };
+}
+
+await test('player actions charge no extra stamina (online used to take 5 per action)', () => {
+  const g = new GameState(twoPlayers(), { mode: 'tycoon' });
+  const p = g.players[0];
+  const before = p.stamina;
+  assert.ok(performAction(g, p, { op: 'borrow', amount: ttc(100) }).ok);
+  assert.ok(performAction(g, p, { op: 'repay', amount: ttc(50) }).ok);
+  assert.equal(p.stamina, before);
+});
+
+await test('end-of-turn actions are refused while waiting for the roll, and only on your turn', async () => {
+  const g = new GameState(twoPlayers(), { mode: 'tycoon' });
+  const [a, b] = g.players;
+  const { match } = testMatch(g);
+  match.phase('waitRoll', a);
+  assert.equal((await match.act(a, { op: 'draw' })).ok, false, 'no paid draw before rolling');
+  assert.equal((await match.act(b, { op: 'borrow', amount: ttc(100) })).ok, false, 'not your turn');
+  assert.ok((await match.act(a, { op: 'borrow', amount: ttc(100) })).ok, 'bank is open before rolling');
+  match.phase('endTurn', a);
+  a.items = { remote: 0, boost: 0, permit: 0, charter: 0 };
+  const r = await match.act(a, { op: 'draw' });
+  assert.ok(r.ok, r.error);
+});
+
+await test('the calendar closes the stock market at weekends in every mode', async () => {
+  const g = new GameState(twoPlayers(), { mode: 'tycoon' });
+  const a = g.players[0];
+  const { match } = testMatch(g);
+  for (let d = 0; d < 5; d++) match.phase('roundEnd');
+  assert.equal(g.isMarketOpen(), false, 'day 6 is a Saturday');
+  match.phase('endTurn', a);
+  const ind = g.stockGroups[0];
+  const r = await match.act(a, { op: 'buyStock', ind, n: 1 });
+  assert.equal(r.ok, false);
+  assert.equal(a.stocks[ind], 0);
+  const snap = JSON.parse(JSON.stringify(g.netSnapshot()));
+  assert.equal(snap.marketOpen, false, 'online snapshot carries the market state');
+  assert.equal(snap.calendarMeta.dayNumber, 5);
+  assert.equal(snap.chanceDeck, undefined, 'card deck order stays secret');
+  for (let d = 0; d < 2; d++) match.phase('roundEnd');
+  assert.equal(g.isMarketOpen(), true, 'open again on Monday');
+});
+
+await test('a private share sale waits for the other person to agree', async () => {
+  const g = new GameState(twoPlayers(), { mode: 'tycoon' });
+  const [a, b] = g.players;
+  a.items.charter = 1;
+  a.money = ttc(5000);
+  b.money = ttc(5000);
+  assert.ok(g.foundCompany(a, g.stockGroups[0]));
+  const no = testMatch(g, { consent: false });
+  no.match.phase('waitRoll', a);
+  const r1 = await no.match.act(a, { op: 'privatePlacement', targetId: b.id, n: 1 });
+  assert.equal(r1.ok, false);
+  assert.equal(a.company.holders[b.id] || 0, 0);
+  const yes = testMatch(g, { consent: true });
+  yes.match.phase('waitRoll', a);
+  const r2 = await yes.match.act(a, { op: 'privatePlacement', targetId: b.id, n: 1 });
+  assert.ok(r2.ok, r2.error);
+  assert.ok((a.company.holders[b.id] || 0) > 0);
+  assert.equal(yes.shown.at(-1).r.ok, true, 'the result is shown to everyone');
+});
+
+await test('online mirror keeps the same game and player objects across snapshots', () => {
+  const g = new GameState(twoPlayers(), { mode: 'party' });
+  const mirror = new GameState([], { mapId: g.mapId, mode: g.modeId });
+  mirror.applySnapshot(JSON.parse(JSON.stringify(g.netSnapshot({ includeKline: true }))));
+  const p0 = mirror.players[0];
+  g.players[0].money = 123;
+  g.owner[1] = 0;
+  mirror.applySnapshot(JSON.parse(JSON.stringify(g.netSnapshot())));
+  assert.equal(mirror.players[0], p0, 'an open panel holding the player sees new values');
+  assert.equal(p0.money, 123);
+  assert.equal(mirror.owner[1], 0);
+  assert.ok(Object.keys(mirror.kline).length > 0, 'K-line kept when a snapshot leaves it out');
 });
 
 let failed = 0;

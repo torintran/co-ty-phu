@@ -158,9 +158,7 @@ export function onMessage(ws, msg) {
           rejoin: true,
         };
         room.send(ws, beginPayload);
-        if (room._firstTurnState) {
-          room.send(ws, { t: 'firstTurnStart', ...room._firstTurnState });
-        }
+        if (room._firstTurnFx) room.send(ws, room._firstTurnFx);
         if (room.turnTimer) {
           room.send(ws, { t: 'turnTimer', ...room.turnTimer });
         }
@@ -353,7 +351,7 @@ export function onMessage(ws, msg) {
         room.send(ws, { t: 'error', msg: 'Not your turn to roll.' });
         return;
       }
-      room.resolvePromptByKind(seat, 'firstTurnRoll', true);
+      room.resolvePromptByKind(seat, 'waitFirstTurnRoll', true);
       break;
     }
     case 'op': {
@@ -370,7 +368,7 @@ export function onMessage(ws, msg) {
         room.send(ws, { t: 'error', msg: 'Not your turn to end.' });
         return;
       }
-      room.resolvePromptByKind(seat, 'endTurn', null);
+      room.resolvePromptByKind(seat, 'waitEndTurn', null);
       break;
     }
     case 'roll': {
@@ -384,7 +382,7 @@ export function onMessage(ws, msg) {
       const action = (msg.action && typeof msg.action === 'object')
         ? msg.action
         : { type: msg.type || 'roll', boost: !!msg.boost, total: msg.total };
-      room.resolvePromptByKind(seat, 'roll', action);
+      room.resolvePromptByKind(seat, 'waitRoll', action);
       break;
     }
     case 'trade': {

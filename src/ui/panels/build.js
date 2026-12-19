@@ -6,7 +6,7 @@ import { PLAYER_COLORS_CSS } from '../../three/world.js';
 
 export class BuildPanelMixin {
   // ---------- Build ----------
-  openBuild(game, player, onChange) {
+  openBuild(game, player) {
     const tiles = gameTiles(game);
     const groups = gameGroups(game);
     const render = () => {
@@ -41,21 +41,14 @@ export class BuildPanelMixin {
       }
       html += `</div><div class="btn-row"><button class="primary" data-close>${tr('common.done')}</button></div>`;
       this._openModal(html);
-      this.el.modalBox.querySelectorAll('[data-build]').forEach(btn => btn.onclick = () => {
-        const i = +btn.dataset.build;
-        if (!game.canBuild(player, i)) {
-          this.toast((player.items?.permit || 0) < 1 ? tr('ui.build.requiresBuildPermit') : tr('ui.build.cannotBuild'));
-          return;
-        }
-        if (game.buyHouse(player, i)) {
-          this.log(tr('ui.build.built1LevelOn', { playerName: player.name, tilesName: tiles[i].name }), 'good');
-          onChange();
-          render();
-        }
+      this._panelRender = render;
+      this.el.modalBox.querySelectorAll('[data-build]').forEach(btn => btn.onclick = async () => {
+        await this.act({ op: 'build', tileIdx: +btn.dataset.build });
+        this._panelRender?.();
       });
-      this.el.modalBox.querySelectorAll('[data-sell]').forEach(btn => btn.onclick = () => {
-        const i = +btn.dataset.sell;
-        if (game.canSellHouse(player, i)) { game.sellHouse(player, i); onChange(); render(); }
+      this.el.modalBox.querySelectorAll('[data-sell]').forEach(btn => btn.onclick = async () => {
+        await this.act({ op: 'sellHouse', tileIdx: +btn.dataset.sell });
+        this._panelRender?.();
       });
       this.el.modalBox.querySelector('[data-close]').onclick = () => this.closeModal();
     };
